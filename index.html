@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schwinn IC8</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#fff;color:#111;font:18px/1.4 Roboto,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 20px;background:#b3121d;color:#fff}
+h1{font-size:24px;margin:0}
+#status{flex:1 1 220px;margin:0}
+button{min-height:48px;padding:0 18px;border:2px solid currentColor;border-radius:8px;background:none;color:inherit;font-family:inherit;font-size:17px;font-weight:600;cursor:pointer}
+button.main{background:#fff;color:#b3121d;border-color:#fff}
+button:focus-visible{outline:3px solid #111;outline-offset:2px}
+button:disabled{opacity:.5}
+#notice{margin:0;padding:12px 20px;background:#ffe9a8}
+main{flex:1;display:grid;grid-template-columns:3fr 2fr;gap:0 40px;padding:20px;align-items:center}
+.power b{display:block;font-size:clamp(110px,24vw,300px);line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.power span{font-size:26px}
+dl{margin:0;display:grid;gap:14px}
+dl.live div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:2px solid #111;padding-bottom:8px}
+dt small{display:block;color:#555}
+dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live dd{font-size:clamp(34px,5vw,60px);line-height:1}
+.ride{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));padding:18px 20px;background:#f0f0ee}
+.ride dd{font-size:28px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;padding:16px 20px}
+details{padding:0 20px 20px}
+summary{min-height:44px;cursor:pointer;font-weight:600}
+pre{max-height:260px;overflow:auto;background:#f0f0ee;padding:12px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){main{grid-template-columns:1fr;gap:24px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Schwinn IC8</h1>
+  <p id="status" role="status">Niepołączony</p>
+  <button id="connect" class="main">Połącz rower</button>
+  <button id="all">Pokaż wszystkie urządzenia</button>
+  <button id="demo">Demo</button>
+  <button id="disconnect" hidden>Rozłącz</button>
+</header>
+<p id="notice" role="alert" hidden></p>
+<main>
+  <div class="power"><b id="power">0</b><span>W, moc</span></div>
+  <dl class="live">
+    <div><dt>Kadencja <small>obr./min</small></dt><dd id="cadence">0</dd></div>
+    <div><dt>Prędkość <small>km/h</small></dt><dd id="speed">0,0</dd></div>
+    <div><dt>Tętno <small>ud./min</small></dt><dd id="heartRate">–</dd></div>
+    <div><dt>Opór <small id="resistanceNote">szacowany, skala 0-100</small></dt><dd id="resistance">–</dd></div>
+  </dl>
+</main>
+<dl class="ride">
+  <div><dt>Czas jazdy</dt><dd id="time">0:00</dd></div>
+  <div><dt>Dystans, km</dt><dd id="km">0,00</dd></div>
+  <div><dt>Kalorie, ok.</dt><dd id="kcal">0</dd></div>
+  <div><dt>Średnia moc, W</dt><dd id="avg">0</dd></div>
+  <div><dt>Maks. moc, W</dt><dd id="max">0</dd></div>
+</dl>
+<div class="actions">
+  <button id="strap">Połącz pas tętna</button>
+  <button id="save">Zapisz przejazd (CSV)</button>
+  <button id="reset">Wyzeruj przejazd</button>
+  <button id="full">Pełny ekran</button>
+</div>
+<details>
+  <summary>Diagnostyka</summary>
+  <p>Ostatni pakiet z roweru: <code id="raw">brak</code></p>
+  <button id="copy">Kopiuj diagnostykę</button>
+  <pre id="log"></pre>
+</details>
+<script type="module" src="app.js"></script>
+</body>
+</html>
