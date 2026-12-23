@@ -1,53 +1,79 @@
-// Treningi, test poziomu i wybór jazdy na dziś.
+// Treningi i ich stopnie, test poziomu, strefy mocy. Jazdę na dziś wybiera trener.js.
 
-import { clamp, dayKey, weekKey } from './util.js';
+import { clamp, dayKey } from './util.js';
 
 const step = (min, pct, label, cad) => ({ sec: Math.round(min * 60), pct, label, cad });
 const repeat = (times, ...steps) => Array.from({ length: times }, () => steps).flat();
 
-export const WORKOUTS = [
-  {
-    id: 'start', name: 'Pierwsze kilometry', focus: 'Rozruch', zone: 1,
-    why: 'Lekka jazda na poznanie roweru i kadencji.',
-    steps: [step(3, 0.45, 'Spokojnie', 75), step(3, 0.6, 'Trochę mocniej', 80), step(1, 0.75, 'Mocniej', 85), step(2, 0.5, 'Odpocznij', 80), step(1, 0.8, 'Jeszcze raz mocniej', 85), step(2, 0.45, 'Schłodzenie', 75)],
+/**
+ * Drabinki: każdy rodzaj treningu ma dziesięć stopni, od krótkiego i łatwego do długiego i trudnego.
+ * Trener wybiera stopień osobno dla każdej osoby. make zwraca kroki, a cut pozwala zmniejszyć liczbę powtórzeń.
+ */
+const cut = (times, max) => Math.min(times, max ?? times);
+const dec = v => String(v).replace('.', ',');
+export const LADDERS = {
+  baza: {
+    focus: 'Wytrzymałość', zone: 2, why: 'Tempo, przy którym da się rozmawiać. Buduje fundament i nie męczy na jutro.', name: () => 'Spokojna baza',
+    rungs: [20, 25, 30, 35, 40, 45, 50, 60, 75, 90],
+    make: min => { const part = (min - 7) / 3; return [step(4, 0.5, 'Rozgrzewka', 80), step(part, 0.65, 'Równo', 85), step(part, 0.7, 'Równo', 88), step(part, 0.65, 'Równo', 85), step(3, 0.5, 'Schłodzenie', 80)]; },
   },
-  {
-    id: 'baza', name: 'Spokojna baza', focus: 'Wytrzymałość', zone: 2,
-    why: 'Tempo, przy którym da się rozmawiać. Buduje fundament i nie męczy na jutro.',
-    steps: [step(4, 0.5, 'Rozgrzewka', 80), step(8, 0.65, 'Równo', 85), step(8, 0.7, 'Równo', 88), step(6, 0.65, 'Równo', 85), step(4, 0.5, 'Schłodzenie', 80)],
+  kadencja: {
+    focus: 'Technika', zone: 2, why: 'Mały opór i szybkie obroty. Uczy płynnego kręcenia i oszczędza kolana.', name: () => 'Lekka noga',
+    rungs: [[3, 90], [3, 95], [4, 95], [4, 95], [5, 95], [5, 98], [6, 98], [6, 100], [7, 100], [8, 100]],
+    make: ([n, cad], max) => [step(4, 0.5, 'Rozgrzewka', 80), ...repeat(cut(n, max), step(1.5, 0.62, 'Szybciej', cad), step(1, 0.62, 'Jeszcze szybciej', cad + 10), step(2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 78)],
   },
-  {
-    id: 'tempo', name: 'Tempo 3 × 6', focus: 'Wytrzymałość', zone: 3,
-    why: 'Trzy dłuższe odcinki z wyraźnym, ale znośnym wysiłkiem.',
-    steps: [step(5, 0.55, 'Rozgrzewka', 85), ...repeat(3, step(6, 0.82, 'Tempo', 88), step(2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
+  tempo: {
+    focus: 'Wytrzymałość', zone: 3, why: 'Dłuższe odcinki z wyraźnym, ale znośnym wysiłkiem.', name: ([n, m]) => `Tempo ${n} × ${m}`,
+    rungs: [[2, 5], [3, 5], [3, 6], [2, 10], [3, 8], [2, 12], [3, 10], [2, 15], [3, 12], [2, 20]],
+    make: ([n, m], max) => [step(5, 0.55, 'Rozgrzewka', 85), ...repeat(cut(n, max), step(m, m > 9 ? 0.84 : 0.82, 'Tempo', 88), step(m > 9 ? 3 : 2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
   },
-  {
-    id: 'prog', name: 'Progi 4 × 4', focus: 'Próg (FTP)', zone: 4,
-    why: 'Jazda na granicy możliwości przez kilka minut. Najszybciej podnosi FTP.',
-    steps: [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.85, 'Przetarcie', 90), step(1, 0.5, 'Odpocznij', 80), ...repeat(4, step(4, 0.98, 'Próg', 90), step(2.5, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
+  podjazdy: {
+    focus: 'Siła', zone: 3, why: 'Większy opór i spokojniejsze obroty, jak na długim podjeździe w siodle.', name: ([n, m]) => `Podjazdy ${n} × ${m}`,
+    rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [5, 5], [4, 7], [3, 10], [4, 8], [5, 8]],
+    make: ([n, m], max) => [step(6, 0.55, 'Rozgrzewka', 85), ...repeat(cut(n, max), step(m, 0.88, 'Pod górę', 70), step(m > 5 ? 3 : 2, 0.5, 'Odpocznij', 85)), step(3, 0.45, 'Schłodzenie', 80)],
   },
-  {
-    id: 'vo2', name: 'Osiem minutówek', focus: 'Moc tlenowa', zone: 5,
-    why: 'Osiem mocnych minut z równie długim odpoczynkiem.',
-    steps: [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.9, 'Przetarcie', 95), step(1.5, 0.5, 'Odpocznij', 80), ...repeat(8, step(1, 1.17, 'Mocno', 95), step(1, 0.48, 'Odpocznij', 80)), step(4, 0.45, 'Schłodzenie', 80)],
+  prog: {
+    focus: 'Próg (FTP)', zone: 4, why: 'Jazda na granicy możliwości przez kilka minut. Najszybciej podnosi FTP.', name: ([n, m]) => `Progi ${n} × ${m}`,
+    rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [3, 8], [4, 6], [3, 10], [4, 8], [3, 12]],
+    make: ([n, m], max) => [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.85, 'Przetarcie', 90), step(1, 0.5, 'Odpocznij', 80), ...repeat(cut(n, max), step(m, m > 7 ? 0.95 : m > 4 ? 0.96 : 0.98, 'Próg', 90), step(m > 7 ? 4 : m > 4 ? 3 : 2.5, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
   },
-  {
-    id: 'sprinty', name: 'Dziesięć zrywów', focus: 'Szybkość', zone: 6,
-    why: 'Krótkie sprinty z długim odpoczynkiem. Dużo zabawy, mało czasu.',
-    steps: [step(6, 0.55, 'Rozgrzewka', 85), ...repeat(10, step(0.25, 1.7, 'Sprint', 105), step(1.25, 0.5, 'Odpocznij', 80)), step(4, 0.45, 'Schłodzenie', 80)],
+  vo2: {
+    focus: 'Moc tlenowa', zone: 5, why: 'Krótkie mocne odcinki z równie długim odpoczynkiem.', name: ([n, m]) => (m === 1 ? `Minutówki ${n} × 1` : `Interwały ${n} × ${dec(m)}`),
+    rungs: [[5, 1, 1.15], [6, 1, 1.17], [8, 1, 1.17], [5, 2, 1.1], [10, 1, 1.17], [6, 2, 1.12], [5, 2.5, 1.12], [5, 3, 1.1], [6, 3, 1.1], [5, 4, 1.08]],
+    make: ([n, m, pct], max) => [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.9, 'Przetarcie', 95), step(1.5, 0.5, 'Odpocznij', 80), ...repeat(cut(n, max), step(m, pct, 'Mocno', 95), step(m, 0.48, 'Odpocznij', 80)), step(4, 0.45, 'Schłodzenie', 80)],
   },
-  {
-    id: 'kadencja', name: 'Lekka noga', focus: 'Technika', zone: 2,
-    why: 'Mały opór i szybkie obroty. Uczy płynnego kręcenia i oszczędza kolana.',
-    steps: [step(4, 0.5, 'Rozgrzewka', 80), ...repeat(4, step(1.5, 0.62, 'Szybciej', 95), step(1, 0.62, 'Jeszcze szybciej', 105), step(2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 78)],
+  sprinty: {
+    focus: 'Szybkość', zone: 6, why: 'Krótkie sprinty z długim odpoczynkiem. Dużo zabawy, mało czasu.', name: ([n, s]) => `Zrywy ${n} × ${s} s`,
+    rungs: [[5, 15], [6, 15], [8, 15], [10, 15], [12, 15], [10, 20], [12, 20], [10, 30], [12, 30], [14, 30]],
+    make: ([n, s], max) => [step(6, 0.55, 'Rozgrzewka', 85), ...repeat(cut(n, max), step(s / 60, s > 20 ? 1.6 : 1.7, 'Sprint', 105), step(s > 20 ? 2.5 : 1.25, 0.5, 'Odpocznij', 80)), step(4, 0.45, 'Schłodzenie', 80)],
   },
-  {
-    id: 'luz', name: 'Rozruszanie', focus: 'Regeneracja', zone: 1,
-    why: 'Bez wysiłku, na zmęczone nogi albo gorszy dzień.',
-    steps: [step(4, 0.42, 'Rozgrzewka', 78), step(12, 0.5, 'Lekko i równo', 85), step(4, 0.42, 'Schłodzenie', 75)],
-  },
-];
-export const workoutById = id => WORKOUTS.find(w => w.id === id);
+};
+/** Trening z drabinki. Identyfikator mówi, jak go odtworzyć: prog@3 albo prog@1/2 po skróceniu do dwóch powtórzeń. */
+export function rung(kind, level, max) {
+  const L = LADDERS[kind], r = L.rungs[level - 1], shown = max && Array.isArray(r) ? [cut(r[0], max), ...r.slice(1)] : r;
+  return { id: `${kind}@${level}${max ? `/${max}` : ''}`, kind, level, name: L.name(shown), focus: L.focus, zone: L.zone, why: L.why, steps: L.make(r, max) };
+}
+/** prog@3/2 → prog: rodzaj treningu bez stopnia. */
+export const kindOfId = id => String(id ?? '').split('@')[0];
+
+const START = {
+  id: 'start', name: 'Pierwsze kilometry', focus: 'Rozruch', zone: 1,
+  why: 'Lekka jazda na poznanie roweru i kadencji.',
+  steps: [step(3, 0.45, 'Spokojnie', 75), step(3, 0.6, 'Trochę mocniej', 80), step(1, 0.75, 'Mocniej', 85), step(2, 0.5, 'Odpocznij', 80), step(1, 0.8, 'Jeszcze raz mocniej', 85), step(2, 0.45, 'Schłodzenie', 75)],
+};
+const LUZ = {
+  id: 'luz', name: 'Rozruszanie', focus: 'Regeneracja', zone: 1,
+  why: 'Bez wysiłku, na zmęczone nogi albo gorszy dzień.',
+  steps: [step(4, 0.42, 'Rozgrzewka', 78), step(12, 0.5, 'Lekko i równo', 85), step(4, 0.42, 'Schłodzenie', 75)],
+};
+/** Wszystkie rodzaje na średnim stopniu. Trening z numerem stopnia zwraca workoutById. */
+export const WORKOUTS = [START, ...Object.keys(LADDERS).map(k => ({ ...rung(k, 3), id: k })), LUZ];
+export function workoutById(id) {
+  const [kind, rest] = String(id).split('@');
+  if (!rest) return WORKOUTS.find(w => w.id === id);
+  const [level, max] = rest.split('/').map(Number);
+  return rung(kind, clamp(level, 1, 10), max || undefined);
+}
 export const workoutSeconds = w => w.steps.reduce((sum, s) => sum + s.sec, 0);
 
 /** Orientacyjne FTP na start, zanim powstanie wynik testu. */
@@ -85,7 +111,7 @@ export const ZONES = [
 ];
 export const zoneOf = pct => ZONES.findIndex(z => pct <= z.max);
 
-const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00`) - new Date(`${a}T12:00`)) / 86400000);
+export const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00`) - new Date(`${a}T12:00`)) / 86400000);
 
 /** Obciążenie z ostatnich 7 dni i przeciętny tydzień z ostatnich 28 dni. */
 export function trainingLoad(rides, today = dayKey()) {
@@ -96,37 +122,4 @@ export function trainingLoad(rides, today = dayKey()) {
     if (age >= 0 && age < 28) month += r.load;
   }
   return { week, usual: month / 4 };
-}
-
-/** Wybiera jazdę na dziś i mówi dlaczego. */
-export function suggest(profile, now = new Date()) {
-  const today = dayKey(now), rides = profile.rides;
-  if (!rides.length) return { type: 'trening', workout: 'start', title: 'Pierwsze kilometry', why: 'Dwanaście minut na poznanie roweru. Test poziomu zrobisz, gdy poczujesz się pewnie.' };
-  if (profile.ftpSource === 'szacunek') return { type: 'test', title: 'Zmierz swój poziom', why: 'Po teście trasy, rywale i treningi dopasują się do Twojej siły.' };
-
-  const last = rides[rides.length - 1];
-  const gap = daysBetween(last.day, today);
-  const { week, usual } = trainingLoad(rides, today);
-  const testAge = daysBetween(profile.ftpDate, today);
-  const thisWeek = rides.filter(r => weekKey(new Date(`${r.day}T12:00`)) === weekKey(now));
-  const hard = r => r.intensity >= 0.85;
-  const heavy = rides.length > 6 && week > usual * 1.5;
-
-  if (gap === 0) return { type: 'wolna', minutes: 15, kind: 'plaska', title: 'Dokładka na dziś', why: 'Trening na dziś jest zaliczony. Jeśli masz ochotę, wybierz krótką i lekką trasę.' };
-  if (heavy) return { type: 'trening', workout: 'kadencja', title: 'Lekka noga', why: 'Ostatni tydzień był wyraźnie cięższy niż zwykle. Lekka jazda pomoże odpocząć.' };
-  if (gap === 1 && hard(last)) return { type: 'trening', workout: 'baza', title: 'Spokojna baza', why: 'Wczoraj było mocno, więc dziś spokojniej.' };
-  if (gap >= 10) return { type: 'wolna', minutes: 20, kind: 'plaska', title: 'Wróć na trasę', why: `Od ostatniej jazdy mija ${gap} dni. Zacznij od spokojnych dwudziestu minut.` };
-  if (testAge >= 42) return { type: 'test', title: 'Sprawdź, ile przybyło', why: 'Od ostatniego testu minęło ponad sześć tygodni.' };
-
-  const hardThisWeek = thisWeek.filter(hard).length;
-  if (hardThisWeek === 0) {
-    const pool = [
-      { type: 'wyscig', title: 'Czas na wyścig', why: 'W tym tygodniu jeszcze nie było mocnej jazdy, a liga czeka na Twój wynik.' },
-      { type: 'trening', workout: 'prog', title: 'Progi 4 × 4', why: 'Jedna mocna jazda w tygodniu najszybciej podnosi FTP.' },
-      { type: 'trening', workout: 'vo2', title: 'Osiem minutówek', why: 'Krótkie mocne odcinki, dużo odpoczynku i widoczny efekt po kilku tygodniach.' },
-    ];
-    return pool[rides.length % pool.length];
-  }
-  if (hardThisWeek >= 2) return { type: 'trening', workout: 'baza', title: 'Spokojna baza', why: 'Mocne jazdy na ten tydzień są już zrobione. Teraz buduj wytrzymałość.' };
-  return { type: 'wolna', minutes: 30, kind: 'pagorki', title: 'Nowa trasa na dziś', why: 'Pół godziny w nieznanym terenie, swoim tempem.' };
 }

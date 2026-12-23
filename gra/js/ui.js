@@ -51,6 +51,7 @@ const PATHS = {
   pelny: '<path d="M3 3h7v2.500H5.500V10H3Zm11 0h7v7h-2.500V5.500H14ZM3 14h2.500v4.500H10V21H3Zm15.500 0H21v7h-7v-2.500h4.500Z"/>',
   wiatr: '<path d="M2 8h11a2 2 0 1 0-2-2H8.500A4.500 4.500 0 1 1 13 10.500H2Zm0 4.500h15a4 4 0 1 1-4 4h2.500a1.500 1.500 0 1 0 1.500-1.500H2ZM2 17h8v2.500H2Z"/>',
   piorko: '<path d="M21 2C12 2 5 7 5 15l-3 6 1.500 1 3-5c8 1 14-4 14.500-15Zm-5 5-8 8-.200-2C8.300 9.500 11.500 7.500 16 7Z" fill-rule="evenodd"/>',
+  gwiazda: '<path d="m12 1.500 3.200 6.800 7.300 1-5.300 5.200 1.300 7.400L12 18.300l-6.500 3.600 1.300-7.400L1.500 9.300l7.300-1Z"/>',
   zel: '<path d="M8 2h8v3l2 3v14H6V8l2-3Zm4 8-3 5h2.500v4l3.500-5.500h-2.500Z" fill-rule="evenodd"/>',
 };
 export function icon(name, color = 'currentColor') {

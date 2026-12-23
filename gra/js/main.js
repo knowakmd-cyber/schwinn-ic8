@@ -14,6 +14,7 @@ import { current, fit, mayAdd } from './gotowosc.js';
 import { fetchShape } from './zegarek.js';
 import { clamp, count, dayKey } from './util.js';
 import { h, icon } from './ui.js';
+import { RideCoach, debrief } from './trener.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
 
@@ -45,11 +46,13 @@ const app = {
     this.backdrop();
     this.sync(true); // zegarek należy do osoby, więc jego dane pobierają się razem z jej wyborem
     if (lost) {
-      const out = P.finishRide(this.p, lost); this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
+      const out = this.close(lost); this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
       this.show('summary', out, { recovered: true });
     } else this.show('home');
     if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => this.show('league'), 'main'], ['Zamknij']]);
   },
+  /** Zapisuje jazdę w profilu razem z oceną trenerki. */
+  close(result) { const now = new Date(); return P.finishRide(this.p, result, now, (ride, out, xp) => debrief(this.p, ride, out, xp, now, this.others())); },
   /** Pozostałe osoby z tego urządzenia. W pokazie nikogo nie pokazujemy. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
   /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. */
@@ -160,6 +163,7 @@ const app = {
     if (tip.type === 'trening') this.startRide({ mode: 'trening', workout: tip.workout });
     else if (tip.type === 'test') S.askTest(this);
     else if (tip.type === 'wyscig') this.show('league');
+    else if (tip.type === 'trasa') this.show('route', tip.spec);
     else { const open = P.openBiomes(this.p); this.show('route', P.makeSpec(this.p, { seed: `p${dayKey().replaceAll('-', '')}${this.p.rides.length}`, kind: tip.kind, biome: open[this.p.rides.length % open.length], minutes: tip.minutes })); }
   },
   askTest() { S.askTest(this); },
@@ -182,6 +186,8 @@ const app = {
     } else if (cfg.mode === 'trening' || cfg.mode === 'test') {
       const w = cfg.mode === 'trening' ? fit(workoutById(cfg.workout), cfg.level ?? 2, { bonus: mayAdd(p) }) : null, open = P.openBiomes(p);
       opts.steps = w ? w.steps : rampTest(p.ftp);
+      if (w) extra.workout = w.id;
+      if (w?.change && cfg.level < 2) extra.eased = true;
       extra.title = !w ? 'Test poziomu' : w.change && w.id === cfg.workout ? `${w.name}, ${cfg.level === 3 ? 'dłużej' : 'lżej'}` : w.name;
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
       spec = { v: 2, seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
@@ -199,6 +205,7 @@ const app = {
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
     this.stage.setRoute(route);
     const ride = new Ride(opts);
+    this.guide = new RideCoach(p, ride, { others: this.others() });
     this.extra = extra; this.held = false; this.dry = 0;
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
@@ -226,13 +233,13 @@ const app = {
     this.pauseBox = S.dialog(this.link.state === 'on' ? 'Pauza' : 'Rower się rozłączył', h('p', ride.samples.length >= 60 ? 'Twój wynik czeka. Możesz wrócić na trasę albo zapisać to, co już jest.' : 'Jazda krótsza niż minuta się nie zapisze.'), buttons);
   },
   leave() { P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
-  endRide() { this.ride = null; this.held = false; this.hud.close(); this.lock?.release(); this.lock = null; audio.setWind(0); },
+  endRide() { this.ride = this.guide = null; this.held = false; this.hud.close(); this.lock?.release(); this.lock = null; audio.setWind(0); },
 
   async finish(result) {
     const { ride } = this, quick = result.reason === 'przerwana';
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(5200); }
     if (this.ride !== ride) return;
-    const { samples } = result, out = P.finishRide(this.p, { ...result, ...this.extra });
+    const { samples } = result, out = this.close({ ...result, ...this.extra });
     if (!this.demo) { this.save(); P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
     this.endRide();
     this.show('summary', out);
@@ -306,6 +313,8 @@ function frame(now) {
     // Po przycięciu obrazu fizyka nadrabia w krótkich krokach.
     if (!app.held) for (let left = dt; left > 1e-4 && app.ride; left -= 0.05) ride.step(Math.min(left, 0.05));
     if (!app.ride) return;
+    const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5));
+    if (tip) app.hud.coach(tip);
     stage.update(ride, P.kitColors(app.p), app.held ? 0 : Math.min(dt, 0.1));
     app.hud.update(dt, stage);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }

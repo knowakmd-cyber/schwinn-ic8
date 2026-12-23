@@ -49,6 +49,7 @@ export class Ride {
     this.finishers = [];
     this.minute = { sum: 0, buf: [], best: 0 };
     this.stepIndex = -1; this.stepLeft = 0; this.hit = 0; this.judged = 0;
+    this.ease = 1;           // trener może złagodzić dalsze mocne odcinki
     this.under = 0;
     this.told = new Set();
 
@@ -105,13 +106,16 @@ export class Ride {
   /** Cel mocy dla bieżącej chwili albo null, gdy jedziesz, jak chcesz. */
   get target() {
     const st = this.steps?.[this.stepIndex];
-    if (st) return { watts: Math.round(st.watts ?? st.pct * this.rider.ftp), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm };
+    if (st) return { watts: this.goalOf(st), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm };
     const a = this.active;
     if (a?.type === 'zajac') return { watts: a.watts, label: 'Zając', left: a.left };
     if (a?.type === 'rowno') return { watts: a.watts, label: 'Równe tempo', left: Math.min(a.left, a.sec) };
     if (a?.type === 'zrywy' && a.on) return { watts: a.watts, label: `Zryw ${a.n} z 3`, left: a.wait, cad: 100 };
     return null;
   }
+
+  /** Moc kroku treningu w watach. Złagodzenie dotyczy tylko mocnych odcinków. */
+  goalOf(st) { return Math.round(st.watts ?? st.pct * this.rider.ftp * (st.pct > 0.75 ? this.ease : 1)); }
 
   step(dt) {
     dt = Math.min(dt, 0.1);
@@ -341,7 +345,7 @@ export class Ride {
   #workout(dt, paused) {
     if (this.stepIndex < 0) this.#nextStep();
     if (paused || !this.steps[this.stepIndex]) return;
-    const st = this.steps[this.stepIndex], goal = st.watts ?? st.pct * this.rider.ftp;
+    const st = this.steps[this.stepIndex], goal = this.goalOf(st);
     this.stepLeft -= dt;
     const p = this.me.power;
     if (this.mode === 'trening') {
@@ -365,7 +369,7 @@ export class Ride {
     const st = this.steps[this.stepIndex];
     if (!st) return this.#finish(this.mode === 'test' ? 'test' : 'trening');
     this.stepLeft += st.sec;
-    this.#emit('krok', { step: st, index: this.stepIndex, watts: Math.round(st.watts ?? st.pct * this.rider.ftp) });
+    this.#emit('krok', { step: st, index: this.stepIndex, watts: this.goalOf(st) });
   }
 
   #tasks(dt) {
@@ -532,7 +536,7 @@ export class Ride {
       xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
       accuracy: this.judged > 20 ? this.hit / this.judged : null, rampMinute: this.mode === 'test' ? this.minute.best : null,
-      samples: this.samples,
+      eased: this.ease < 1, samples: this.samples,
     };
   }
 }

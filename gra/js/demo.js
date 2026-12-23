@@ -4,6 +4,7 @@
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
 import { newProfile } from './profile.js';
 import { enough } from './gotowosc.js';
+import { coach } from './trener.js';
 
 /** Zmyślony rower z pokazu: ile watów daje opór r przy kadencji c. */
 export const demoWatts = (r, c) => (3.4 + 0.26 * r) ** 2 * (c / 80) ** 1.7;
@@ -83,6 +84,14 @@ export function sampleProfile(now = new Date()) {
       p.totals.km += ride.km; p.totals.up += ride.up; p.totals.sec += sec; p.totals.flow += ride.flow; p.totals.gold.sprint += r.int(0, 1); p.totals.gold.zajac += r.int(0, 1);
       p.biomes[ride.biome] = (p.biomes[ride.biome] ?? 0) + 1;
     }
+  }
+  // Trening z zapisanym stopniem i trafieniem, żeby trenerka miała co oceniać.
+  p.rides.filter(q => q.mode === 'trening').forEach((q, i) => { q.workout = ['baza@4', 'prog@2', 'kadencja@3', 'vo2@2', 'tempo@3'][i % 5]; q.accuracy = [0.94, 0.86, 0.91, 0.78, 0.88][i % 5]; });
+  const c = coach(p);
+  Object.assign(c, { met: true, goal: 'moc', minutes: 45, weeks: 9, done: 11, stars: 17, n: 40, skill: { baza: 5, kadencja: 4, tempo: 4, podjazdy: 2, prog: 5, vo2: 3, sprinty: 3 }, cycle: { week: shiftWeek(week, -1), ftp: 183 } });
+  for (let w = -10; w < 0; w++) {
+    const key = shiftWeek(week, w), list = p.rides.filter(q => q.day >= key && q.day < shiftWeek(key, 1));
+    c.log.push({ week: key, planned: 3, done: Math.min(3, list.length), rides: list.length, min: Math.round(list.reduce((a, q) => a + q.sec / 60, 0)), load: Math.round(list.reduce((a, q) => a + q.load, 0)), ftp: p.ftpHistory.filter(f => f.day <= key).at(-1).ftp });
   }
   const tiers = { dystans: 3, wspinacz: 3, jazdy: 3, seria: 3, dluga: 2, krainy: 2, rytm: 3, wyscigi: 2, podium: 1, sprinter: 2, zajac: 2, moc: 3 };
   for (const [id, tier] of Object.entries(tiers)) p.badges[id] = { tier, day: week };

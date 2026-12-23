@@ -7,12 +7,15 @@ import { estimateTime } from './physics.js';
 import { SURFACES, highlights } from './plan.js';
 import { auraName } from './look.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
-import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
-import { current, fit, judge, mayAdd, propose } from './gotowosc.js';
+import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
+import { current, fit, judge, mayAdd } from './gotowosc.js';
+import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
+import { coachNote, coachPlate } from './trenerka.js';
 import { MEDALS } from './ride.js';
 import * as P from './profile.js';
 export { resistance } from './kalibracja.js';
 export { before, watch } from './zegarek.js';
+export { trainer } from './trenerka.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
@@ -71,9 +74,9 @@ export function welcome(app, { more = false } = {}) {
 
 // ---------- ekran główny ----------
 export function home(app) {
-  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = propose(p, now), body = current(p), fresh = body && judge(body);
+  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = pickToday(p, now), body = current(p), fresh = body && judge(body);
   const daily = getRoute(P.routeOfDay(p, now)), week = weekKey(now);
-  const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now), near = P.closestBadges(p, 1)[0];
+  const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now);
   const stage = nextStage(p), table = P.leagueTable(p), raced = Object.keys(p.league.stages).length;
   const minutes = tip.type === 'trening' ? workoutSeconds(fit(workoutById(tip.workout), fresh?.level ?? 2, { bonus: mayAdd(p, now) })) / 60 : tip.type === 'test' ? 15 : tip.type === 'wyscig' ? P.STAGES[stage].minutes : tip.minutes;
   const board = (cls, left, title, note, time, go) => h(`button.board${cls}`, { onclick: go }, left ?? h('span'), h('span', h('h2', title), h('small', note)), h('span.time', time));
@@ -91,13 +94,13 @@ export function home(app) {
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Powiedz, ile masz czasu, a gra ją wymyśli', '', () => app.show('route')),
-      h('div.links', h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
+      h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
     h('aside.aside',
+      coachPlate(app),
       shapePlate(app, body, fresh),
       h('div.plate', h('h3', 'Ten tydzień', h('span', `${doneRides} z ${count(p.goal, 'jazdy', 'jazd', 'jazd')}${weeks ? `, seria: ${count(weeks, 'tydzień', 'tygodnie', 'tygodni')}` : ''}`)),
         weekStrip(app, week, now),
-        h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target))))),
-      near ? h('div.plate', h('div.badge', pin(near.badge.icon, near.tier), h('b', near.badge.name), h('small', near.badge.note(near.next)), meter(near.share, 'ok'))) : null));
+        h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target)))))));
 }
 /** Siły na dziś. Zegarek należy do wybranej osoby, więc jego dane pobierają się zaraz po wyborze profilu. */
 function shapePlate(app, body, fresh) {
@@ -109,7 +112,7 @@ function shapePlate(app, body, fresh) {
 function weekStrip(app, week, now) {
   const { days } = P.calendarMonth(app.p, week.slice(0, 7)).weeks.find(w => w.key === week), today = dayKey(now);
   return h('button.strip', { onclick: () => app.show('progress', 'kalendarz'), 'aria-label': 'Otwórz kalendarz jazd' },
-    days.map((d, i) => h(`span${d.n ? `.l${heat(d.sec)}` : ''}${d.day === today ? '.today' : ''}`, h('i', DOW[i]), h('b', d.n ? num(d.sec / 60) : ''))), h('em', icon('kalendarz'), 'Kalendarz'));
+    days.map((d, i) => h(`span${d.n ? `.l${heat(d.sec)}` : ''}${d.day === today ? '.today' : ''}`, h('i', DOW[i]), h('b', d.n ? num(d.sec / 60) : ''))), h('em', icon('kalendarz')));
 }
 export const nextStage = p => { const i = P.STAGES.findIndex((_, k) => !p.league.stages[k]); return i < 0 ? 0 : i; };
 
@@ -158,12 +161,13 @@ export function route(app, spec) {
 // ---------- treningi ----------
 export const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h('span.wsteps', { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
 export function training(app) {
-  const { p } = app, ramp = rampTest(p.ftp);
+  const { p } = app, ramp = rampTest(p.ftp), { skill, minutes } = coach(p);
+  const list = [workoutById('start'), ...Object.keys(LADDERS).map(k => workoutFor(p, k)), workoutById('luz')];
   return sheet(app, 'Treningi', null,
     h('div.stack', { style: { maxWidth: '66rem' } },
       h('div.sec', h('h2', 'Test poziomu'), h('p', `Ok. 15 minut. Zaczynasz lekko od ${ramp[1].watts} W, a co minutę robi się o ${ramp[2].watts - ramp[1].watts} W ciężej. Wynik ustawia trasy, rywali i treningi.`), h('div.actions', { style: { marginTop: '.8rem' } }, h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test'))),
-      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'}`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
-        h('div.list', WORKOUTS.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', w.why)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start')))))));
+      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'} Stopnie zmieniają się razem z Tobą, a długość pasuje do ${minutes} minut, które podajesz trenerce.`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
+        h('div.list', list.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', `${w.kind ? `Stopień ${skill[w.kind]} z 10. ` : ''}${w.why}`)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start')))))));
 }
 export function askTest(app) {
   const ramp = rampTest(app.p.ftp);
@@ -264,7 +268,7 @@ function monthSum(t, before, goals) {
   return h('div.sec', h('h2', 'Cały miesiąc'), h('dl.monthsum', line('jazdy', 'n', v => num(v)), line('czas', 'sec', hours), line('dystans', 'km', v => `${num(v)} km`), line('w górę', 'up', v => `${num(v)} m`)), goals ? h('p', `Cel tygodnia osiągnięty ${count(goals, 'raz', 'razy', 'razy')}.`) : null);
 }
 function dayPanel(app, d, today) {
-  const tip = d.day === today && !d.n ? propose(app.p, new Date()) : null;
+  const tip = d.day === today && !d.n ? pickToday(app.p, new Date()) : null;
   const ride = r => {
     const medals = Object.values(r.medals ?? {}).reduce((a, n) => a + n, 0);
     const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : ''].filter(Boolean).join(', ');
@@ -283,9 +287,9 @@ function rides(app) {
 export function garage(app) {
   const { p } = app, lvl = P.levelOf(p.xp).level;
   const slot = (id, title) => h('div.sec', h('h2', title), h('div.shop', P.SHOP.filter(i => i.slot === id).map(i => {
-    const own = p.owned.includes(i.id), on = p.kit[id] === i.id, locked = !own && i.level > lvl, poor = !own && p.coins < i.price;
+    const own = p.owned.includes(i.id), on = p.kit[id] === i.id, locked = !own && (i.level > lvl || !P.earned(p, i)), poor = !own && p.coins < i.price;
     return h('button.item', { 'aria-pressed': String(on), disabled: locked || poor, onclick: () => { if (P.buyOrWear(p, i.id)) { if (!own) app.audio.medal(2); app.save(); app.show('garage'); } } },
-      h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', on ? 'na sobie' : own ? 'załóż' : locked ? `od poziomu ${i.level}` : poor ? `${i.price} dukatów, masz ${p.coins}` : `kup za ${i.price} dukatów`));
+      h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', on ? 'na sobie' : own ? 'załóż' : locked ? (i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`) : i.stars ? 'prezent, odbierz' : poor ? `${i.price} dukatów, masz ${p.coins}` : `kup za ${i.price} dukatów`));
   })));
   // Wygląd postaci jest za darmo, bo z jednej aplikacji korzysta kilka osób.
   const wear = (key, v) => { p.look[key] = v; app.save(); app.show('garage'); };
@@ -335,6 +339,11 @@ export function summary(app, out, { recovered = false } = {}) {
   for (const r of out.records) win(pin('zegar', 3), r.kind === 'moc' ? `Rekord mocy: ${num(r.value)} W` : `Rekord: ${r.name}`, r.kind === 'moc' ? `Przez ${WINDOW[r.window]}, poprzednio ${num(r.before)} W` : `${clock(r.value)}, poprzednio ${clock(r.before)}`);
   for (const n of out.news) n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
   for (const id of out.unlocked) win(pin('kompas', 5), `Nowa kraina: ${BIOMES[id].name}`, 'Czeka w generatorze tras');
+  const { coach: c } = out;
+  for (const t of c?.tasks ?? []) win(pin('gwiazda', 3), 'Zadanie od Haliny', t);
+  if (c?.plan) win(pin('kalendarz', 4), 'Cały plan tygodnia', 'Dwie gwiazdki od Haliny');
+  if (c?.skill && c.skill.to > c.skill.from) win(pin('schody', 5), 'Stopień wyżej', skillLine(c.skill));
+  for (const i of c?.gifts ?? []) win(pin('gwiazda', 5), `Prezent: ${i.name}`, 'Czeka w garażu');
   if (out.newItems.length) win(pin('kolo', 5), 'Nowości w garażu', out.newItems.map(i => i.name).join(', '));
   const groups = new Map();
   for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
@@ -348,6 +357,7 @@ export function summary(app, out, { recovered = false } = {}) {
   return h('section.sum',
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
+    coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
     wins.length ? h('div.wins', wins) : null,

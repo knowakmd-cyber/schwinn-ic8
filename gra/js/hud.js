@@ -6,6 +6,7 @@ import { h, icon, medal, drawProfile, meter } from './ui.js';
 import { ZONES, zoneOf } from './training.js';
 import { BOOSTS, MEDALS } from './ride.js';
 import { SURFACES } from './plan.js';
+import { figure } from './trenerka.js';
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const scale = (el, v) => { const t = `scaleX(${clamp(v, 0, 1).toFixed(3)})`; if (el.style.transform !== t) el.style.transform = t; };
@@ -121,6 +122,15 @@ export class Hud {
     this.toasts.append(t);
     setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
   }
+  /** Podpowiedź trenerki czeka, aż znikną inne komunikaty, a po kilku sekundach przepada. */
+  coach(tip, tries = 9, ride = this.ride) {
+    if (this.ride !== ride || this.root.hidden) return;
+    if (this.toasts.children.length) { if (tries) setTimeout(() => this.coach(tip, tries - 1, ride), 900); return; }
+    const t = h('div.toast.halina', figure({ mood: tip.mood, part: 'glowa' }), h('div', tip.text)), sec = 3.5 + tip.text.length / 22;
+    t.firstChild.classList.add('gada-chwile');
+    this.toasts.append(t); this.actions.audio.say(tip.text);
+    setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
+  }
   quip(r) {
     if (this.toasts.children.length > 1) return;
     const t = h('div.toast.quip', h('div', h('b', r.name), `„${this.random.pick(r.quips)}”`));
@@ -197,7 +207,7 @@ export class Hud {
       put(E.gSay, a?.type === 'zajac' ? (a.s - me.s > 22 ? 'Zając ucieka, przyspiesz' : low ? 'Trochę mocniej' : 'Świetnie, zbieraj dukaty')
         : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : 'Dobrze, trzymaj tak');
       const next = ride.steps?.[ride.stepIndex + 1];
-      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${this.knob ? '' : `${next.label}, `}${num(next.pct * ride.rider.ftp)} W${this.setting(next.pct * ride.rider.ftp, next.cad)}` : t.cad ? `kadencja ok. ${t.cad}` : '');
+      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${this.knob ? '' : `${next.label}, `}${num(ride.goalOf(next))} W${this.setting(ride.goalOf(next), next.cad)}` : t.cad ? `kadencja ok. ${t.cad}` : '');
     } else if (kind === 'mlynek') {
       put(E.gHead, `Młynek: ${a.cad} obr./min`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
       needle(0.5 + (me.cadence - a.cad - 4) / 40);

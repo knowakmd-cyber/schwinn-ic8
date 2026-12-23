@@ -2,7 +2,7 @@
 // Odczyt: { at, source, battery, wake, rest, usual, sync, hrv: { status, night, week, low, high }, sleep: { sec, score } }
 
 import { clamp, count, dayKey, lerp } from './util.js';
-import { suggest, trainingLoad, workoutById } from './training.js';
+import { trainingLoad, workoutById } from './training.js';
 
 export const LEVELS = ['Dzień na odpoczynek', 'Dziś lżej', 'Siły w normie', 'Dobry dzień na mocną jazdę'];
 export const HRV = { BALANCED: 'zrównoważony', UNBALANCED: 'niezrównoważony', LOW: 'niski', POOR: 'słaby' };
@@ -64,7 +64,7 @@ export function fit(w, level, { bonus = false } = {}) {
     const times = Math.max(2, Math.round(set.times * 0.67));
     return { ...w, steps: repeatTo(softer, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}${hard ? ', a mocne odcinki lżejsze o 8%' : ''}.` };
   }
-  return { ...w, steps: softer.map(s => (s.sec >= 240 && !isWarm(s) ? { ...s, sec: Math.round((s.sec * 0.75) / 30) * 30 } : s)), change: 'Krótsze odcinki, to samo spokojne tempo.' };
+  return { ...w, steps: softer.map(s => (s.sec >= 240 && !isWarm(s) ? { ...s, sec: Math.round((s.sec * 0.75) / 30) * 30 } : s)), change: hard ? 'Krótsze odcinki, a mocne lżejsze o 8%.' : 'Krótsze odcinki, to samo spokojne tempo.' };
 }
 const repeatTo = (steps, { from, size, times }, n) => [...steps.slice(0, from), ...Array.from({ length: n }, () => steps.slice(from, from + size)).flat(), ...steps.slice(from + size * times)];
 
@@ -72,15 +72,4 @@ const repeatTo = (steps, { from, size, times }, n) => [...steps.slice(0, from), 
 export function mayAdd(p, now = new Date()) {
   const { week, usual } = trainingLoad(p.rides, dayKey(now));
   return p.rides.length >= 8 && week <= usual * 1.25;
-}
-
-/** Propozycja na dziś z uwzględnieniem sił, jeśli je znamy. */
-export function propose(p, now = new Date()) {
-  const tip = suggest(p, now), r = current(p, now.getTime());
-  if (!r || p.rides.some(x => x.day === dayKey(now))) return tip;
-  const { level, why } = judge(r), strong = tip.type === 'test' || tip.type === 'wyscig' || ['prog', 'vo2'].includes(tip.workout);
-  if (level === 0) return { type: 'trening', workout: 'luz', title: LEVELS[0], why: `${why} Odpuść albo pokręć bardzo lekko.` };
-  if (level === 1 && strong) return { type: 'trening', workout: 'baza', title: 'Spokojna baza', why: `${why} ${tip.type === 'test' ? 'Test' : 'Mocna jazda'} poczeka na lepszy dzień.` };
-  if (level === 3 && tip.type === 'wolna' && tip.kind === 'pagorki' && mayAdd(p, now)) { const w = workoutById(p.rides.length % 2 ? 'prog' : 'vo2'); return { type: 'trening', workout: w.id, title: w.name, why: `${why} Warto to wykorzystać.` }; }
-  return tip;
 }

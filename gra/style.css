@@ -64,12 +64,11 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .plate { background: var(--paper); border-radius: .35rem; padding: 1.1rem 1.25rem 1.2rem; }
 .plate h3 { font-size: 1.5rem; display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
 .plate h3 span { font: 600 1.05rem var(--body); color: var(--ink-2); }
-.strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; width: 100%; margin: .7rem 0 .2rem; }
+.strip { display: grid; grid-template-columns: repeat(7, 1fr) 2.4rem; gap: .3rem; width: 100%; margin: .7rem 0 .2rem; }
 .strip span { display: grid; justify-items: center; gap: .1rem; background: var(--field); border-radius: .25rem; padding: .2rem 0 .3rem; }
 .strip i { font-style: normal; font-size: .95rem; font-weight: 600; opacity: .8; }
 .strip b { font: 700 1.35rem/1 var(--head); min-height: 1.35rem; }
-.strip em { grid-column: 1 / -1; font-style: normal; font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: .5rem; padding-top: .35rem; min-height: 2.2rem; }
-.strip em svg { width: 1.25rem; height: 1.25rem; }
+.strip em { display: grid; place-items: center; color: var(--ink-2); } .strip em svg { width: 1.7rem; height: 1.7rem; }
 .l1 { background: #cfe8d8 !important; } .l2 { background: #79c398 !important; } .l3 { background: #1b7a43 !important; color: #fff; }
 .today > :first-child { background: var(--yellow); color: var(--ink); opacity: 1; border-radius: .2rem; padding: 0 .4rem; }
 .tasks { display: grid; gap: .65rem; margin-top: .9rem; }
@@ -229,6 +228,57 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .inline { display: grid; grid-template-columns: 1fr auto; gap: .6rem; } .inline input { width: 100%; }
 .shape { display: grid; grid-template-columns: auto 1fr; gap: 1.1rem; align-items: center; padding-block: .7rem .8rem; } .shape .num { font-size: 3rem; } .shape b { display: block; font: 700 1.4rem/1.1 var(--head); } .shape small { color: var(--ink-2); font-size: 1rem; }
 
+/* ---------- trenerka Halina ---------- */
+.trenerka { position: relative; aspect-ratio: 240 / 316; pointer-events: none; }
+.trenerka.popiersie { aspect-ratio: 240 / 204; } .trenerka.glowa { aspect-ratio: 160 / 150; }
+.trenerka svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.t-tulow { transform-origin: 50% 97%; animation: oddech 3.6s ease-in-out infinite; }
+.t-lewa, .t-prawa { animation: ramiona 3.6s ease-in-out infinite; }
+.t-glowa { transform-origin: 50% 46%; animation: kiwa 7.2s ease-in-out infinite; } .popiersie .t-glowa { transform-origin: 50% 70%; } .glowa .t-glowa { animation: none; }
+.t-prawa.macha { transform-origin: 77% 56%; animation: macha .42s ease-in-out 8 alternate; } .popiersie .t-prawa.macha { transform-origin: 77% 86%; }
+.t-prawa.kciuk { animation: podskok 1.1s ease-in-out 3; }
+.t-prawa.wskazuje { animation: wskazuje 1.3s ease-in-out 3; }
+.powieki, .gada { opacity: 0; }
+.mruga .powieki, .mowi .gada { opacity: 1; } .mruga .oczy, .mowi .usta { opacity: 0; }
+.ucho { transform-box: fill-box; transform-origin: 100% 100%; transition: transform .08s; } .strzyze .ucho { transform: rotate(14deg); }
+.gada-chwile .gada { animation: usta .26s steps(1) 9; } .gada-chwile .usta { animation: usta .26s steps(1) 9 reverse; }
+@keyframes oddech { 50% { transform: scale(1.012, 1.016); } }
+@keyframes ramiona { 50% { transform: translateY(-1.2%); } }
+@keyframes kiwa { 0%, 100% { transform: translateY(0) rotate(-1.4deg); } 25%, 75% { transform: translateY(-1.3%) rotate(0); } 50% { transform: translateY(0) rotate(1.8deg); } }
+@keyframes macha { from { transform: rotate(-9deg); } to { transform: rotate(13deg); } }
+@keyframes podskok { 40% { transform: translateY(-3.5%); } }
+@keyframes wskazuje { 45% { transform: translate(2.5%, -1.6%); } }
+@keyframes usta { 0% { opacity: 1; } 50% { opacity: 0; } }
+.mowa { text-wrap: pretty; } .mowa .reszta { opacity: 0; }
+.trener-dom { display: block; width: 100%; } .trener-dom .trenerka { width: 11.5rem; margin: -1.6rem auto -.1rem; }
+.trener-dom .plate { display: grid; gap: .55rem; position: relative; font-size: 1.1rem; line-height: 1.3; padding-block: .85rem .9rem; }
+.trener-dom .dalej { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+.gwiazdki { display: inline-flex; align-items: center; gap: .35rem; } .gwiazdki svg { width: 1.4rem; height: 1.4rem; }
+.trener { display: grid; grid-template-columns: 19rem 1fr; gap: 2.6rem; align-items: start; }
+.scena { position: sticky; top: 0; display: grid; justify-items: center; gap: 1rem; } .scena .trenerka { width: 17rem; }
+.dymek { position: relative; background: var(--field); border-radius: .5rem; padding: 1rem 1.15rem 1.1rem; font-size: 1.15rem; line-height: 1.35; width: 100%; }
+.dymek::after { content: ""; position: absolute; left: 50%; bottom: -.95rem; border: .55rem solid transparent; border-top-color: var(--field); border-top-width: .8rem; margin-left: -.55rem; }
+.cykl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; }
+.cykl li { background: var(--field); padding: .6rem .9rem .7rem; border-top: .35rem solid var(--line); min-height: 4.2rem; } .cykl .byl { border-color: var(--green); } .cykl .teraz { background: #fff3c4; border-color: var(--yellow); }
+.cykl b { display: block; font: 700 1.3rem/1.1 var(--head); } .cykl small { color: var(--ink-2); font-size: 1rem; }
+.sesja { grid-template-columns: 9rem 1fr auto auto; } .sesja .wsteps { width: 9rem; height: 2.8rem; } .sesja .actions { flex-wrap: nowrap; }
+.sesja.dzis { background: #fff3c4; padding-inline: 1rem; margin-inline: -1rem; width: calc(100% + 2rem); } .sesja.zrobione b { color: var(--green); }
+.ptaszek { font: 700 2.4rem/1 var(--head); color: var(--green); padding-left: .3rem; } .znak svg { width: 2.4rem; height: 2.4rem; display: block; }
+.zasady { display: grid; gap: .45rem; list-style: disc; padding-left: 1.3rem; max-width: 46rem; }
+.zadania { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.zadanie { background: var(--field); border-top: .35rem solid var(--blue); padding: 1rem 1.15rem 1.15rem; display: flex; flex-direction: column; gap: .7rem; } .zadanie.tydzien { border-color: var(--red); }
+.zadanie h2 { font-size: 1.65rem; } .zadanie p, .zadanie small, .kiedy { color: var(--ink-2); font-size: 1rem; } .zadanie .meter { background: #cfd8d3; margin-bottom: .25rem; }
+.kiedy { font-weight: 600; } .nagroda { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-weight: 700; margin-top: auto; } .nagroda span { display: inline-flex; align-items: center; gap: .35rem; } .nagroda svg { width: 1.3rem; height: 1.3rem; }
+.zadanie .btn { padding-inline: 1rem; background: #fff; } .zadanie .btn.dark { background: var(--ink); }
+.prezenty { max-width: 42rem; margin-top: 1.1rem; } .prezenty .brak .swatch { opacity: .45; }
+.uwagi { display: grid; grid-template-columns: repeat(auto-fit, minmax(21rem, 1fr)); gap: 1rem; }
+.uwaga { background: var(--field); border-left: .35rem solid var(--blue); padding: .9rem 1.1rem 1rem; } .uwaga.duma { border-color: var(--green); } .uwaga.troska { border-color: var(--red); }
+.uwaga h2 { font-size: 1.5rem; margin-bottom: .25rem; } .uwaga p { color: var(--ink-2); }
+.stopnie { display: grid; gap: .55rem; margin-top: .8rem; } .stopnie div { display: grid; grid-template-columns: 10rem 1fr 2rem; gap: .9rem; align-items: center; } .stopnie dt { font-weight: 600; }
+.stopnie dd { display: flex; gap: .2rem; } .stopnie i { flex: 1; height: 1.05rem; background: var(--line); } .stopnie .jest { background: var(--series-1); } .stopnie div > b { font: 700 1.4rem/1 var(--head); text-align: right; }
+.trener-ocena { display: grid; grid-template-columns: 11rem 1fr; gap: 1.6rem; align-items: end; background: var(--field); border-radius: .4rem; padding: 0 1.6rem 0 1.2rem; }
+.trener-ocena > div:last-child { display: grid; gap: .55rem; padding: 1.1rem 0 1.2rem; align-self: center; } .trener-ocena h2 { font-size: 1.5rem; } .trener-ocena .mowa { font-size: 1.25rem; max-width: 58rem; } .trener-ocena .btn { background: #fff; }
+
 /* ---------- okna ---------- */
 .dialog { position: fixed; inset: 0; background: rgba(10, 18, 16, .62); display: grid; place-items: center; padding: 2rem; z-index: 20; }
 .dialog > div { background: var(--paper); border-radius: .45rem; padding: 1.8rem 2rem 2rem; max-width: 40rem; width: 100%; display: grid; gap: 1.1rem; max-height: 92dvh; overflow: auto; }
@@ -309,6 +359,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .toast.quip b { font: 700 1.1rem var(--body); }
 .toast svg { width: 2.6rem; height: 2.6rem; flex: none; }
 .toast .medal { width: 3rem; height: 3rem; }
+.toast.halina { padding-left: .8rem; font-weight: 500; max-width: 33rem; text-wrap: pretty; } .toast .trenerka { width: 5.4rem; flex: none; margin: -1.6rem 0 -.3rem; } .toast .trenerka svg { width: 100%; height: 100%; }
 .toast.out { opacity: 0; transition: opacity .3s; }
 @keyframes pop { from { transform: translateY(-1rem) scale(.96); opacity: 0; } }
 
@@ -336,8 +387,10 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
   .aside { justify-self: stretch; width: auto; }
   .top { flex-wrap: wrap; }
   .cols, .cols.wide, .cal { grid-template-columns: 1fr; }
+  .trener { grid-template-columns: 1fr; } .scena { position: static; grid-template-columns: 1fr 13rem; align-items: center; } .scena .trenerka { width: 13rem; } .zadania { grid-template-columns: 1fr; }
+  .dymek::after { left: auto; right: -1.3rem; bottom: 40%; border-color: transparent transparent transparent var(--field); border-width: .55rem .8rem; }
   .goal { top: 21rem; }
   #toasts { top: 30rem; }
   .tools { bottom: 17rem; }
 }
-@media (prefers-reduced-motion: reduce) { .toast { animation: none; } .board, .xpbox .meter i, .gauge i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, .trenerka svg, .trenerka g { animation: none !important; } .board, .xpbox .meter i, .gauge i { transition: none; } }

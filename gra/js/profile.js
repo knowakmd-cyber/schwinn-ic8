@@ -48,6 +48,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
+    coach: null, // plan, stopnie i zadania od trenera, opis w trener.js
     owned: [jersey, 'r-czarny', 'k-bialy'], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy' },
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true },
@@ -102,19 +103,24 @@ export const SHOP = [
   { id: 'j-biala', slot: 'jersey', name: 'Śnieżna', color: 0xf5f5f0, price: 200, level: 6 },
   { id: 'j-czarna', slot: 'jersey', name: 'Nocna', color: 0x23272b, price: 280, level: 8 },
   { id: 'j-zloto', slot: 'jersey', name: 'Złota', color: 0xe0a100, price: 600, level: 12 },
+  { id: 'j-kozica', slot: 'jersey', name: 'Od Haliny', color: 0x0f8f86, price: 0, level: 1, stars: 15 },
   { id: 'r-czarny', slot: 'bike', name: 'Węgiel', color: 0x2a2d30, price: 0, level: 1 },
   { id: 'r-czerwony', slot: 'bike', name: 'Iskra', color: 0xc8202f, price: 120, level: 2 },
   { id: 'r-turkus', slot: 'bike', name: 'Zimorodek', color: 0x12b5a6, price: 180, level: 3 },
   { id: 'r-zolty', slot: 'bike', name: 'Szerszeń', color: 0xffb800, price: 240, level: 5 },
   { id: 'r-bialy', slot: 'bike', name: 'Biały kruk', color: 0xf2f2ee, price: 360, level: 9 },
   { id: 'r-roz', slot: 'bike', name: 'Malina', color: 0xff4f8b, price: 500, level: 11 },
+  { id: 'r-kozica', slot: 'bike', name: 'Górska mięta', color: 0x6fe0c0, price: 0, level: 1, stars: 30 },
   { id: 'k-bialy', slot: 'helmet', name: 'Biały', color: 0xf4f4f0, price: 0, level: 1 },
   { id: 'k-czarny', slot: 'helmet', name: 'Czarny', color: 0x222528, price: 50, level: 1 },
   { id: 'k-zolty', slot: 'helmet', name: 'Żółty', color: 0xffc21a, price: 80, level: 3 },
   { id: 'k-turkus', slot: 'helmet', name: 'Turkusowy', color: 0x12b5a6, price: 120, level: 5 },
   { id: 'k-zloty', slot: 'helmet', name: 'Złoty', color: 0xd99a00, price: 400, level: 10 },
+  { id: 'k-kozica', slot: 'helmet', name: 'Kozica', color: 0xb8793f, price: 0, level: 1, stars: 5 },
 ];
 export const shopItem = id => SHOP.find(i => i.id === id);
+/** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera. */
+export const earned = (p, item) => !item.stars || (p.coach?.stars ?? 0) >= item.stars;
 export function kitColors(p) {
   const { skin, hair, tail, beard, design } = p.look, color = shopItem(p.kit.jersey).color;
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
@@ -125,7 +131,7 @@ export function kitColors(p) {
 export function buyOrWear(p, id) {
   const item = shopItem(id);
   if (!p.owned.includes(id)) {
-    if (levelOf(p.xp).level < item.level || p.coins < item.price) return false;
+    if (levelOf(p.xp).level < item.level || p.coins < item.price || !earned(p, item)) return false;
     p.coins -= item.price;
     p.owned.push(id);
   }
@@ -300,8 +306,8 @@ export function rollLeague(p, now = new Date()) {
 // ---------- zakończenie jazdy ----------
 const BEST_WINDOWS = [5, 60, 300, 1200];
 
-/** Dopisuje jazdę do profilu i zwraca wszystko, co warto świętować. */
-export function finishRide(p, result, now = new Date()) {
+/** Dopisuje jazdę do profilu i zwraca wszystko, co warto świętować. coach(ride, out, xp) ocenia jazdę tuż przed podliczeniem punktów. */
+export function finishRide(p, result, now = new Date(), coach = null) {
   const day = dayKey(now), week = weekKey(now);
   const levelBefore = levelOf(p.xp).level, openBefore = openBiomes(p);
   const xp = [{ label: 'Jazda', value: result.xp }];
@@ -328,6 +334,12 @@ export function finishRide(p, result, now = new Date()) {
     hr: hr && Math.round(hr), eff: hr ? np / hr : null, intensity, load, flow: result.flowBest, place: result.place, medals, newRoute, complete: result.complete,
   };
   if (result.body) ride.body = result.body; // Body Battery tuż przed jazdą
+  // Dla trenera: który trening, czy był przycięty, średnia kadencja i siła drugiej połowy względem pierwszej.
+  if (result.workout) ride.workout = result.workout;
+  if (result.eased) ride.eased = true;
+  const turning = samples.filter(s => s.c > 0), half = Math.floor(samples.length / 2), mean = list => list.reduce((a, s) => a + s.p, 0) / Math.max(1, list.length);
+  if (turning.length) ride.cad = Math.round(turning.reduce((a, s) => a + s.c, 0) / turning.length);
+  if (half > 300) ride.split = Math.round((mean(samples.slice(half)) / Math.max(1, mean(samples.slice(0, half)))) * 100) / 100;
   out.ride = ride;
 
   // Rekordy mocy
@@ -427,6 +439,8 @@ export function finishRide(p, result, now = new Date()) {
     out.news.push({ kind: 'cel', weeks: n });
   }
 
+  coach?.(ride, out, xp);
+
   p.xp += xp.reduce((a, x) => a + x.value, 0);
   out.badges = awardBadges(p);
   p.xp += out.badges.length * 50;
@@ -435,7 +449,7 @@ export function finishRide(p, result, now = new Date()) {
   out.levelBefore = levelBefore;
   out.level = levelOf(p.xp);
   out.unlocked = openBiomes(p).filter(id => !openBefore.includes(id));
-  out.newItems = SHOP.filter(i => i.level > levelBefore && i.level <= out.level.level);
+  out.newItems = SHOP.filter(i => !i.stars && i.level > levelBefore && i.level <= out.level.level);
   return out;
 }
 
