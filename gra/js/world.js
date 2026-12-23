@@ -3,12 +3,13 @@
 
 import * as THREE from 'three';
 import { clamp, fbm, hash, lerp, noise2, rng, smooth } from './util.js';
-import { COATS, FAUNA, FOLK, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
+import { COATS, FAUNA, FOLK, LEAFY, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
 import { SIGHTS, riverBend } from './plan.js';
 import { bridge, structure, water } from './budowle.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture } from './materials.js';
+import './domy.js';     // a ten domy, skały i duże ozdoby
+import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, treeMaterial } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -45,9 +46,9 @@ export class World {
     this.ambient = new THREE.HemisphereLight(0xffffff, 0x888888, 1.6);
     this.scene.add(this.sun, this.sun.target, this.ambient);
 
-    this.noise = shared.uNoise.value = noiseTexture();
+    this.noise = shared.uNoise.value = noiseTexture(); shared.uLeaf.value ??= leafTexture();
     this.mats = {
-      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), prop: propMaterial(), grass: grassMaterial(),
+      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
       shade: spotMaterial(false), glow: spotMaterial(true),
       checker: new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     };
@@ -75,7 +76,7 @@ export class World {
   /** 0: bez cieni i bliskich modeli, 1: oszczędnie, 2: pełna jakość, 3: najładniej. */
   setDetail(detail) {
     this.detail = detail; this.shadows = detail > 0; this.view = detail > 2 ? 1.5 : detail > 1 ? 1 : 0.65; this.close = detail > 2 ? 250 : 145;
-    shared.uFine.value = detail > 2 ? 1 : 0; this.lush = detail > 2 ? 1.6 : 1;
+    shared.uFine.value = detail > 2 ? 1 : 0; shared.uGrain.value = detail > 1 ? 1 : 0; this.lush = detail > 2 ? 1.6 : 1;
     this.sun.castShadow = this.shadows;
     const size = detail > 1 ? 2048 : 1024, R = this.reach = detail > 2 ? 52 : detail > 1 ? 36 : 25, sh = this.sun.shadow;
     if (sh.mapSize.x !== size || !sh.map) { sh.mapSize.set(size, size); sh.map?.dispose(); sh.map = null; }
@@ -658,7 +659,9 @@ export class World {
         else if (look.sea && top < SEA_Y + (SMALL.has(kind) ? 2.4 : 1.6)) continue;
         if (kind === 'balloon') y = Math.max(g.y, p.y) + 6 + r() * 26;
         const yaw = kind === 'boat' ? r() * 6.3 : aligned ? -p.heading + (side < 0 ? Math.PI : 0) + (d > 20 && kind !== 'tower' ? (r() - 0.5) * 0.5 : 0) : r() * 6.283;
-        if (this.#put(ch, kind, n, wx, y, wz, yaw, s0 + (s1 - s0) * r(), tints && r.pick(tints), r)) {
+        let size = s0 + (s1 - s0) * r();
+        if (kind === 'rock') size = clamp(size, 0.45, Math.max(0.45, (d - 4.3) / 1.6)); // wielki głaz nie wchodzi na jezdnię
+        if (this.#put(ch, kind, n, wx, y, wz, yaw, size, tints && r.pick(tints), r)) {
           n++;
           if (SPOT[kind]) this.#shade(ch, kind, wx, top, wz, s0 + (s1 - s0) * 0.5);
           const light = look.lamps?.[kind];
@@ -863,7 +866,10 @@ export class World {
         const m = ch.inst[kind], d = Math.abs(dist);
         if (kind === 'shade' || kind === 'glow') { m.visible = m.count > 0 && d < 420; continue; }
         if (SMALL.has(kind)) m.visible = m.count > 0 && d < (kind === 'post' || kind === 'fence' || kind === 'rail' || kind === 'bend' ? 330 : 165) * this.view;
-        else { const g = modelFor(kind, d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
+        else {
+          const level = d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close ? 0 : 1, g = modelFor(kind, level);
+          if (m.geometry !== g) { m.geometry = g; m.material = level === 0 && LEAFY.has(kind) ? this.mats.tree : this.mats.prop; }
+        }
         if (kind in FANS || FAUNA.has(kind)) { m.visible = m.count > 0 && d < (kind in FANS ? 420 : 340); const g = modelFor(kind, d > 150 ? 2 : this.detail > 1 && d < 64 ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
         m.castShadow = this.shadows && SHADOW.has(kind) && d < 48 + this.reach * 1.6;
       }

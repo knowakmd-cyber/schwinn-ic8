@@ -15,6 +15,8 @@ export const shared = {
   uRain: { value: 0 },                              // kałuże
   uPave: { value: null },                           // druga nawierzchnia: bruk, szuter albo ubity śnieg
   uFine: { value: 0 },                              // relief ziemi i drogi z bliska, tylko na najwyższym poziomie
+  uGrain: { value: 1 },                             // faktury modeli z bliska: kora, deski, dachówki, kamień
+  uLeaf: { value: null },                           // kępki liści i gałązek z wyciętymi brzegami
   uRes: { value: new THREE.Vector2(1, 1) },
   uCold: { value: 0 },                              // zima: długie rękawy, nogawki i czapki
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
@@ -40,37 +42,81 @@ const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
 /**
  * Barwienie powyżej 1,5 to numer części ubioru albo ciała, więc każdy w tłumie i w peletonie wygląda inaczej.
  * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi.
- * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi.
+ * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi. 7 to dach domu, 8 dach chaty.
  */
 const TONES = {
   kolarz: `if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc, iSkin.w);
     else if (extra.x < 8.5) tone = abs(extra.x - 5.0 - iSkin.w) < 0.5 ? iAcc : instanceColor.rgb;
     else tone = uCold < 0.5 ? iSkin.rgb : extra.x < 9.5 ? instanceColor.rgb * 0.8 : vec3(0.012, 0.014, 0.018);`,
-  model: `float part = extra.x > 5.5 ? (uCold > 0.5 ? 4.0 : 2.0) : extra.x > 4.5 ? (uCold > 0.5 ? 1.0 : 2.0) : floor(extra.x + 0.5);
+  model: `float part = extra.x > 7.5 ? 8.0 : extra.x > 6.5 ? 7.0 : extra.x > 5.5 ? (uCold > 0.5 ? 4.0 : 2.0) : extra.x > 4.5 ? (uCold > 0.5 ? 1.0 : 2.0) : floor(extra.x + 0.5);
     float h = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233)) + part * 3.7) * 43758.5453);
-    tone = part < 1.5 ? instanceColor.rgb : part < 2.5 ? mix(vec3(0.8, 0.45, 0.29), vec3(0.17, 0.07, 0.03), h * h * h)
+    tone = part > 7.5 ? (uCold > 0.5 ? vec3(0.9, 0.94, 1.0) : mix(vec3(0.17, 0.12, 0.09), vec3(0.3, 0.2, 0.14), h)) : part > 6.5 ? (h < 0.36 ? vec3(0.56, 0.105, 0.05) : h < 0.6 ? vec3(0.34, 0.08, 0.045) : h < 0.8 ? vec3(0.2, 0.105, 0.07) : vec3(0.13, 0.15, 0.17)) : part < 1.5 ? instanceColor.rgb : part < 2.5 ? mix(vec3(0.8, 0.45, 0.29), vec3(0.17, 0.07, 0.03), h * h * h)
       : part < 3.5 ? (uCold > 0.5 ? instanceColor.brg * 0.8 + 0.06 : h < 0.34 ? vec3(0.03, 0.018, 0.012) : h < 0.6 ? vec3(0.11, 0.05, 0.022) : h < 0.78 ? vec3(0.55, 0.34, 0.12) : h < 0.87 ? vec3(0.42, 0.11, 0.03) : vec3(0.45, 0.45, 0.46))
       : h < 0.35 ? vec3(0.03, 0.055, 0.12) : h < 0.55 ? vec3(0.06, 0.06, 0.07) : h < 0.75 ? vec3(0.36, 0.27, 0.16) : h < 0.9 ? vec3(0.1, 0.17, 0.3) : vec3(0.1, 0.14, 0.07);`,
 };
 /**
+ * Faktury modeli liczone w metrach z atrybutu surf: (wzdłuż, w górę, rodzaj). Zmieniają kolor i załamują światło.
+ * Dzięki nim ściana z kilku trójkątów ma dachówki, deski i cegły. Znikają, gdy są mniejsze niż piksel.
+ */
+export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, lisc: 20 };
+const SURFACE = `
+  varying vec3 vSurf; uniform float uGrain; float bump = 0.0, dot1 = 1.0;
+  float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  float surface(vec2 q, float kind, vec2 gx, vec2 gy) {
+    #define SPECK(a) texture2DGradEXT(uNoise, q * (a), gx * (a), gy * (a))
+    float k = 1.0, near = smoothstep(0.13, 0.035, dot1);
+    if (kind < 1.5) { float r = SPECK(vec2(1.1, 0.17)).g, f = SPECK(vec2(2.2, 0.6)).g; bump = (r * 0.8 + f * 0.2) * 0.05; k = 0.42 + 1.0 * r + 0.16 * f; }
+    else if (kind < 2.5) {
+      float a = SPECK(vec2(0.13)).g, c = SPECK(vec2(0.55)).g; near = smoothstep(0.5, 0.09, dot1); bump = a * 0.14 + c * 0.035;
+      k = (0.55 + 0.62 * a + 0.26 * c) * (1.0 - 0.34 * smoothstep(0.022, 0.0, abs(SPECK(vec2(0.07)).r - 0.5)));
+    } else if (kind < 4.5) {
+      if (kind > 3.5) { q = q.yx; gx = gx.yx; gy = gy.yx; }
+      float row = floor(q.y / 0.21), f = fract(q.y / 0.21), h = rnd(vec2(row, 3.0)), edge = smoothstep(0.0, 0.1, f) * smoothstep(1.0, 0.9, f); q.x += h * 9.0;
+      float g = SPECK(vec2(0.11, 1.5)).g; bump = edge * 0.014 + g * 0.007; k = (0.84 + 0.26 * h) * (0.72 + 0.52 * g) * (0.45 + 0.55 * edge);
+    } else if (kind < 5.5) {
+      vec2 c = vec2(q.x / 0.27, q.y / 0.36), f = fract(c); float wave = sin(f.x * 3.14159);
+      bump = wave * 0.035 + (1.0 - f.y) * 0.03; k = (0.8 + 0.32 * rnd(floor(c))) * (0.68 + 0.42 * wave) * (1.0 - 0.45 * smoothstep(0.82, 1.0, f.y));
+    } else if (kind < 6.5) { float a = SPECK(vec2(0.09)).r, c = SPECK(vec2(0.8)).g; bump = c * 0.005; k = (0.86 + 0.2 * a + 0.08 * c) * mix(0.74, 1.0, smoothstep(0.15, 1.2, q.y + a * 0.7)); near = max(near, 0.6); }
+    else if (kind < 7.5) {
+      float row = floor(q.y / 0.29); vec2 c = vec2(q.x / 0.52 + rnd(vec2(row, 1.0)) * 0.6 + row * 0.5, q.y / 0.29), f = fract(c), e = smoothstep(vec2(0.0), vec2(0.07, 0.12), f) * smoothstep(vec2(1.0), vec2(0.93, 0.88), f);
+      float g = SPECK(vec2(0.6)).g; bump = e.x * e.y * 0.03 + g * 0.01; k = mix(0.62, 0.78 + 0.36 * rnd(floor(c)), e.x * e.y) * (0.82 + 0.34 * g);
+    } else if (kind < 8.5) {
+      float row = floor(q.y / 0.4); vec2 c = vec2(q.x / 0.17 + row * 0.37, q.y / 0.4), f = fract(c); float h = rnd(floor(c));
+      bump = (1.0 - f.y) * 0.035 + smoothstep(0.0, 0.1, f.x) * 0.01; k = (0.68 + 0.52 * h) * (1.0 - 0.5 * smoothstep(0.76, 1.0, f.y + h * 0.1)) * (0.6 + 0.4 * smoothstep(0.0, 0.12, f.x) * smoothstep(1.0, 0.9, f.x));
+    } else if (kind < 9.5) { float g = SPECK(vec2(0.22, 2.4)).g, f = SPECK(vec2(1.9, 0.5)).g; bump = g * 0.03; k = 0.55 + 0.66 * g + 0.26 * f; }
+    else if (kind < 10.5) { float g = SPECK(vec2(0.2)).g; k = 0.34 + 1.1 * g; near = smoothstep(0.3, 0.06, dot1); }
+    else {
+      // Skała osadowa: poziome warstwy, w dół spływają ciemne zacieki.
+      float w = SPECK(vec2(0.012)).r, a = SPECK(vec2(0.02, 0.11)).g, c = SPECK(vec2(0.12)).g, d = SPECK(vec2(0.06, 0.006)).g; near = smoothstep(1.6, 0.2, dot1);
+      float band = texture2DGradEXT(uNoise, vec2(q.y * 0.021 + w * 0.05, 0.37), vec2(gx.y * 0.021, 0.0), vec2(gy.y * 0.021, 0.0)).g; bump = band * 0.5 + a * 0.3 + c * 0.1;
+      k = (0.5 + 0.55 * band + 0.3 * a + 0.2 * c) * (0.76 + 0.44 * d);
+    }
+    near *= uGrain; bump *= near; return mix(1.0, k, near);
+  }`;
+
+/**
  * Światło jak w plenerze: cienie chmur, mgła jaśniejsza w stronę słońca, liście prześwitują pod światło,
- * a lakier i kask łapią odblask. kind: model, trawa, kolarz, zwierz, teren albo droga.
+ * a lakier i kask łapią odblask. kind: model, drzewo (liście z wyciętymi brzegami), trawa, kolarz, zwierz, teren albo droga.
  */
 function patch(material, kind) {
-  const props = !['teren', 'droga'].includes(kind);
+  const props = !['teren', 'droga'].includes(kind), tree = kind === 'drzewo', rich = tree || kind === 'model';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared);
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
-      ${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
+      ${rich ? `vSurf = surf;
+      #ifdef USE_INSTANCING
+        if (surf.z < 19.0) vSurf.xy *= length(instanceMatrix[0].xyz); // faktura ma stałą wielkość także na dużych egzemplarzach
+      #endif` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
       ${kind === 'droga' ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}
+      ${rich ? SURFACE : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
     f = f.replace('#include <lights_lambert_pars_fragment>', SOFT_LIGHT);
@@ -101,6 +147,20 @@ function patch(material, kind) {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uSunFog, toSun * toSun * toSun * toSun * 0.75), fogAmount);
       #endif
       gl_FragColor.rgb = grade(gl_FragColor.rgb);`);
+    if (rich) {
+      f = f.replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 gx = dFdx(vSurf.xy), gy = dFdy(vSurf.xy); dot1 = max(length(gx), length(gy));
+        ${tree ? `vec4 leafy = texture2D(uLeaf, vSurf.xy); float cover = vSurf.z > 19.5 ? clamp((leafy.a - 0.44) / max(fwidth(leafy.a), 0.002) + 0.5, 0.0, 1.0) : 1.0;
+        if (cover < 0.12) discard;
+        diffuseColor.a = cover; if (vSurf.z > 19.5) diffuseColor.rgb *= leafy.rgb * 2.0;` : ''}
+        if (vSurf.z > 0.5 && vSurf.z < 19.0 && uGrain > 0.0) diffuseColor.rgb *= surface(vSurf.xy, vSurf.z, gx, gy);`);
+      f = f.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        if (vSurf.z > 0.5 && vSurf.z < 19.0) {
+          vec2 dH = clamp(vec2(dFdx(bump), dFdy(bump)), -dot1 * 0.7, dot1 * 0.7);
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+        }`);
+    }
     if (kind === 'droga' || kind === 'teren') {
       // Nierówności liczone z rysunku nawierzchni: światło łapie krawędzie kostek, kamyki i kępki.
       f = f.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
@@ -145,8 +205,9 @@ function patch(material, kind) {
         vColor = vec4(color.rgb, 1.0);
         #ifdef USE_INSTANCING_COLOR
           vec3 tone = mix(vec3(1.0), instanceColor.rgb, extra.x);
-          ${TONES[kind] ? `if (extra.x > 1.5) { ${TONES[kind]} }` : ''}
+          ${TONES[rich ? 'model' : kind] ? `if (extra.x > 1.5) { ${TONES[rich ? 'model' : kind]} }` : ''}
           vColor.rgb *= tone;
+          ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif
         vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z, extra.w);`);
       // Głowa i nogi zwierząt obracają się wokół stawu. Jego położenie jest zapisane w miejscu świecenia.
@@ -156,7 +217,7 @@ function patch(material, kind) {
           float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
           ${kind === 'zwierz' ? `float legs = iMove.x + (extra.y > 20.5 ? 3.1416 : 0.0);
           if (extra.y > 13.5 && extra.y < 15.0) bend = -(extra.y - 14.0) * iMove.z; else if (extra.y > 19.5 && extra.y < 25.0) bend = sin(legs) * iMove.y;`
-          : kind === 'model' ? 'if (extra.y > 13.5 && extra.y < 15.0) bend = -(extra.y - 14.0) * (smoothstep(-0.1, 0.35, sin(uTime * 0.32 + phase * 5.0)) * 1.75 + 0.05 * sin(uTime * 5.0 + phase));' : ''}
+          : rich ? 'if (extra.y > 13.5 && extra.y < 15.0) bend = -(extra.y - 14.0) * (smoothstep(-0.1, 0.35, sin(uTime * 0.32 + phase * 5.0)) * 1.75 + 0.05 * sin(uTime * 5.0 + phase));' : ''}
         #endif
         objectNormal.xy = mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * objectNormal.xy;`);
       v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -187,6 +248,8 @@ function patch(material, kind) {
 
 /** kind: model (ozdoby i kibice), kolarz (własne kolory skóry i dodatków) albo zwierz (ruch nóg, głowy i skrzydeł). */
 export const propMaterial = (options, kind = 'model') => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...options }), kind);
+/** Drzewa z bliska: brzegi liści wygładza sprzętowe próbkowanie, a przezroczystość obrazu zostaje nietknięta. */
+export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'drzewo');
 export const grassMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'trawa');
 export const groundMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'teren');
 export const roadMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'droga');
@@ -253,6 +316,55 @@ export function noiseTexture() {
   g.putImageData(img, 0, 0);
   return texture(c, { srgb: false, aniso: 1 });
 }
+
+/**
+ * Kępki liści w czterech polach po ćwiartce tekstury: 0 duże liście, 1 igły sosny, 2 gałąź świerka, 3 drobne liście.
+ * Kolor to jasność (połowa skali nic nie zmienia), kanał alfa to kształt. Wiersz 0 leży u nasady kępki.
+ */
+export function leafTexture() {
+  const S = 512, H = S / 2, r = rng(515), tone = canvas(S, S), mask = canvas(S, S), a = tone.getContext('2d'), b = mask.getContext('2d');
+  a.fillStyle = '#808080'; a.fillRect(0, 0, S, S); b.fillStyle = '#000'; b.fillRect(0, 0, S, S);
+  const both = fn => { fn(a, true); fn(b, false); }, grey = (v, warm = 0) => `rgb(${Math.round(v + warm)},${Math.round(v + warm * 0.4)},${Math.round(v - warm)})`;
+  const cell = (n, corners, draw) => { for (const g of [a, b]) { g.save(); g.translate((n % 2) * H, Math.floor(n / 2) * H); g.beginPath(); corners.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * H, y * H)); g.closePath(); g.clip(); } draw(); a.restore(); b.restore(); };
+  const leaf = (x, y, turn, L, W, v, warm) => both((g, color) => {
+    g.save(); g.translate(x, y); g.rotate(turn);
+    const shape = (k0, k1) => { g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(L * 0.25, W * k0, L * 0.7, W * k0 * 0.8, L, 0); g.bezierCurveTo(L * 0.7, W * k1 * 0.8, L * 0.25, W * k1, 0, 0); g.fill(); };
+    if (!color) { g.fillStyle = '#fff'; shape(0.62, -0.62); }
+    else {
+      g.fillStyle = 'rgba(30,34,30,.5)'; g.save(); g.translate(2.5, -3.5); shape(0.64, -0.64); g.restore();
+      const q = g.createLinearGradient(0, 0, L, 0); q.addColorStop(0, grey(v * 0.72, warm)); q.addColorStop(1, grey(v * 1.12, warm)); g.fillStyle = q; shape(0.62, -0.62);
+      g.fillStyle = 'rgba(20,24,20,.2)'; shape(0.62, 0.04);
+      g.strokeStyle = 'rgba(235,240,215,.36)'; g.lineWidth = Math.max(1, L / 36); g.beginPath(); g.moveTo(0, 0); g.lineTo(L * 0.94, 0); g.stroke();
+    }
+    g.restore();
+  });
+  const TRI = [[0.03, 0.03], [0.97, 0.03], [0.5, 0.97]];
+  const cluster = (count, L0, wide) => () => {
+    for (let i = 0; i < count; i++) {
+      // Od ciemnych liści pod spodem do jasnych na wierzchu.
+      const t = i / count, y = 0.1 + 0.74 * r() ** 1.25, half = (0.97 - y) * 0.5 * 0.86, x = 0.5 + (r() * 2 - 1) * half, L = L0 * H * r.range(0.8, 1.15), out = Math.atan2(y - 0.3, x - 0.5) + r.range(-0.8, 0.8);
+      leaf(x * H - Math.cos(out) * L * 0.55, y * H - Math.sin(out) * L * 0.55, out, L, L * wide, 74 + 74 * t + r.range(-10, 14), r.range(-4, 12));
+    }
+  };
+  cell(0, TRI, cluster(38, 0.3, 0.54)); cell(3, TRI, cluster(92, 0.185, 0.6));
+  const needles = (x, y, turn, L, n, spread, v, w) => both((g, color) => { g.lineWidth = w; g.lineCap = 'round'; for (let i = 0; i < n; i++) { const q = turn + r.range(-spread, spread), l = L * r.range(0.65, 1.05); g.strokeStyle = color ? grey(v + r.range(-26, 26), 4) : '#fff'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(q) * l, y + Math.sin(q) * l); g.stroke(); } });
+  cell(1, TRI, () => { for (let i = 0; i < 46; i++) { const t = i / 46, y = 0.08 + 0.72 * r() ** 1.2, x = 0.5 + (r() * 2 - 1) * (0.97 - y) * 0.42; needles(x * H, y * H, Math.atan2(y - 0.3, x - 0.5), H * 0.16, 15, 1.3, 78 + 68 * t, 3.2); } });
+  // Gałąź świerka: wierzchołek kępki u góry piętra, frędzle z igieł na dole. Trzy zachodzące na siebie rzędy.
+  cell(2, [[0.5, 0], [1, 1], [0, 1]], () => {
+    both((g, color) => { g.fillStyle = color ? grey(88) : '#fff'; g.fillRect(0, 0, H, H * 0.8); });
+    for (const [row, y0, y1, n] of [[0, 0, 0.44, 9], [1, 0.26, 0.72, 15], [2, 0.5, 0.98, 21]]) for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n - 0.5 + r.range(-0.02, 0.02), end = y1 * r.range(0.86, 1), x0 = 0.5 + u * y0, x1 = 0.5 + u * end, steps = 9;
+      for (let k = 0; k < steps; k++) { const t = k / (steps - 1), x = lerpN(x0, x1, t), y = lerpN(y0, end, t), dir = Math.atan2(end - y0, x1 - x0); for (const s of [-1, 1]) needles(x * H, y * H, dir + s * 0.62, H * 0.075, 3, 0.2, 70 + 70 * t + row * 5, 3.4); }
+      both((g, color) => { g.strokeStyle = color ? grey(70, 14) : '#fff'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(x0 * H, y0 * H); g.lineTo(x1 * H, end * H); g.stroke(); });
+    }
+  });
+  const A = a.getImageData(0, 0, S, S).data, B = b.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < A.length; i += 4) A[i + 3] = B[i];
+  const t = new THREE.DataTexture(new Uint8Array(A.buffer), S, S);
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+const lerpN = (p, q, t) => p + (q - p) * t;
 
 /** Faktura ziemi mnożona przez kolory terenu. Szary środek nie zmienia koloru. kind: trawa, piach albo snieg. */
 export function groundTexture(kind) {

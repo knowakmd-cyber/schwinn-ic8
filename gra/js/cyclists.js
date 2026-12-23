@@ -66,7 +66,7 @@ function parts(far) {
   // Tułów stoi wzdłuż Y: od bioder (0) do barków (0,52). Klatka od strony +X, plecy lekko wygięte w łuk.
   const flesh = { soft: 'gladko', gloss: 0.05 }, cloth = { soft: 'gladko', gloss: 0.08 }, body = (b, rings, sides, opt, paint) => { const from = b.p.length / 3, g = loft(rings, n(sides), { sub: far ? 1 : opt.sub ?? 2, caps: opt.caps }); b.add(g, W, opt); if (paint) repaint(b, from, paint, g.userData.rows); return b; };
   const torso = make(b => {
-    body(b, [[-0.005, -0.07, 0.07, 0.085, 0.085], [-0.01, -0.03, 0.098, 0.138, 0.122], [-0.012, 0.03, 0.104, 0.158, 0.128], [-0.018, 0.1, 0.1, 0.152, 0.11], [-0.026, 0.17, 0.097, 0.141, 0.1], [-0.03, 0.24, 0.101, 0.143, 0.1], [-0.026, 0.3, 0.108, 0.155, 0.107], [-0.018, 0.36, 0.112, 0.169, 0.111], [-0.006, 0.43, 0.108, 0.183, 0.11], [0.008, 0.49, 0.095, 0.182, 0.1], [0.02, 0.54, 0.074, 0.132, 0.08], [0.034, 0.585, 0.055, 0.07, 0.061], [0.04, 0.612, 0.049, 0.055, 0.054]], 18,
+    body(b, [[-0.005, -0.07, 0.07, 0.085, 0.085], [-0.01, -0.03, 0.098, 0.138, 0.122], [-0.012, 0.03, 0.104, 0.158, 0.128], [-0.018, 0.1, 0.1, 0.152, 0.11], [-0.026, 0.17, 0.097, 0.141, 0.1], [-0.03, 0.24, 0.101, 0.143, 0.1], [-0.026, 0.3, 0.108, 0.155, 0.107], [-0.018, 0.36, 0.112, 0.169, 0.111], [-0.006, 0.43, 0.108, 0.186, 0.11], [0.006, 0.485, 0.097, 0.194, 0.102], [0.018, 0.532, 0.08, 0.162, 0.086], [0.032, 0.575, 0.06, 0.092, 0.067], [0.04, 0.612, 0.049, 0.055, 0.054]], 18,
       { ...cloth, tint: 1, caps: [0.5, 0], shade: (x, y, z) => 0.94 + 0.08 * Math.sin(y * 34 + Math.abs(z) * 26) * (y > 0.03 && y < 0.34 ? 1 : 0.3) - (x > 0.06 && Math.abs(z) < 0.004 && y > 0.1 ? 0.22 : 0) - (x < -0.1 && Math.abs(z) < 0.012 && y > 0.12 ? 0.07 : 0) },
       (x, y, z, t, a) => (t < 2 ? [BIB, 0, 0.1] : t > 11 ? [W, EXTRA] : t > 6 && t < 7 ? [W, BAND] : t < 4 ? [W, WAIST] : t > 8 ? [W, YOKE] : t < 6 && a > 1.04 && a < 2.1 ? [W, FLANK] : null));
     if (!far) for (const z of [-0.062, 0, 0.062]) b.add(box(0.026, 0.115, 0.058), 0xe6e6e6, { at: [-0.13 + Math.abs(z) * 0.3, 0.115, z], rot: [0, z * 4.4, 0.03], tint: WAIST, shade: [0.72, 1.04] }); // kieszenie
@@ -219,8 +219,8 @@ export class Peloton {
         local.makeRotationZ(dip); local.setPosition(ax, ay, side * 0.112); this.#set('foot', i * 2 + k);
         const gx = 0.6, gy = 1.0, ox = sx - 0.02, oy = sy - 0.035;
         const [ex, ey] = joint(ox, oy, gx, gy, UPPER, FORE, -1);
-        bone(local, ox, oy, side * 0.185 + sway, ex, ey, side * 0.23 + sway * 0.5, fat); this.#set('upper', i * 2 + k);
-        bone(local, ex, ey, side * 0.23 + sway * 0.5, gx, gy, side * 0.2, fat); this.#set('fore', i * 2 + k);
+        bone(local, ox, oy, side * 0.163 + sway, ex, ey, side * 0.225 + sway * 0.5, fat); this.#set('upper', i * 2 + k);
+        bone(local, ex, ey, side * 0.225 + sway * 0.5, gx, gy, side * 0.2, fat); this.#set('fore', i * 2 + k);
       }
       col.set(r.color ?? 0xffffff); skin.set(body.skin ?? BODY.skin); acc.set(body.accent ?? BODY.accent);
       for (const name of ['torso', 'upper', 'fore', 'thigh', 'shin', 'foot']) this.#dress(name, i, col, body.design ?? 0);

@@ -4,6 +4,9 @@
 // soil: faktura ziemi. farm: szachownica pól w kolorach crops. wood: kolor dalekich lasów. wet: połysk drogi.
 // props: [rodzaj, sztuk na 100 m drogi, od metrów, do metrów, skala od, skala do, kępy 0..1]
 
+/** Tynki domów i odcienie głazów. */
+const WALLS = [0xf7efe0, 0xf3dfb4, 0xe9d3c0, 0xdfe6ea, 0xf6e3a8, 0xe4e8d2], STONE = [0x9c9b97, 0x8d9092, 0xaaa69e];
+
 export const LOOK = {
   laki: {
     sky: { top: 0x2f86d8, mid: 0x9ad3f5, low: 0xfbeccb, clouds: 0.5 },
@@ -11,7 +14,7 @@ export const LOOK = {
     ground: { a: 0x74a447, b: 0x95b356, field: 0xf0cf2c, fieldB: 0xb8cf63, rock: 0x9a8f78, dirt: 0xa89a62, hill: 9, wall: 55 },
     soil: 'trawa', farm: true, crops: [0xf0cc2a, 0x8fbf48, 0xd9c26a, 0x6fa53c], wood: 0x4d8a3c,
     road: 0x8b8d90, ridge: [0x8fb58c, 0xa9c9b8, 0xc6dcd6],
-    tint: { grass: [0x82ad4c, 0x9dbd5a, 0x739f42], roundTree: [0x5d9f38, 0x74b445, 0x4b8a35], poplar: [0x4d8f3c, 0x5fa345], bush: [0x5a9a3a, 0x7db548], las: [0x4f9138, 0x67a842, 0x437f34] },
+    tint: { grass: [0x82ad4c, 0x9dbd5a, 0x739f42], roundTree: [0x5d9f38, 0x74b445, 0x4b8a35], poplar: [0x4d8f3c, 0x5fa345], bush: [0x5a9a3a, 0x7db548], las: [0x4f9138, 0x67a842, 0x437f34], house: WALLS, rock: STONE },
     props: [['roundTree', 24, 8.5, 170, 0.75, 1.5, 0.45], ['las', 3.4, 75, 480, 0.8, 1.5, 0.4], ['poplar', 12, 7, 60, 0.8, 1.25, 0.6], ['bush', 20, 6, 70, 0.7, 1.4, 0.4], ['grass', 270, 4.7, 13, 0.8, 1.6, 0], ['poppy', 60, 4.8, 15, 0.8, 1.3, 0.55], ['daisy', 45, 4.8, 13, 0.8, 1.4, 0.5], ['bale', 1.6, 22, 110, 1, 1.2, 0.5], ['house', 0.8, 30, 130, 1, 1.25, 0], ['church', 0.09, 85, 210, 1, 1.25, 0], ['windmill', 0.18, 60, 150, 1.1, 1.4, 0], ['cow', 2, 11, 60, 0.9, 1.1, 0.7], ['fence', 6, 6.6, 6.8, 1, 1, 0.55], ['balloon', 0.3, 90, 260, 1, 1.6, 0], ['bocian', 0.9, 11, 45, 1, 1.1, 0.5], ['sarna', 1.1, 24, 90, 0.92, 1.08, 0.6], ['kon', 1.2, 16, 60, 0.95, 1.08, 0.7]],
     dust: { kind: 'pylek', color: 0xfff6c8, n: 70 },
   },
@@ -21,7 +24,7 @@ export const LOOK = {
     ground: { a: 0x5e8f49, b: 0x7da457, field: 0x4d7f43, fieldB: 0x6c994e, rock: 0x8d9298, dirt: 0x8b8468, snow: 0xf4f8fc, snowLine: 135, hill: 13, wall: 165 },
     soil: 'trawa', wood: 0x2c6a45, shade: 0x0f2018,
     road: 0x85888d, ridge: [0x6f93b5, 0x93b3cf, 0xbcd3e3], peaks: true,
-    tint: { grass: [0x6a994c, 0x86ab5a], spruce: [0x23694a, 0x2f7d50, 0x1d5c42], bush: [0x3f7d3b, 0x558f42], bor: [0x276e4b, 0x2f7d50, 0x1f6044] },
+    tint: { grass: [0x6a994c, 0x86ab5a], spruce: [0x23694a, 0x2f7d50, 0x1d5c42], bush: [0x3f7d3b, 0x558f42], bor: [0x276e4b, 0x2f7d50, 0x1f6044], rock: STONE },
     props: [['spruce', 62, 7.5, 170, 0.7, 1.6, 0.5], ['bor', 6.5, 65, 460, 0.8, 1.5, 0.35], ['bush', 14, 7, 40, 0.6, 1.1, 0.4], ['rock', 12, 5.5, 120, 0.5, 2.8, 0.4], ['grass', 220, 4.7, 12, 0.7, 1.4, 0], ['bell', 45, 4.8, 13, 0.8, 1.2, 0.5], ['daisy', 28, 4.8, 12, 0.8, 1.2, 0.55], ['hut', 0.5, 26, 90, 1, 1.2, 0], ['sheep', 2.6, 12, 60, 0.9, 1.1, 0.72], ['fence', 4, 6.6, 6.8, 1, 1, 0.65], ['kozica', 1.1, 18, 80, 0.92, 1.1, 0.55]],
     dust: { kind: 'pylek', color: 0xffffff, n: 40 },
   },
@@ -31,7 +34,7 @@ export const LOOK = {
     ground: { a: 0xa8b953, b: 0xc3c463, field: 0x8fa74a, fieldB: 0xd6c06a, rock: 0xd3c4a4, dirt: 0xe4cf9c, sand: 0xf3dfae, hill: 11, wall: 70 },
     soil: 'trawa', wood: 0x5a8a4a, shade: 0x2a2a14,
     road: 0x9a9a98, ridge: [0x7fb7c9, 0xa3cfda, 0xc9e4e6], sea: { shallow: 0x3fd0c4, deep: 0x0c6fa3 },
-    tint: { grass: [0xa9bb55, 0xc0c667], pine: [0x3f7f45, 0x568f48], bush: [0x7f9a44, 0x9aa94e], palm: [0x4b9a48, 0x5fae50], las: [0x4c8a48, 0x64994e] },
+    tint: { grass: [0xa9bb55, 0xc0c667], pine: [0x3f7f45, 0x568f48], bush: [0x7f9a44, 0x9aa94e], palm: [0x4b9a48, 0x5fae50], las: [0x4c8a48, 0x64994e], rock: [0xc9bfa8, 0xb9ad96, 0xd6ccb6] },
     props: [['palm', 14, 6, 45, 0.8, 1.3, 0.5], ['pine', 14, 9, 150, 0.8, 1.4, 0.5], ['las', 2.6, 90, 460, 0.7, 1.2, 0.4], ['bush', 20, 7, 70, 0.6, 1.3, 0.35], ['grass', 170, 4.7, 13, 0.8, 1.5, 0], ['lavender', 60, 4.9, 15, 0.9, 1.3, 0.5], ['villa', 2.4, 22, 120, 0.9, 1.25, 0.2], ['rock', 5, 7, 60, 0.5, 2, 0.4], ['boat', 1.1, 150, 420, 1, 1.7, 0], ['lighthouse', 0.14, 26, 60, 1, 1.2, 0], ['kot', 0.7, 5.8, 13, 0.95, 1.1, 0]],
     dust: { kind: 'mewy', color: 0xffffff, n: 14 },
   },
@@ -41,7 +44,7 @@ export const LOOK = {
     ground: { a: 0xb99640, b: 0xcfa64a, field: 0x9a8a3e, fieldB: 0xc77f35, rock: 0x8f8173, dirt: 0xa9713a, hill: 11, wall: 75 },
     soil: 'trawa', wood: 0xc26a26, shade: 0x2a1a10,
     road: 0x87807c, ridge: [0xb38a72, 0xd0aa8c, 0xe6cba9],
-    tint: { grass: [0xc79a44, 0xd8b256, 0x9fa04a], spruce: [0x4a6b3c, 0x5d7a3e], roundTree: [0xe0531d, 0xf08c22, 0xf5bb2e, 0xb5301f, 0xd9731f], birch: [0xf6c636, 0xf0a92a], bush: [0xc04a22, 0xd98a2b], las: [0xe0531d, 0xf08c22, 0xf5bb2e, 0xc9541f, 0xa8702c] },
+    tint: { grass: [0xc79a44, 0xd8b256, 0x9fa04a], spruce: [0x4a6b3c, 0x5d7a3e], roundTree: [0xe0531d, 0xf08c22, 0xf5bb2e, 0xb5301f, 0xd9731f], birch: [0xf6c636, 0xf0a92a], bush: [0xc04a22, 0xd98a2b], las: [0xe0531d, 0xf08c22, 0xf5bb2e, 0xc9541f, 0xa8702c], house: WALLS, rock: STONE },
     props: [['roundTree', 32, 7, 160, 0.75, 1.55, 0.5], ['las', 6, 65, 460, 0.8, 1.4, 0.3], ['birch', 18, 6.5, 90, 0.8, 1.3, 0.55], ['spruce', 10, 25, 170, 0.8, 1.4, 0.4], ['bush', 16, 6, 60, 0.6, 1.2, 0.35], ['grass', 150, 4.7, 12, 0.7, 1.3, 0], ['mushroom', 7, 5, 12, 0.8, 1.6, 0.55], ['rock', 3, 7, 60, 0.5, 1.5, 0.4], ['house', 0.6, 32, 110, 1, 1.2, 0], ['fence', 6, 6.6, 6.8, 1, 1, 0.5], ['jelen', 0.8, 22, 80, 0.95, 1.08, 0.5], ['sarna', 0.8, 18, 70, 0.92, 1.08, 0.5]],
     dust: { kind: 'liscie', color: 0xf08c22, n: 90 },
   },
@@ -51,7 +54,7 @@ export const LOOK = {
     ground: { a: 0xd9804a, b: 0xe59a5e, field: 0xc96a3c, fieldB: 0xe8ad74, rock: 0xb24a2b, dirt: 0xe2a469, hill: 8, wall: 40 },
     soil: 'piach', shade: 0x3a1410,
     road: 0x8f7d74, ridge: [0xc06a4c, 0xd99474, 0xedc0a0], mesas: true,
-    tint: { cactus: [0x4f8f4a, 0x5f9c50], bush: [0x9a9a4a, 0xb59a4e] },
+    tint: { cactus: [0x4f8f4a, 0x5f9c50], bush: [0x9a9a4a, 0xb59a4e], rock: [0xb96a48, 0xa8583a, 0xc98260] },
     props: [['mesa', 2.2, 85, 330, 0.7, 1.7, 0.2], ['pillar', 1.7, 24, 150, 0.7, 1.7, 0.4], ['cactus', 13, 7.5, 90, 0.7, 1.4, 0.35], ['bush', 22, 6, 90, 0.5, 1, 0.35], ['rock', 18, 6, 90, 0.5, 2.8, 0.4], ['dryGrass', 120, 4.7, 14, 0.7, 1.4, 0], ['balloon', 0.3, 90, 260, 1, 1.5, 0], ['kon', 1.4, 18, 70, 0.95, 1.08, 0.55]],
     dust: { kind: 'pylek', color: 0xffd9a0, n: 80 },
   },
@@ -61,7 +64,7 @@ export const LOOK = {
     ground: { a: 0xe3ebf9, b: 0xf4f8ff, field: 0xd3e0f5, fieldB: 0xeef4ff, rock: 0x7f8aa8, dirt: 0xcfdcf2, snow: 0xffffff, snowLine: 60, hill: 12, wall: 170 },
     soil: 'snieg', wood: 0xaab9da, farSnow: 40, shade: 0x2a3a6a, lamps: { lantern: [0xffa845, 8.5, 1.2] },
     road: 0x7e8798, ridge: [0x7583b8, 0x9aa3cf, 0xc7bfdc], peaks: true,
-    tint: { snowSpruce: [0xffffff, 0xeaf2ff], bush: [0xc9d6ee, 0xe3ecfb] },
+    tint: { snowSpruce: [0xffffff, 0xeaf2ff], bush: [0xc9d6ee, 0xe3ecfb], rock: [0x9aa3b8, 0x8791a8, 0xb4bccd] },
     props: [['snowSpruce', 50, 7.5, 160, 0.7, 1.5, 0.5], ['borZima', 6, 65, 460, 0.8, 1.5, 0.35], ['lantern', 4, 5.4, 5.6, 1, 1, 0], ['rock', 4, 7, 70, 0.6, 2, 0.4], ['snowman', 0.9, 8, 18, 0.9, 1.3, 0], ['hut', 0.9, 24, 80, 1, 1.2, 0], ['bush', 6, 6.6, 40, 0.5, 1, 0.4], ['fence', 5, 6.6, 6.8, 1, 1, 0.5], ['jelen', 0.9, 18, 70, 0.95, 1.08, 0.5]],
     dust: { kind: 'snieg', color: 0xffffff, n: 260 },
   },
@@ -81,7 +84,7 @@ export const LOOK = {
     ground: { a: 0x83ab5e, b: 0xa0bf73, field: 0xf4c3d3, fieldB: 0xb9d982, rock: 0xa49c94, dirt: 0xb9a578, hill: 10, wall: 60 },
     soil: 'trawa', farm: true, crops: [0xf2b9cd, 0x9bce63, 0xd9cfa0, 0x7fbb55], wood: 0x7fae62,
     road: 0x97959a, ridge: [0xa9b9d6, 0xc6cbe4, 0xe3d9ea],
-    tint: { grass: [0x8cb663, 0xa6c676], poplar: [0x6fae52, 0x86bd5c], roundTree: [0xf9a9c6, 0xffc7da, 0xffe3ec, 0xf58fb5], bush: [0x79b04c, 0xf5a8c4], las: [0xf9a9c6, 0xffc7da, 0x8cbf62, 0xf58fb5] },
+    tint: { grass: [0x8cb663, 0xa6c676], poplar: [0x6fae52, 0x86bd5c], roundTree: [0xf9a9c6, 0xffc7da, 0xffe3ec, 0xf58fb5], bush: [0x79b04c, 0xf5a8c4], las: [0xf9a9c6, 0xffc7da, 0x8cbf62, 0xf58fb5], house: WALLS, rock: STONE },
     props: [['roundTree', 32, 6.8, 150, 0.7, 1.25, 0.35], ['las', 3.2, 80, 460, 0.7, 1.2, 0.4], ['poplar', 5, 20, 90, 0.8, 1.2, 0.6], ['bush', 16, 6, 60, 0.6, 1.2, 0.35], ['grass', 220, 4.7, 13, 0.8, 1.5, 0], ['daisy', 55, 4.8, 14, 0.8, 1.3, 0.45], ['pagoda', 0.3, 40, 110, 1, 1.3, 0], ['house', 0.6, 34, 110, 0.9, 1.1, 0], ['fence', 5, 6.6, 6.8, 1, 1, 0.55], ['balloon', 0.3, 90, 260, 1, 1.5, 0], ['zuraw', 1, 12, 50, 1, 1.1, 0.5], ['sarna', 0.7, 22, 80, 0.92, 1.08, 0.5]],
     dust: { kind: 'platki', color: 0xffc7da, n: 130 },
   },
@@ -188,6 +191,8 @@ export function lookFor(biome, aura = 'dzien') {
 export const SMALL = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender', 'mushroom', 'fence', 'post', 'rail', 'bend']);
 /** Źdźbła i płatki: cienkie, więc widoczne z obu stron. */
 export const GRASSY = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender']);
+/** Drzewa, które z bliska mają liście wycięte z tekstury. */
+export const LEAFY = new Set(['roundTree', 'poplar', 'birch', 'pine', 'bush', 'spruce', 'snowSpruce', 'winorosl']);
 /** Rzucają cień na drogę. */
 export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'fan4', 'fan5', 'fan6', 'sheep', 'cow', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl']);
 /** Zwierzęta pasące się w krajobrazie. Te, które biegają, latają i schodzą z drogi, są w zwierzeta.js. */

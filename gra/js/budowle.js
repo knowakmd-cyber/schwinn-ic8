@@ -10,6 +10,7 @@ const quad = (b, p, q, r, s, color, opt) => b.face([p, q, r], color, opt).face([
 export function bridge(route, q, biome) {
   const b = new Builder(q.s | 0), style = STYLE[biome], o = route.at(q.s), p = {}, half = Math.ceil(q.span) + 2, W = 4.9;
   const P = (k, w, y) => { route.at(q.s + k, p); return [p.x - Math.sin(p.heading) * w - o.x, p.y + y - o.y, p.z + Math.cos(p.heading) * w - o.z]; };
+  const face = { kamien: 'mur', beton: 'tynk', drewno: 'deski', czerwony: 'deski' }[style] ?? null; // faktura boków
   const side = w => [-Math.sin(o.heading) * w, 0, Math.cos(o.heading) * w];
   const stone = style === 'kamien', color = { kamien: 0xb9ad99, beton: 0xcfd1d2, neon: 0x474c78, czerwony: 0xc23a2e, drewno: 0x8d5f3e }[style], step = stone ? 1 : 3;
   const arches = Math.max(1, Math.round((q.span * 2) / 16));
@@ -24,12 +25,12 @@ export function bridge(route, q, biome) {
     const n = k + step, y0 = under(k), y1 = under(n);
     for (const s of [-1, 1]) {
       const t = 0.9 + b.r() * 0.16, out = side(s), side2 = side(-s);
-      quad(b, P(k, W * s, 0.14), P(n, W * s, 0.14), P(n, W * s, y1), P(k, W * s, y0), color, { out, ks: [t, t, t * 0.78] });
+      quad(b, P(k, W * s, 0.14), P(n, W * s, 0.14), P(n, W * s, y1), P(k, W * s, y0), color, { out, ks: [t, t, t * 0.78], grain: face });
       quad(b, P(k, 3.72 * s, 0.14), P(n, 3.72 * s, 0.14), P(n, W * s, 0.14), P(k, W * s, 0.14), color, { out: [0, 1, 0], ks: [1.05, 1.05, 1.05] });
       quad(b, P(k, 3.72 * s, 0.14), P(n, 3.72 * s, 0.14), P(n, 3.72 * s, -0.2), P(k, 3.72 * s, -0.2), color, { out: side2, ks: [0.8, 0.8, 0.6] });
       if (stone) {
-        quad(b, P(k, 4.42 * s, 0.96), P(n, 4.42 * s, 0.96), P(n, 4.42 * s, 0.14), P(k, 4.42 * s, 0.14), color, { out: side2, ks: [t, t, t * 0.8] });
-        quad(b, P(k, 4.92 * s, 0.96), P(n, 4.92 * s, 0.96), P(n, 4.92 * s, 0.14), P(k, 4.92 * s, 0.14), color, { out, ks: [t, t, t * 0.85] });
+        quad(b, P(k, 4.42 * s, 0.96), P(n, 4.42 * s, 0.96), P(n, 4.42 * s, 0.14), P(k, 4.42 * s, 0.14), color, { out: side2, ks: [t, t, t * 0.8], grain: 'mur' });
+        quad(b, P(k, 4.92 * s, 0.96), P(n, 4.92 * s, 0.96), P(n, 4.92 * s, 0.14), P(k, 4.92 * s, 0.14), color, { out, ks: [t, t, t * 0.85], grain: 'mur' });
         quad(b, P(k, 4.36 * s, 0.98), P(n, 4.36 * s, 0.98), P(n, 4.98 * s, 0.98), P(k, 4.98 * s, 0.98), 0xd2c8b6, { out: [0, 1, 0] });
       } else {
         const rail = { neon: 0x8a90c8, czerwony: 0xd8442f, drewno: 0x7a5136, beton: 0xf2f3f3 }[style], fat = style === 'beton' || style === 'neon' ? 0.05 : 0.085;
@@ -69,10 +70,10 @@ function viaduct(b) {
   for (let i = 0; i < at.length - 1; i++) {
     const a = at[i], c = at[i + 1], y0 = under(a), y1 = under(c), t = 0.88 + b.r() * 0.18, color = i % 5 ? 0xb8a78f : 0xa99880;
     for (const s of [-1, 1]) {
-      quad(b, [X * s, top, a], [X * s, top, c], [X * s, y1, c], [X * s, y0, a], color, { out: [s, 0, 0], ks: [t * 1.05, t * 1.05, t * 0.74] });
+      quad(b, [X * s, top, a], [X * s, top, c], [X * s, y1, c], [X * s, y0, a], color, { out: [s, 0, 0], ks: [t * 1.05, t * 1.05, t * 0.74], grain: 'mur' });
       quad(b, [X * s * 1.14, top + 0.9, a], [X * s * 1.14, top + 0.9, c], [X * s * 1.14, top - 0.25, c], [X * s * 1.14, top - 0.25, a], 0xcabca4, { out: [s, 0, 0], ks: [t, t, t * 0.85] });
     }
-    quad(b, [-X, y0, a], [-X, y1, c], [X, y1, c], [X, y0, a], color, { out: [0, -1, 0], ks: [0.55, 0.55, 0.55] });
+    quad(b, [-X, y0, a], [-X, y1, c], [X, y1, c], [X, y0, a], color, { out: [0, -1, 0], ks: [0.55, 0.55, 0.55], grain: 'mur' });
     quad(b, [-X * 1.14, top + 0.9, a], [-X * 1.14, top + 0.9, c], [X * 1.14, top + 0.9, c], [X * 1.14, top + 0.9, a], 0x9c9184, { out: [0, 1, 0] });
   }
 }
@@ -87,7 +88,7 @@ function overpass(b) {
 /** Ośmiometrowy kawałek galerii: ściana od zbocza (-Z), słupy od doliny. */
 function gallery(b) {
   const C = 0xbabcbd;
-  b.add(box(8.3, 0.55, 11.4), C, { at: [0, 5.75, 0], rot: [0.05, 0, 0], shade: [0.62, 1] }).add(box(8.3, 8, 0.6), C, { at: [0, 2, -5.35], shade: [0.6, 0.98] });
+  b.add(box(8.3, 0.55, 11.4), C, { at: [0, 5.75, 0], rot: [0.05, 0, 0], shade: [0.62, 1], grain: 'tynk' }).add(box(8.3, 8, 0.6), C, { at: [0, 2, -5.35], shade: [0.6, 0.98], grain: 'mur' });
   b.add(box(8.3, 0.8, 0.7), C, { at: [0, 5.05, 5.2], shade: [0.7, 0.95] }).add(box(8.3, 0.75, 0.4), C, { at: [0, 0.2, 5.2], shade: [0.75, 1] });
   for (const x of [-2.1, 2.1]) b.add(box(0.75, 7.4, 0.75), C, { at: [x, 1.5, 5.2], shade: [0.6, 1] });
   b.add(box(8.3, 0.3, 11.2), 0xffffff, { at: [0, 6.13, 0], rot: [0.05, 0, 0], tint: 1, shade: [0.8, 1.05] });
@@ -95,8 +96,8 @@ function gallery(b) {
 }
 function arch(b, tones) {
   const n = 15, at = i => { const a = (i / n) * Math.PI; return [Math.sin(i * 2.3) * 0.7, Math.sin(a) * 11.5 - 2.5, Math.cos(a) * 13.2]; };
-  for (let i = 0; i < n; i++) { const r = i2 => 2.1 + 2.3 * Math.abs(i2 / n - 0.5) ** 1.3 * 2; tube(b, at(i), at(i + 1), r(i), r(i + 1), tones[i % tones.length], { sides: 10, soft: false, jitter: 0.34, shade: [0.92, 1.06] }); b.add(ball(r(i) * 1.02, 1), tones[(i + 1) % tones.length], { at: at(i), jitter: 0.4, shade: [0.72, 1.08] }); }
-  for (let i = 0; i < 12; i++) { const s = i % 2 ? 1 : -1; b.add(ball(0.7 + b.r() * 1.5, 1), tones[i % tones.length], { at: [(b.r() - 0.5) * 11, -0.2, s * (9.6 + b.r() * 7)], jitter: 0.25, shade: [0.66, 1.08] }); }
+  for (let i = 0; i < n; i++) { const r = i2 => 2.1 + 2.3 * Math.abs(i2 / n - 0.5) ** 1.3 * 2; tube(b, at(i), at(i + 1), r(i), r(i + 1), tones[i % tones.length], { sides: 10, soft: false, jitter: 0.34, shade: [0.92, 1.06], grain: 'skala' }); b.add(ball(r(i) * 1.02, 1), tones[(i + 1) % tones.length], { at: at(i), jitter: 0.4, shade: [0.72, 1.08], grain: 'skala' }); }
+  for (let i = 0; i < 12; i++) { const s = i % 2 ? 1 : -1; b.add(ball(0.7 + b.r() * 1.5, 1), tones[i % tones.length], { at: [(b.r() - 0.5) * 11, -0.2, s * (9.6 + b.r() * 7)], jitter: 0.25, shade: [0.66, 1.08], grain: 'skala' }); }
 }
 function torii(b) {
   for (const x of [-7, 0, 7]) {
