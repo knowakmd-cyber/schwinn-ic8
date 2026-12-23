@@ -39,7 +39,7 @@ export function estimateTime(route, power, mass) {
   let t = 0;
   const step = 40;
   for (let s = 0; s < route.length; s += step) {
-    t += step / steadySpeed(power, route.gradeAt(s + step / 2), { mass });
+    t += step / steadySpeed(power, route.gradeAt(s + step / 2), { mass, crr: route.crrAt?.(s + step / 2) });
   }
   return t;
 }

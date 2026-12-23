@@ -43,6 +43,8 @@ export class DemoRider extends EventTarget {
         if (grade > 0.025) { goal *= 1.12; cad = 78; }
         if (grade < -0.025) goal *= 0.7;
         if (ride.segment?.seg.type === 'sprint') { goal = this.ftp * 1.75; cad = 104; }
+        if (ride.segment?.seg.type === 'bruk') goal = this.ftp * 1.02;
+        if (ride.active?.type === 'radar') { goal = this.ftp * 0.95; cad = 98; }
         if (ride.active?.type === 'mlynek') cad = ride.active.cad + 4;
         if (ride.active?.type === 'kontra') goal = this.ftp * 1.08;
       }

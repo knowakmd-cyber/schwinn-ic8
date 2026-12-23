@@ -87,17 +87,115 @@ export const LOOK = {
   },
 };
 
+/**
+ * Okolice, przez które prowadzi trasa. p: liczba mnoży gęstość z krainy, tablica zastępuje cały wpis.
+ * row: te drzewa stoją w równych rzędach po obu stronach. field: kolor pola tuż przy drodze.
+ */
+const VILLAGE = { house: [4.6, 13, 62, 0.95, 1.2, 0], stodola: [1.1, 18, 70, 0.9, 1.15, 0], kapliczka: [0.7, 6.6, 7.4, 1, 1.15, 0], fence: [14, 6.6, 6.8, 1, 1, 0.1], church: [0.3, 60, 120, 1, 1.2, 0] };
+const VINES = [21, 9, 52, 1, 1, 0];
+export const SCENES = {
+  laki: {
+    las: { name: 'cienisty las', p: { roundTree: [62, 6.6, 120, 0.85, 1.6, 0.12], las: 1.8, bush: 1.4, klody: [1, 7, 16, 0.9, 1.2, 0], poplar: 0, poppy: 0.2, bale: 0, house: 0, cow: 0, church: 0, windmill: 0, fence: 0 } },
+    wies: { name: 'wieś', p: { ...VILLAGE, roundTree: 0.7, cow: 0.6 } },
+    sloneczniki: { name: 'pola słoneczników', field: 0xd9a81c, p: { slonecznik: [230, 5.4, 30, 0.85, 1.2, 0], roundTree: 0.4, poplar: 0.3, bush: 0.3, grass: 0.5, cow: 0 } },
+    aleja: { name: 'aleja topoli', row: 'poplar', p: { poplar: [15, 6.1, 6.5, 1, 1.2, 0], roundTree: 0.6 } },
+    turbiny: { name: 'farma wiatrowa', p: { turbina: [0.9, 55, 240, 0.9, 1.15, 0], roundTree: 0.4, las: 0.5, bale: 2.5, cow: 2, house: 0.4 } },
+  },
+  tatry: {
+    bor: { name: 'ciemny bór', p: { spruce: [105, 6.6, 120, 0.8, 1.7, 0.1], bor: 1.4, klody: [1.2, 7, 16, 0.9, 1.2, 0], sheep: 0, hut: 0, fence: 0, bell: 0.4 } },
+    hala: { name: 'hala z owcami', p: { spruce: 0.16, bor: 0.6, sheep: [11, 8.5, 60, 0.9, 1.1, 0.35], hut: [1.1, 24, 80, 1, 1.2, 0], bell: 1.8, fence: 2, rock: 0.6 } },
+    piargi: { name: 'kamienne pole', p: { rock: [58, 5.4, 85, 0.5, 3.4, 0.15], spruce: 0.3, bush: 0.5, bell: 0.4, sheep: 0, fence: 0 } },
+    osada: { name: 'góralska osada', p: { hut: [3.6, 13, 66, 0.95, 1.2, 0], fence: [14, 6.6, 6.8, 1, 1, 0.1], kapliczka: [0.7, 6.6, 7.4, 1, 1.15, 0], spruce: 0.55, sheep: 1.4 } },
+  },
+  wybrzeze: {
+    palmy: { name: 'aleja palm', row: 'palm', p: { palm: [14, 6.1, 6.5, 1, 1.25, 0], pine: 0.5, villa: 1.4 } },
+    pinie: { name: 'las piniowy', p: { pine: [44, 6.8, 120, 0.8, 1.45, 0.12], palm: 0.1, villa: 0.2, lavender: 0.3 } },
+    lawenda: { name: 'pola lawendy', field: 0x8d68d8, p: { lavender: [330, 5, 32, 1, 1.45, 0], pine: 0.35, palm: 0.2, bush: 0.3, grass: 0.4 } },
+    miasteczko: { name: 'białe miasteczko', p: { villa: [6.4, 12.5, 74, 0.9, 1.25, 0], palm: 1.2, pine: 0.4, boat: 2 } },
+    winnice: { name: 'winnice', p: { winorosl: VINES, villa: 0.8, pine: 0.3, palm: 0.2, bush: 0.3 } },
+  },
+  jesien: {
+    las: { name: 'złoty las', p: { roundTree: [66, 6.6, 120, 0.85, 1.6, 0.1], birch: 1.5, las: 1.3, klody: [1.2, 7, 16, 0.9, 1.2, 0], mushroom: 2.4, house: 0, fence: 0 } },
+    brzozy: { name: 'brzozowa aleja', row: 'birch', p: { birch: [18, 6.1, 6.5, 1, 1.25, 0], roundTree: 0.55 } },
+    wies: { name: 'wieś', p: { ...VILLAGE, roundTree: 0.7, spruce: 0.4 } },
+    wrzosy: { name: 'wrzosowisko', field: 0xa9588f, p: { lavender: [260, 5, 30, 0.6, 1, 0.1], roundTree: 0.2, birch: 0.4, las: 0.5, rock: 4, spruce: 0.4 } },
+  },
+  kanion: {
+    sciany: { name: 'czerwone ściany', p: { mesa: [3.4, 52, 220, 0.8, 1.6, 0], pillar: 1.4 } },
+    kaktusy: { name: 'las kaktusów', p: { cactus: [58, 7, 95, 0.7, 1.5, 0.12], bush: 1.3, mesa: 0.6 } },
+    iglice: { name: 'kamienne iglice', p: { pillar: [8.5, 11.5, 90, 0.8, 1.9, 0], rock: 1.6, cactus: 0.4 } },
+    turbiny: { name: 'pustynne wiatraki', p: { turbina: [0.9, 50, 240, 0.9, 1.15, 0], mesa: 0.4, pillar: 0.2, cactus: 0.5, dryGrass: 1.5 } },
+  },
+  zima: {
+    bor: { name: 'zaśnieżony bór', p: { snowSpruce: [92, 6.8, 120, 0.8, 1.6, 0.1], borZima: 1.3, klody: [1, 7, 16, 0.9, 1.2, 0], hut: 0, snowman: 0, fence: 0 } },
+    lampiony: { name: 'droga lampionów', p: { lantern: [12, 5.4, 5.6, 1, 1, 0], snowSpruce: 0.7 } },
+    wioska: { name: 'zimowa wioska', p: { hut: [4.4, 12.5, 60, 0.95, 1.2, 0], snowman: [4, 7.5, 16, 0.9, 1.3, 0], lantern: 1.6, fence: [14, 6.6, 6.8, 1, 1, 0.1], kapliczka: [0.7, 6.6, 7.4, 1, 1.15, 0], snowSpruce: 0.5 } },
+    pustka: { name: 'biała pustka', p: { snowSpruce: 0.14, borZima: 0.5, rock: 5, lantern: 0.5, hut: 0.3 } },
+  },
+  miasto: {
+    centrum: { name: 'wieżowce', p: { tower: [15, 17, 120, 0.9, 1.9, 0], block: 0.5 } },
+    neony: { name: 'ulica neonów', p: { neon: [17, 8, 11, 0.9, 1.5, 0], block: [12, 15, 44, 0.8, 1.3, 0], tower: 0.6 } },
+    park: { name: 'nocny park', p: { roundTree: [44, 6.8, 80, 0.6, 1.2, 0.15], streetLamp: 1.3, tower: 0.3, block: 0, neon: 0.2 } },
+    aleja: { name: 'aleja drzew', row: 'roundTree', p: { roundTree: [15, 7.4, 7.8, 0.7, 0.85, 0] } },
+  },
+  sady: {
+    tunel: { name: 'aleja kwitnących wiśni', row: 'roundTree', p: { roundTree: [22, 6, 6.4, 1, 1.2, 0], las: 1.8, bush: 1.5 } },
+    tulipany: { name: 'pola tulipanów', field: 0xdd6f92, p: { tulipan: [300, 5, 32, 0.9, 1.35, 0], roundTree: 0.35, bush: 0.3, grass: 0.4 } },
+    wies: { name: 'wieś', p: { ...VILLAGE, roundTree: 0.8 } },
+    winnice: { name: 'winnice', p: { winorosl: VINES, roundTree: 0.45, bush: 0.4 } },
+    pagody: { name: 'ogrody pagód', p: { pagoda: [1.5, 26, 90, 0.9, 1.3, 0], rock: [6, 6.5, 40, 0.5, 1.6, 0.3], roundTree: 1.2, house: 0 } },
+  },
+};
+/** Ozdoby krainy zmienione przez okolicę. */
+export function sceneProps(look, scene) {
+  const p = scene?.p ?? {}, out = look.props.map(([kind, n, ...rest]) => (Array.isArray(p[kind]) ? [kind, ...p[kind]] : [kind, n * (p[kind] ?? 1), ...rest]));
+  for (const [kind, v] of Object.entries(p)) if (Array.isArray(v) && !look.props.some(q => q[0] === kind)) out.push([kind, ...v]);
+  return out;
+}
+
+/** Pora dnia i pogoda: jak często się trafia w danej krainie. „dzien” to wygląd podstawowy. */
+export const AURAS = {
+  laki: { dzien: 5, poranek: 2, zachod: 2, deszcz: 1, tecza: 2 }, tatry: { dzien: 5, poranek: 2, zachod: 2, deszcz: 1, tecza: 1 },
+  wybrzeze: { dzien: 5, zachod: 3, poranek: 1, tecza: 1 }, jesien: { dzien: 4, poranek: 3, deszcz: 2, tecza: 1 },
+  kanion: { dzien: 4, zachod: 3, poranek: 2 }, zima: { dzien: 3, slonce: 3, zamiec: 2 }, miasto: { dzien: 3, deszcz: 2 }, sady: { dzien: 5, poranek: 2, zachod: 2, tecza: 2 },
+};
+const AURA_NAMES = { dzien: 'pogodny dzień', poranek: 'mglisty poranek', zachod: 'zachód słońca', deszcz: 'deszcz', tecza: 'tęcza po deszczu', slonce: 'słoneczny dzień', zamiec: 'zamieć' };
+export const auraName = (biome, aura) => (aura === 'dzien' && biome === 'zima' ? 'zmierzch z zorzą' : biome === 'miasto' ? (aura === 'deszcz' ? 'noc w deszczu' : 'pogodna noc') : biome === 'jesien' && aura === 'dzien' ? 'złote popołudnie' : AURA_NAMES[aura]);
+
+const mix = (a, b, t) => [16, 8, 0].reduce((sum, k) => sum | (Math.round(((a >> k) & 255) * (1 - t) + ((b >> k) & 255) * t) << k), 0);
+/** Wygląd krainy o danej porze i pogodzie. */
+export function lookFor(biome, aura = 'dzien') {
+  const L = LOOK[biome], { sky, sun, ambient } = L;
+  if (aura === 'poranek') return { ...L,
+    sky: { ...sky, top: mix(sky.top, 0x7fa6d2, 0.55), mid: mix(sky.mid, 0xf6dcc6, 0.7), low: 0xfff0dc, clouds: 0.3 }, sun: { color: 0xffd9a6, power: sun.power * 0.92, az: 0.7, alt: 0.3 },
+    ambient: { sky: mix(ambient.sky, 0xf3e2dc, 0.5), ground: ambient.ground, power: ambient.power * 1.05 }, fog: [18, 430], haze: 0.34, wet: 0.45 };
+  if (aura === 'zachod') return { ...L,
+    sky: { ...sky, top: mix(sky.top, 0x3a3f8f, 0.75), mid: 0xf0906c, low: 0xffc77c, clouds: 0.52 }, sun: { color: 0xffa862, power: 3.7, az: L.sea ? -0.62 : 0.42, alt: 0.21 },
+    ambient: { sky: 0xc9aecb, ground: mix(ambient.ground, 0x8a5a55, 0.45), power: ambient.power * 0.95 }, fog: [80, 820], wet: 0.4, sea: L.sea && { shallow: 0xd08a7a, deep: 0x2c4a80 } };
+  if (aura === 'deszcz') return L.night ? { ...L, fog: [26, 560], wet: 2.3, rain: 1, dust: { kind: 'deszcz', color: 0xb8c4ff, n: 420 } } : { ...L,
+    sky: { ...sky, top: 0x55677b, mid: 0x8c9cab, low: 0xb9c3ca, clouds: 1 }, sun: { color: 0xe4ebf2, power: 1.05, az: sun.az, alt: 0.8 },
+    ambient: { sky: 0xc6d4e0, ground: mix(ambient.ground, 0x6f7a78, 0.4), power: ambient.power * 1.15 }, fog: [24, 460], haze: 0.4, wet: 1.5, rain: 1, dust: { kind: 'deszcz', color: 0xdfe9f2, n: 460 } };
+  if (aura === 'tecza') return { ...L,
+    sky: { ...sky, top: mix(sky.top, 0x3f6488, 0.5), mid: mix(sky.mid, 0xa4c2d6, 0.5), clouds: 0.6 }, sun: { color: 0xffe9c0, power: sun.power, az: 2.9, alt: 0.4 }, wet: 1, rain: 0.8, rainbow: 1 };
+  if (aura === 'slonce') return { ...L,
+    sky: { top: 0x2a6cc4, mid: 0x9ccdf2, low: 0xeaf3fb, clouds: 0.36 }, sun: { color: 0xfff3dc, power: 3.1, az: 0.9, alt: 0.5 }, ambient: { sky: 0xcfe0ff, ground: 0xb0bede, power: 1.75 }, dust: { ...L.dust, n: 90 } };
+  if (aura === 'zamiec') return { ...L,
+    sky: { top: 0x8794b4, mid: 0xb4bfd6, low: 0xd3dbea, clouds: 1 }, sun: { color: 0xeaf0ff, power: 1.1, az: 0.6, alt: 0.6 }, ambient: { sky: 0xd2dcf2, ground: 0xb4bfdc, power: 2.1 }, fog: [10, 300], haze: 0.45, dust: { ...L.dust, n: 620, speed: [7, -2.4, 1.6] } };
+  return L;
+}
+
 /** Rzeczy drobne znikają wcześniej, żeby nie obciążać tabletu. */
-export const SMALL = new Set(['grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender', 'mushroom', 'fence', 'post', 'rail', 'bend']);
+export const SMALL = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender', 'mushroom', 'fence', 'post', 'rail', 'bend']);
 /** Źdźbła i płatki: cienkie, więc widoczne z obu stron. */
-export const GRASSY = new Set(['grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender']);
+export const GRASSY = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender']);
 /** Rzucają cień na drogę. */
-export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'sheep', 'cow', 'snowman', 'pillar']);
+export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'sheep', 'cow', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl']);
 /** Stoją równolegle do drogi, przodem do niej. */
-export const ALIGNED = new Set(['fence', 'streetLamp', 'lantern', 'neon', 'tower', 'block', 'house', 'villa', 'hut', 'windmill', 'church']);
+export const ALIGNED = new Set(['stodola', 'kapliczka', 'klody', 'winorosl', 'fence', 'streetLamp', 'lantern', 'neon', 'tower', 'block', 'house', 'villa', 'hut', 'windmill', 'church']);
 /** Miękki cień na ziemi poza zasięgiem mapy cieni: [promień, wysokość korony, czy pochylać ze zboczem]. */
 export const SPOT = {
   roundTree: [2.5, 4], poplar: [1.2, 5.5], birch: [1.4, 4.5], spruce: [1.9, 3.8], snowSpruce: [1.9, 3.8], pine: [2.3, 5], palm: [2.2, 5.5], cactus: [0.6, 2], bush: [1, 0.4], rock: [1.1, 0.3],
   house: [5.6, 2.6], villa: [5.4, 2.4], hut: [5, 2.4], church: [7.5, 4], windmill: [3, 5], pagoda: [5.5, 4], mesa: [25, 2], pillar: [2.6, 2.6], sheep: [0.9, 0.4], cow: [1.2, 0.6], bale: [1, 0.4], snowman: [0.8, 0.8],
+  stodola: [6.5, 3], turbina: [1.8, 3], kapliczka: [0.8, 1], klody: [1.9, 0.5], winorosl: [1.7, 0.5],
   las: [14, 1.5, true], bor: [14, 1.5, true], borZima: [14, 1.5, true],
 };

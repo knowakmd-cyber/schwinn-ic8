@@ -3,9 +3,11 @@
 
 import * as THREE from 'three';
 import { clamp, fbm, hash, lerp, noise2, rng, smooth } from './util.js';
-import { LOOK, SMALL, SHADOW, SPOT, GRASSY, ALIGNED } from './look.js';
+import { SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
+import { SIGHTS, riverBend } from './plan.js';
+import { bridge, structure, water } from './budowle.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, noiseTexture, paintedMaterial, propMaterial, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture } from './materials.js';
+import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -19,6 +21,7 @@ const SEA_Y = -5;
 const ROAD = 3.4;              // połowa szerokości asfaltu
 const STRIP = [[-4.7, -0.62], [-3.8, -0.05], [0, 0.03], [3.8, -0.05], [4.7, -0.62]]; // przekrój drogi: [w bok, w dół]
 const RS = STRIP.length;
+const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 };
@@ -53,18 +56,23 @@ export class World {
     this.#makeIndex();
     this.#makeSky();
     this.#makeSea();
+    this.#makeGlare();
     this.pool = [];
     this.chunks = new Map();
     this.jobs = [];
-    this.soil = new Map(); this.asphalt = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
+    this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
+    this.fixed = []; this.movers = []; // mosty i woda; pociągi i auta
+    this.radar = radarTexture();
+    this.radarMat = new THREE.MeshBasicMaterial({ map: this.radar });
     this.setDetail(2);
   }
 
-  /** 0: bez cieni i bliskich modeli, 1: tablet, 2: pełna jakość. */
+  /** 0: bez cieni i bliskich modeli, 1: oszczędnie, 2: pełna jakość, 3: najładniej. */
   setDetail(detail) {
-    this.detail = detail; this.shadows = detail > 0; this.view = detail > 1 ? 1 : 0.65;
+    this.detail = detail; this.shadows = detail > 0; this.view = detail > 2 ? 1.5 : detail > 1 ? 1 : 0.65; this.close = detail > 2 ? 250 : 145;
+    shared.uFine.value = detail > 2 ? 1 : 0; this.lush = detail > 2 ? 1.6 : 1;
     this.sun.castShadow = this.shadows;
-    const size = detail > 1 ? 2048 : 1024, R = this.reach = detail > 1 ? 36 : 25, sh = this.sun.shadow;
+    const size = detail > 1 ? 2048 : 1024, R = this.reach = detail > 2 ? 52 : detail > 1 ? 36 : 25, sh = this.sun.shadow;
     if (sh.mapSize.x !== size || !sh.map) { sh.mapSize.set(size, size); sh.map?.dispose(); sh.map = null; }
     Object.assign(sh.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 160 }); sh.camera.updateProjectionMatrix();
     this.mats.shade.uniforms.uReach.value = this.shadows ? R : 0;
@@ -83,18 +91,46 @@ export class World {
     this.roadIndex = new THREE.BufferAttribute(new Uint16Array(q), 1);
   }
 
+  /** Blask słońca na obiektywie. Gaśnie, gdy słońce schowa się za zboczem. */
+  #makeGlare() {
+    this.glare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, power: { value: 0 } },
+      vertexShader: 'varying vec2 q; void main(){ q = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 q; uniform vec3 color; uniform float power;
+        void main(){ float d = length(q), a = atan(q.y, q.x), k = max(1.0 - d, 0.0); float star = pow(abs(cos(a * 3.0 + 0.4)), 26.0) * 0.3 + pow(abs(cos(a * 5.0 + 1.3)), 40.0) * 0.16;
+          gl_FragColor = vec4(color * power * (k * k * k * 0.5 + pow(k, 14.0) * 0.8 + star * pow(k, 4.0)), 1.0); }`,
+    }));
+    this.glare.frustumCulled = false; this.glare.renderOrder = 60; this.sunUp = 1;
+    this.scene.add(this.glare);
+  }
+  #shine(camera, focus, time) {
+    const { look, glare } = this, S = shared.uSunDir.value, U = glare.material.uniforms;
+    glare.position.copy(camera.position).addScaledVector(S, 100); glare.quaternion.copy(camera.quaternion); glare.scale.setScalar(150);
+    camera.getWorldDirection(tmpP);
+    const ahead = tmpP.dot(S);
+    if (time > (this.glareAt ?? 0) || time < (this.glareAt ?? 0) - 1) {
+      // Co chwilę sprawdzamy, czy na drodze do słońca nie stoi zbocze.
+      this.glareAt = time + 0.12; this.sunUp = 1;
+      const hint = this.route.sAtX(focus.x), out = {};
+      for (const d of [25, 60, 110, 180, 270, 380]) { const x = camera.position.x + S.x * d, z = camera.position.z + S.z * d; if (this.ground(x, z, hint + S.x * d, out).y > camera.position.y + S.y * d) { this.sunUp = 0; break; } }
+    }
+    const want = look.night || look.rain === 1 || !this.detail ? 0 : this.sunUp * (0.95 - 0.55 * look.sky.clouds) * smooth(0.45, 0.85, ahead);
+    U.power.value += (want - U.power.value) * 0.12; U.color.value.set(look.sun.color).convertLinearToSRGB();
+    glare.visible = U.power.value > 0.01;
+  }
+
   // ---------- niebo, dalekie góry, morze ----------
   #makeSky() {
     this.skyUniforms = {
       top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() },
-      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, ...gradeUniforms,
+      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, ...gradeUniforms,
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
       fragmentShader: `
         varying vec3 dir; uniform vec3 top, mid, low, sunColor, sunDir; uniform sampler2D noiseMap;
-        uniform float uTime, clouds, stars, aurora, night;
+        uniform float uTime, clouds, stars, aurora, night, rainbow;
         ${GRADE}
         float puff(vec2 p) { return texture2D(noiseMap, p * 0.075).r * 0.62 + texture2D(noiseMap, p * 0.27 + 0.3).r * 0.27 + texture2D(noiseMap, p * 0.42 + 0.7).g * 0.11; }
         void main(){
@@ -118,6 +154,13 @@ export class World {
           vec3 cloud = mix(mix(mid, low, 0.45) * 0.8, mix(low, vec3(1.02), 0.8), lit) + sunColor * pow(s, 8.0) * 0.25;
           c = mix(c, mix(cloud, mid * 1.5, night), k * mix(0.92, 0.35, night));
           c = mix(c, vec3(1.0, 0.985, 0.94), disc * (1.0 - k * 0.7));
+          if (rainbow > 0.0) {
+            // Łuk 42 stopnie od punktu naprzeciw słońca: czerwień na zewnątrz, fiolet w środku.
+            float ring = degrees(acos(clamp(dot(d, -sunDir), -1.0, 1.0))), t = (ring - 39.2) / 3.4;
+            vec3 hue = clamp(vec3(1.5 - abs(4.0 * t - 3.6), 1.5 - abs(4.0 * t - 2.2), 1.5 - abs(4.0 * t - 0.8)), 0.0, 1.0);
+            c += hue * smoothstep(0.0, 0.22, t) * smoothstep(1.0, 0.8, t) * rainbow * 0.42 * smoothstep(-0.02, 0.05, d.y);
+            c += vec3(0.05) * rainbow * smoothstep(39.5, 34.0, ring);
+          }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
           gl_FragColor.rgb = grade(gl_FragColor.rgb);
@@ -170,7 +213,7 @@ export class World {
       const sun = Math.max(0, (nx * S.x + S.y + nz * S.z) / L);
       lit.copy(sky).multiplyScalar(0.42).add(c1.copy(warm).multiplyScalar(0.95 * sun));
       c.multiply(lit);
-      const haze = clamp(lerp(look.peaks ? 0.2 : 0.34, look.peaks ? 0.52 : 0.68, j / M) + 0.6 * (1 - smooth(-20, look.peaks ? 210 : 130, y)), 0, 1);
+      const haze = clamp(lerp(look.peaks ? 0.2 : 0.34, look.peaks ? 0.52 : 0.68, j / M) + (look.haze ?? 0) + 0.6 * (1 - smooth(-20, look.peaks ? 210 : 130, y)), 0, 1);
       c.lerp(c1.copy(air).lerp(fog, 1 - smooth(0, 220, y)), haze);
       col.push(c.r, c.g, c.b);
       if (i < N && j < M) { const p = j * (N + 1) + i, q = p + N + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
@@ -226,7 +269,13 @@ export class World {
   // ---------- trasa ----------
   setRoute(route) {
     this.route = route;
-    const look = this.look = LOOK[route.biome];
+    const look = this.look = lookFor(route.biome, route.aura), scenes = SCENES[route.biome], fog = look.fog ?? [90, FOG_FAR];
+    // Ozdoby dla każdej okolicy. W kawałku jest miejsce na najgęstszą z nich.
+    this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
+    this.kinds = new Map();
+    for (const props of this.mix.values()) for (const [kind, q] of props) this.kinds.set(kind, Math.max(this.kinds.get(kind) ?? 0, q[1]));
+    this.scene.fog.near = fog[0]; this.scene.fog.far = this.seaUniforms.far.value = fog[1];
+    this.ahead = Math.min(AHEAD, Math.ceil(fog[1] / CH) + 1);
     for (const ch of this.chunks.values()) this.#release(ch);
     this.chunks.clear(); this.jobs.length = 0;
     // Pula z innej krainy ma inne ozdoby, więc zaczynamy od nowa.
@@ -234,7 +283,7 @@ export class World {
 
     const S = this.skyUniforms, { sky, sun, ambient, ground } = look;
     S.top.value.set(sky.top); S.mid.value.set(sky.mid); S.low.value.set(sky.low); S.sunColor.value.set(sun.color);
-    S.clouds.value = sky.clouds; S.stars.value = sky.stars ?? 0; S.aurora.value = sky.aurora ?? 0; S.night.value = look.night ? 1 : 0;
+    S.clouds.value = sky.clouds; S.stars.value = sky.stars ?? 0; S.aurora.value = sky.aurora ?? 0; S.night.value = look.night ? 1 : 0; S.rainbow.value = look.rainbow ?? 0; shared.uRain.value = look.rain ?? 0;
     this.scene.fog.color.set(sky.low).lerp(c1.set(sky.mid), 0.3);
     shared.uSunFog.value.set(sky.low).lerp(c1.set(sun.color), 0.6).convertLinearToSRGB(); // mgła miesza się po konwersji kolorów
     const flat = Math.cos(sun.alt);
@@ -243,6 +292,9 @@ export class World {
     this.ambient.color.set(ambient.sky); this.ambient.groundColor.set(ambient.ground); this.ambient.intensity = ambient.power;
     if (!this.asphalt.has(route.biome)) this.asphalt.set(route.biome, roadTexture(look));
     if (!this.soil.has(look.soil)) this.soil.set(look.soil, groundTexture(look.soil));
+    const { surface } = route.sectors[0] ?? {};
+    if (surface && !this.pave.has(route.biome)) this.pave.set(route.biome, paveTexture(surface, look));
+    shared.uPave.value = this.pave.get(route.biome) ?? this.asphalt.get(route.biome);
     this.mats.road.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
     shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
@@ -253,6 +305,32 @@ export class World {
     this.#makeRidge(look, route.seed);
     this.#makeDust(look.dust);
     this.markers = this.#markers(route);
+    this.#makeRivers(look);
+    // Bryły powstają za ekranem ładowania, żeby pierwszy wiadukt czy brama nie szarpnęły obrazem.
+    for (const kind of this.kinds.keys()) for (const level of [0, 1, 2]) modelFor(kind, level);
+    for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
+    for (const q of route.sights) { structure(q.type, route.biome); if (MOVING[q.type]) structure(MOVING[q.type]); }
+    model('radar');
+  }
+
+  sceneAt(s) { return this.route.scenes.find(q => s >= q.s0 && s < q.s1); }
+
+  /** Mosty i woda stoją w scenie na stałe, reszta świata przesuwa się kawałkami. */
+  #makeRivers(look) {
+    const { route } = this, S = this.seaUniforms;
+    for (const m of this.fixed) { this.scene.remove(m); m.geometry.dispose(); }
+    this.fixed.length = 0;
+    if (!route.rivers.length) return;
+    const [shallow, deep] = { kanion: [0x5fae9a, 0x2f7f78], zima: [0xcfe2f2, 0x7fa3c9], miasto: [0x3a2f7a, 0x0c0f2e], tatry: [0x63c2c0, 0x1f6f86], jesien: [0x7f9a7a, 0x2f5a5c] }[route.biome] ?? [0x5fb9b4, 0x23708c];
+    if (!this.riverMat) { this.riverMat = this.sea.material.clone(); Object.assign(this.riverMat.uniforms, { ...S, shallow: { value: new THREE.Color() }, deep: { value: new THREE.Color() } }); }
+    if (look.sea) { this.riverMat.uniforms.shallow.value.set(look.sea.shallow); this.riverMat.uniforms.deep.value.set(look.sea.deep); }
+    else { this.riverMat.uniforms.shallow.value.set(shallow); this.riverMat.uniforms.deep.value.set(deep); }
+    S.sky.value.set(look.sky.mid); S.low.value.copy(this.scene.fog.color); S.sunColor.value.set(look.sun.color);
+    for (const q of route.rivers) {
+      const w = new THREE.Mesh(water(q, riverBend), this.riverMat), b = new THREE.Mesh(bridge(route, q, route.biome), this.mats.prop);
+      w.position.set(q.x, q.y, q.z); b.position.set(q.x, q.y + q.depth, q.z); b.castShadow = b.receiveShadow = true;
+      this.fixed.push(w, b); this.scene.add(w, b);
+    }
   }
 
   #markers(route) {
@@ -288,7 +366,7 @@ export class World {
     side = Math.sin(R.T[fi]) * (x - R.X[fi]) - Math.cos(R.T[fi]) * (z - R.Z[fi]) > 0 ? -1 : 1;
     const roadY = lerp(R.Y[fi], R.Y[fi + 1], f - fi);
     const g = look.ground, seed = R.seed;
-    out.farm = 0;
+    out.farm = 0; out.river = 1e3;
     // Pod drogą grunt jest niżej, żeby nie przebijał asfaltu.
     let y = roadY - 0.5 * (1 - smooth(ROAD + 0.2, ROAD + 3, d)) - 0.05;
     const wide = smooth(16, 170, d);
@@ -305,6 +383,23 @@ export class World {
         y = lerp(y, SEA_Y - 9, shore);
       }
     }
+    for (const q of R.sights) if (q.type === 'wiadukt') {
+      // Nasyp kolejowy od ostatnich łuków w głąb doliny.
+      const ex = x - q.x, ez = z - q.z, v = Math.abs(ez * q.cos - ex * q.sin);
+      if (v < 60 || Math.abs(ex) > 400) continue;
+      const u = Math.abs(ex * q.cos + ez * q.sin);
+      if (u < 40) y = Math.max(y, lerp(y, (q.y ??= R.heightAt(q.s)) + 12 - Math.max(0, u - 4) * 0.62, smooth(60, 96, v)));
+    }
+    for (const q of R.rivers) {
+      const ex = x - q.x, ez = z - q.z;
+      if (Math.abs(ex) > 330) continue;
+      const v = ez * q.cos - ex * q.sin, a = Math.abs(ex * q.cos + ez * q.sin - riverBend(q, v)), k = a - q.half - 3;
+      if (k > 130 || Math.abs(v) > 480) continue;
+      const bank = k < 0 ? q.y - 1.5 * smooth(0, -5, k) + 0.02 * k : q.y + 0.5 * k + 0.008 * k * k;
+      if (k > -1) y = Math.max(y, Math.min(bank, q.y + 0.9 - Math.max(0, k - 14) * 0.4)); // brzeg nigdy nie jest niżej niż woda
+      y = Math.min(y, bank);
+      out.river = k; out.riverY = q.y;
+    }
     out.y = y; out.d = d; out.s = s; out.side = side; out.roadY = roadY;
     return out;
   }
@@ -319,7 +414,13 @@ export class World {
       if (field > 0.28) c.lerp(C.field, smooth(0.28, 0.42, field) * smooth(34, 52, g.d) * 0.85);
       else if (field < -0.3) c.lerp(C.fieldB, smooth(-0.3, -0.45, field) * smooth(34, 52, g.d) * 0.8);
     }
+    const plot = this.sceneAt(g.s);
+    if (plot && g.d > 5 && g.d < 46) {
+      const { field: tone } = SCENES[route.biome][plot.id];
+      if (tone) c.lerp(c2.set(tone), 0.62 * smooth(5, 9, g.d) * smooth(42, 31, g.d) * Math.min(1, (g.s - plot.s0) / 30, (plot.s1 - g.s) / 30));
+    }
     if (look.sea && g.side < 0) c.lerp(C.sand, smooth(SEA_Y + 5.5, SEA_Y + 2, g.y));
+    if (g.river < 12) c.lerp(C.sand ?? C.dirt, 0.85 * smooth(g.riverY + 2.6, g.riverY + 0.8, g.y));
     c.lerp(C.rock, smooth(0.62, 0.95, slope) * 0.9);
     if (C.snow) c.lerp(C.snow, smooth(look.ground.snowLine - 14, look.ground.snowLine + 16, g.y - g.roadY + noise2(x / 110, z / 110, seed) * 22) * (1 - smooth(1.1, 1.7, slope) * 0.75));
     c.lerp(C.dirt, 0.4 * (1 - smooth(ROAD + 0.4, ROAD + 2.4, g.d + noise2(x / 5, z / 5, seed) * 1.1)));
@@ -332,7 +433,7 @@ export class World {
     for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['farm', 1]]) ground.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROWS + 1) * NC * size), size));
     ground.setIndex(this.groundIndex);
     const road = new THREE.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) road.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROAD_STEPS + 1) * RS * size), size));
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1]]) road.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROAD_STEPS + 1) * RS * size), size));
     road.setIndex(this.roadIndex);
     const group = new THREE.Group();
     const land = new THREE.Mesh(ground, this.mats.ground), way = new THREE.Mesh(road, this.mats.road);
@@ -340,7 +441,7 @@ export class World {
     ground.boundingSphere = new THREE.Sphere(); road.boundingSphere = new THREE.Sphere();
     group.add(land, way);
     const inst = {};
-    const list = [...this.look.props.map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * 1.15) + 2]), ['post', 14], ['rail', 60], ['bend', 6], ['fan', 24], ['fan2', 20], ['fan3', 20]];
+    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ['post', 14], ['rail', 60], ['bend', 6], ['fan', 24], ['fan2', 20], ['fan3', 20]];
     for (const [kind, max] of list) {
       const m = new THREE.InstancedMesh(model(kind), GRASSY.has(kind) ? this.mats.grass : this.mats.prop, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -351,7 +452,7 @@ export class World {
     }
     // Miękkie cienie pod drzewami i kręgi światła pod latarniami.
     this.flat ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    for (const [kind, max, mat, order] of [['shade', 190, this.mats.shade, 1], ['glow', 26, this.mats.glow, 2]]) {
+    for (const [kind, max, mat, order] of [['shade', 240, this.mats.shade, 1], ['glow', 26, this.mats.glow, 2]]) {
       if (kind === 'glow' && !this.look.lamps) continue;
       const m = inst[kind] = new THREE.InstancedMesh(this.flat, mat, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -366,7 +467,7 @@ export class World {
   }
   #release(ch) {
     ch.group.visible = false; ch.ready = false;
-    for (const e of ch.extras) ch.group.remove(e);
+    for (const e of ch.extras) { ch.group.remove(e); if (e.isInstancedMesh) e.dispose(); }
     ch.extras.length = 0;
     this.pool.push(ch);
   }
@@ -379,6 +480,8 @@ export class World {
     ch.ox = x0; ch.oz = Math.round(this.route.at(this.route.sAtX(x0 + CH / 2)).z / 12) * 12;
     ch.group.position.set(ch.ox, 0, ch.oz);
     this.chunks.set(index, ch);
+    const scene = this.sceneAt(this.route.sAtX(x0 + CH / 2));
+    ch.props = this.mix.get(scene?.id ?? ''); ch.row = scene && SCENES[this.route.biome][scene.id].row;
     // Praca podzielona na etapy, każdy mieści się w ułamku klatki.
     const half = Math.ceil((ROWS + 3) / 2);
     this.jobs.push(
@@ -423,20 +526,20 @@ export class World {
     ch.midY = H[Math.floor((ROWS + 3) / 2) * NC + HALF.length - 1];
   }
   #road(ch) {
-    const { route } = this, { position, normal, uv } = ch.way.geometry.attributes;
+    const { route } = this, { position, normal, uv, pave } = ch.way.geometry.attributes;
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {};
     for (let i = 0; i <= ROAD_STEPS; i++) {
       const s = lerp(a, b, i / ROAD_STEPS);
       route.at(s, p);
-      const nx = -Math.sin(p.heading), nz = Math.cos(p.heading); // w prawo
+      const nx = -Math.sin(p.heading), nz = Math.cos(p.heading), rough = route.sectorAt(s) ? 1 : 0; // w prawo
       STRIP.forEach(([w, dy], c) => {
         const k = i * RS + c;
         position.setXYZ(k, p.x + nx * w - ch.ox, p.y + dy, p.z + nz * w - ch.oz);
         normal.setXYZ(k, -p.grade * Math.cos(p.heading), 1, -p.grade * Math.sin(p.heading));
-        uv.setXY(k, (w + 4) / 8, s / 12);
+        uv.setXY(k, (w + 4) / 8, s / 12); pave.setX(k, rough);
       });
     }
-    position.needsUpdate = normal.needsUpdate = uv.needsUpdate = true;
+    position.needsUpdate = normal.needsUpdate = uv.needsUpdate = pave.needsUpdate = true;
     ch.way.geometry.boundingSphere.set(tmpP.set(CH / 2, ch.midY, 0), 130);
   }
 
@@ -487,28 +590,34 @@ export class World {
 
   #scatter(ch, part) {
     const { route, look } = this, g = {}, p = {};
-    look.props.forEach(([kind, per100, from, far, s0, s1, clump], order) => {
+    [...this.kinds.keys()].forEach((kind, order) => {
       if (order % 2 !== part) return;
+      if (!ch.props.get(kind)?.[1]) return this.#seal(ch, kind, 0);
+      const [, per100, from, far, s0, s1, clump] = ch.props.get(kind), row = ch.row === kind;
       const near = from < 10 ? from - 0.8 : from;
       const r = rng(hash(`${route.seed}/${ch.index}/${kind}`));
       const aligned = ALIGNED.has(kind);
-      const amount = (per100 * CH) / 100, want = Math.floor(amount) + (r() < amount % 1 ? 1 : 0);
+      const amount = ((per100 * CH) / 100) * (GRASSY.has(kind) ? this.lush : 1), want = Math.floor(amount) + (r() < amount % 1 ? 1 : 0);
       const seed = route.seed + kind.length * 101 + kind.charCodeAt(1), tints = look.tint[kind] ?? (kind === 'neon' ? [0xff2f8e, 0x19e3ff, 0xffd000, 0x8dff5a] : kind === 'balloon' ? [0xe8413a, 0xffb52e, 0x2e9be6, 0x8d5be0] : undefined);
       let n = 0;
       for (let i = 0; i < want; i++) {
         let x = ch.ox + r() * CH;
-        const d = near + (far - near) * r() ** (far > 60 ? 2 : 1.25);
+        let d = near + (far - near) * r() ** (far > 60 ? 2 : 1.25);
         let side = r() < 0.5 ? -1 : 1;
+        if (row) { x = ch.ox + (((i >> 1) + 0.5) / Math.ceil(want / 2)) * CH; side = i % 2 ? 1 : -1; }
+        if (kind === 'winorosl') { x = ch.ox + ((i % 12) + 0.5) * (CH / 12); side = Math.floor(i / 12) % 2 ? 1 : -1; d = from + Math.floor(i / 24) * 3.3; }
         if (kind === 'streetLamp' || kind === 'lantern') { x = ch.ox + ((i + 0.5) / want) * CH; side = (ch.index + i) % 2 ? 1 : -1; }
         if (kind === 'fence') { x = ch.ox + ((i + 0.5) / want) * CH; side = noise2(x / 130, 1.5, seed) > 0 ? 1 : -1; }
         if (look.sea && kind === 'boat') side = -1;
         if (look.sea && kind === 'lighthouse') side = -1;
         const s = route.sAtX(x); route.at(s, p);
         if (d < 15 && !SMALL.has(kind) && !look.lamps?.[kind] && this.#cheered(s)) continue; // tu stoją kibice
+        if (route.sights.length && !SMALL.has(kind) && this.#built(p.x, p.z + d * side / Math.cos(p.heading), s, d)) continue;
         // Odsuwamy w poprzek siatki, nie w poprzek drogi, żeby rzecz została w swoim kawałku terenu.
         const turn = 1 / Math.cos(p.heading), wx = p.x, wz = p.z + d * side * turn;
         if (clump && noise2(wx / 46, wz / 46, seed) < clump * 1.15 - 0.62) continue;
         this.ground(wx, wz, s, g);
+        if (g.river < (SMALL.has(kind) ? 1.5 : 7) && kind !== 'boat') continue;
         if (g.d < near * 0.93) continue; // droga zakręca i jest tu bliżej, niż się wydaje
         const top = this.#surface(ch, wx, wz);
         let y = top - 0.05;
@@ -528,6 +637,10 @@ export class World {
     if (part) return;
     this.#roadside(ch);
   }
+  /** Czy w tym miejscu stoi wiadukt, galeria albo łuk. */
+  #built(x, z, s, d) {
+    return this.route.sights.some(q => (SIGHTS[q.type].any ? d < 170 && Math.abs((x - q.x) * q.cos + (z - q.z) * q.sin) < SIGHTS[q.type].any : d < 19 && Math.abs(s - q.s) < q.len / 2 + 7));
+  }
   #cheered(s) { return this.markers.some(m => CROWD[m.kind] && s > m.s + CROWD[m.kind][0] - 5 && s < m.s + CROWD[m.kind][1] + 5); }
   /** Słupki co 24 m, a na zakrętach i nad skarpą stalowe bariery i tablice ze strzałkami. */
   #roadside(ch) {
@@ -536,6 +649,7 @@ export class World {
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), beside = (s, d) => { route.at(s, p); return [p.x - Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d]; };
     for (let k = Math.floor(a / 24); k * 24 < b; k++) {
       const s0 = k * 24, mid = s0 + 12, bend = (route.at(mid + 14).heading - route.at(mid - 14).heading) / 28, outer = bend > 0 ? -1 : 1;
+      if (route.rivers.some(q => Math.abs(q.s - mid) < q.span + 8) || route.sights.some(q => q.type === 'galeria' && Math.abs(q.s - mid) < q.len / 2 + 6)) continue;
       for (const side of [-1, 1]) {
         const [x, z] = beside(mid, 15 * side); this.ground(x, z, mid, g);
         const railed = !look.night && ((side === outer && Math.abs(bend) > 0.0115) || g.y < g.roadY - 3.4);
@@ -577,9 +691,42 @@ export class World {
       if (fanZone) crowd(m.s + fanZone[0], m.s + fanZone[1], fanZone[2]);
       if (m.x >= ch.ox && m.x < ch.ox + CH) ch.extras.push(m.kind === 'km' ? this.#stone(ch, m) : this.#gate(ch, m));
     }
+    for (const q of route.sights) if (q.x >= ch.ox && q.x < ch.ox + CH) ch.extras.push(...this.#sight(ch, q));
+    for (const q of route.events) if (q.type === 'radar') { route.at(q.s1, p); if (p.x >= ch.ox && p.x < ch.ox + CH) ch.extras.push(this.#radarPost(ch, p)); }
     for (const who in fans) this.#seal(ch, who, fans[who]);
     this.#seal(ch, 'shade', ch.spots); if (ch.inst.glow) this.#seal(ch, 'glow', ch.lamps);
     for (const e of ch.extras) ch.group.add(e);
+  }
+
+  #sight(ch, q) {
+    const { route } = this, y = route.heightAt(q.s), geo = structure(q.type, route.biome), list = [];
+    const place = (o, dy = 0) => { o.position.set(q.x - ch.ox, y + dy, q.z - ch.oz); o.rotation.y = -Math.atan2(q.sin, q.cos); return o; };
+    if (q.type === 'galeria') {
+      // Kawałki po 8 m idą za łukiem drogi, ściana stoi od strony zbocza.
+      const n = Math.round(q.len / 8), m = new THREE.InstancedMesh(geo, this.mats.prop, n), p = {}, g = {}, up = [-1, 1].map(w => { route.at(q.s, p); return this.ground(p.x - Math.sin(p.heading) * 24 * w, p.z + Math.cos(p.heading) * 24 * w, q.s, g).y; }), flip = up[1] > up[0];
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); c1.copy(this.colors.a);
+      for (let i = 0; i < n; i++) {
+        route.at(q.s + (i - (n - 1) / 2) * 8, p);
+        tmpM.compose(tmpP.set(p.x - ch.ox, p.y, p.z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, -p.heading + (flip ? Math.PI : 0), (flip ? -1 : 1) * Math.atan(p.grade), 'YXZ')), tmpS.set(1, 1, 1));
+        m.setMatrixAt(i, tmpM); m.instanceColor.setXYZ(i, c1.r, c1.g, c1.b);
+      }
+      m.computeBoundingSphere(); m.castShadow = true; m.userData.roof = { y: y + 5, x: q.x, reach: q.len / 2 + 24 }; list.push(m);
+      return list;
+    }
+    const body = place(new THREE.Mesh(geo, this.mats.prop)); body.castShadow = q.type !== 'estakada'; list.push(body);
+    if (MOVING[q.type]) {
+      const m = place(new THREE.Mesh(structure(MOVING[q.type]), this.mats.prop), q.type === 'wiadukt' ? 13.2 : 8.4);
+      m.userData.ride = { x: m.position.x, z: m.position.z, sin: q.sin, cos: q.cos, from: q.s, train: q.type === 'wiadukt' };
+      list.push(m); this.movers.push(m);
+    }
+    return list;
+  }
+  #radarPost(ch, p) {
+    const g = new THREE.Group(), face = new THREE.Mesh(this.radarGeo ??= new THREE.PlaneGeometry(1.24, 1.24), this.radarMat);
+    face.position.set(-0.1, 2.9, 0); face.rotation.y = -Math.PI / 2;
+    g.add(new THREE.Mesh(model('radar'), this.mats.prop), face);
+    g.position.set(p.x - Math.sin(p.heading) * (ROAD + 1.4) - ch.ox, p.y - 0.3, p.z + Math.cos(p.heading) * (ROAD + 1.4) - ch.oz); g.rotation.y = -p.heading;
+    return g;
   }
 
   #gate(ch, m) {
@@ -616,15 +763,15 @@ export class World {
   }
 
   // ---------- drobinki w powietrzu ----------
-  #makeDust({ kind, color, n }) {
-    if (this.dust) { this.scene.remove(this.dust); this.dust.geometry.dispose(); this.dust.material.dispose(); }
+  #makeDust({ kind, color, n, speed: own }) {
+    if (this.dust) { this.scene.remove(this.dust); this.dust.geometry.dispose(); this.dust.material.uniforms.map.value.dispose(); this.dust.material.dispose(); }
     const big = kind === 'mewy', g = new THREE.BufferGeometry(), r = rng(5);
     g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, () => r()), 3));
     const box = big ? [260, 34, 260] : [46, 15, 46];
-    const speed = { pylek: [0.5, 0.12, 0.3], liscie: [1.6, -0.9, 0.7], platki: [1.3, -0.6, 0.6], snieg: [0.9, -1.3, 0.5], swietliki: [0.3, 0.1, 0.2], mewy: [5, 0, 3] }[kind];
+    const speed = own ?? { deszcz: [-2, -15, 0.7], pylek: [0.5, 0.12, 0.3], liscie: [1.6, -0.9, 0.7], platki: [1.3, -0.6, 0.6], snieg: [0.9, -1.3, 0.5], swietliki: [0.3, 0.1, 0.2], mewy: [5, 0, 3] }[kind];
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: shared.uTime, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 } },
+      uniforms: { uTime: shared.uTime, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { deszcz: 230, pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { deszcz: 0.5, pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 } },
       vertexShader: `uniform float uTime, size, lift; uniform vec3 cam, box, speed; varying float a;
         void main(){ vec3 p = position * box + speed * uTime + vec3(sin(uTime * 0.9 + position.y * 40.0), sin(uTime * 1.3 + position.x * 50.0) * 0.4, cos(uTime * 0.7 + position.z * 30.0)) * 0.6;
           p = mod(p - cam, box) - box * 0.5; p.y += lift; float d = length(p); a = smoothstep(box.x * 0.5, box.x * 0.3, d) * smoothstep(1.2, 4.0, d);
@@ -655,17 +802,25 @@ export class World {
 
     const at = Math.floor(focus.x / CH), last = Math.floor((this.route.at(this.route.end).x - 1) / CH);
     for (const [i, ch] of this.chunks) {
-      if (i < at - BEHIND || i > at + AHEAD) { this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch); this.#release(ch); }
+      if (i < at - BEHIND || i > at + this.ahead) { this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch); this.#release(ch); }
     }
-    for (let i = Math.max(1, at - BEHIND); i <= Math.min(last - 1, at + AHEAD); i++) if (!this.chunks.has(i)) { this.#start(i); break; }
+    for (let i = Math.max(1, at - BEHIND); i <= Math.min(last - 1, at + this.ahead); i++) if (!this.chunks.has(i)) { this.#start(i); break; }
+    this.#shine(camera, focus, time);
+    this.movers = this.movers.filter(m => m.parent);
+    for (const m of this.movers) {
+      const q = m.userData.ride, z = q.train ? ((time * 13 + q.from * 7) % 760) - 380 : ((time * 9) % 82) - 41;
+      m.position.x = q.x - q.sin * z; m.position.z = q.z + q.cos * z; m.visible = !q.train || Math.abs(z) < 215;
+    }
+    for (const m of this.fixed) m.visible = Math.abs(m.position.x - camera.position.x) < this.scene.fog.far + 200;
     for (const [i, ch] of this.chunks) {
       if (!ch.ready) continue;
+      for (const e of ch.extras) { const q = e.userData.roof; if (q) e.visible = camera.position.y < q.y || Math.abs(camera.position.x - q.x) > q.reach; } // z lotu ptaka dach zasłaniałby drogę
       const dist = i * CH + CH / 2 - camera.position.x;
       for (const kind in ch.inst) {
         const m = ch.inst[kind], d = Math.abs(dist);
         if (kind === 'shade' || kind === 'glow') { m.visible = m.count > 0 && d < 420; continue; }
         if (SMALL.has(kind)) m.visible = m.count > 0 && d < (kind === 'post' || kind === 'fence' || kind === 'rail' || kind === 'bend' ? 330 : 165) * this.view;
-        else { const g = modelFor(kind, d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < 145 ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
+        else { const g = modelFor(kind, d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
         if (kind.startsWith('fan')) m.visible = m.count > 0 && d < 420;
         m.castShadow = this.shadows && SHADOW.has(kind) && d < 48 + this.reach * 1.6;
       }

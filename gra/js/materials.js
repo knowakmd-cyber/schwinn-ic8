@@ -12,6 +12,9 @@ export const shared = {
   uNoise: { value: null },
   uCloud: { value: 0.4 },                           // siła cieni chmur
   uWet: { value: 0.25 },                            // połysk drogi
+  uRain: { value: 0 },                              // kałuże
+  uPave: { value: null },                           // druga nawierzchnia: bruk, szuter albo ubity śnieg
+  uFine: { value: 0 },                              // relief ziemi i drogi z bliska, tylko na najwyższym poziomie
   uRes: { value: new THREE.Vector2(1, 1) },
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
@@ -44,13 +47,14 @@ function patch(material, kind) {
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
-      ${kind === 'teren' ? 'vFarm = farm;' : ''}
+      ${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
+      ${kind === 'droga' ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
     f = f.replace('#include <lights_lambert_pars_fragment>', SOFT_LIGHT);
@@ -66,8 +70,8 @@ function patch(material, kind) {
         shine += directionalLights[0].color * pow(max(dot(normalize(directionalLights[0].direction + seen), normal), 0.0), 60.0) * gloss * min(1.0, dot(reflectedLight.directDiffuse, vec3(3.0)));
         shine += diffuseColor.rgb * directionalLights[0].color * (leaf * sunny * through * through * through * 0.3);
       #endif` : kind === 'droga' ? `
-      rim = rim * rim * rim; rim *= rim;
-      shine = uSkyTint * rim * uWet;
+      float wide = rim * rim; rim = wide * rim; rim *= rim;
+      shine = uSkyTint * (rim * uWet + puddle * (0.1 + 0.62 * wide * wide));
       #if NUM_DIR_LIGHTS > 0
         shine += directionalLights[0].color * pow(max(dot(reflect(-seen, normal), directionalLights[0].direction), 0.0), 26.0) * uWet * 0.55 * sunny;
       #endif` : ''}`);
@@ -81,6 +85,27 @@ function patch(material, kind) {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uSunFog, toSun * toSun * toSun * toSun * 0.75), fogAmount);
       #endif
       gl_FragColor.rgb = grade(gl_FragColor.rgb);`);
+    if (kind === 'droga' || kind === 'teren') {
+      // Nierówności liczone z rysunku nawierzchni: światło łapie krawędzie kostek, kamyki i kępki.
+      f = f.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+        uniform float uFine;
+        float relief(vec2 uv) { return ${kind === 'teren' ? 'texture2D(map, uv).g * 0.11' : 'mix(texture2D(map, uv).g * 0.012, texture2D(uPave, uv).g * 0.034, smoothstep(0.4, 0.6, vPave)) * (1.0 - puddle)'}; }`);
+      f = f.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        if (uFine > 0.0) {
+          vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); float h0 = relief(vMapUv);
+          vec2 dH = vec2(relief(vMapUv + ux) - h0, relief(vMapUv + uy) - h0) * uFine * smoothstep(42.0, 7.0, vFogDepth);
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+          normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+        }`);
+    }
+    if (kind === 'droga') {
+      // Postrzępiona granica między asfaltem a brukiem i kałuże po deszczu.
+      f = f.replace('#include <map_fragment>', `
+        vec2 ground = vToFrag.xz + cameraPosition.xz; vec3 way = texture2D(map, vMapUv).rgb;
+        if (vPave > 0.01) way = mix(way, texture2D(uPave, vMapUv).rgb, smoothstep(0.4, 0.6, vPave + (texture2D(uNoise, ground * 0.09).g - 0.5) * 0.5));
+        if (uRain > 0.0) { puddle = uRain * smoothstep(0.55, 0.63, texture2D(uNoise, ground * vec2(0.031, 0.044)).r + (texture2D(uNoise, ground * 0.21).g - 0.5) * 0.1) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uRain - 0.3 * puddle; }
+        diffuseColor.rgb *= way;`);
+    }
     if (kind === 'teren') {
       // Dwie skale tej samej faktury: z bliska źdźbła, z daleka łagodne plamy bez widocznej kratki.
       // Pola uprawne to szachownica działek z miedzami i rzędami, liczona wprost z położenia.
@@ -109,7 +134,10 @@ function patch(material, kind) {
       v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
-          if (extra.y > 5.0) {
+          if (extra.y > 25.0) { // śmigła wiatraków
+            float turn = uTime * 0.9 + phase, hub = extra.y - 30.0; vec2 q = transformed.xy - vec2(0.0, hub);
+            transformed.xy = vec2(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn) + hub);
+          } else if (extra.y > 5.0) {
             transformed.y += abs(sin(uTime * 5.5 + phase * 9.0)) * 0.24;
             transformed.x += sin(uTime * 9.0 + phase * 7.0) * (extra.y - 10.0);
           } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
@@ -268,6 +296,43 @@ export function roadTexture(look) {
   return texture(c, { aniso: 8 });
 }
 
+/** Druga nawierzchnia w tym samym układzie co asfalt: kocie łby, szuter z koleinami albo ubity śnieg. */
+export function paveTexture(kind, look) {
+  const W = 512, H = 768, r = rng(41), c = canvas(W, H), g = c.getContext('2d'), m = W / 8, { ground } = look;
+  g.fillStyle = css(ground.dirt, 0.8); g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 5200; i++) { const w = r.range(0.8, 3.4); g.fillStyle = css(ground.dirt, r.range(0.55, 1.22)); g.beginPath(); g.ellipse(r() * W, r() * H, w, w * 0.75, 0, 0, 7); g.fill(); }
+  if (kind === 'bruk') {
+    const x0 = m * 0.62, x1 = m * 7.38, rows = 64, hh = H / rows, tone = look.night ? [0x6a6e92, 0x5a5e84, 0x7a7ea6] : [0x9c9890, 0x8b8780, 0xaaa49a, 0x948a80];
+    g.fillStyle = look.night ? '#23253c' : '#5a544c'; g.fillRect(x0, 0, x1 - x0, H);
+    for (let y = 0; y < rows; y++) for (let x = x0 + (y % 2 ? -5 : 5); x < x1 - 3;) {
+      const w = r.range(15, 23), a = Math.max(x, x0) + 1.2, b = Math.min(x + w, x1) - 1.2, top = y * hh + 1.1; x += w;
+      if (b - a < 4) continue;
+      const q = g.createLinearGradient(0, top, 0, top + hh - 2.2), base = r.pick(tone), k = r.range(0.82, 1.14);
+      q.addColorStop(0, css(base, k * 1.2)); q.addColorStop(0.55, css(base, k)); q.addColorStop(1, css(base, k * 0.7));
+      g.fillStyle = q; g.beginPath(); g.roundRect(a, top, b - a, hh - 2.2, 3.6); g.fill();
+    }
+    for (const x of [x0 - 4, x1 - 5]) for (let y = 0; y < 16; y++) { g.fillStyle = css(look.night ? 0x8a8eb4 : 0xc4beb2, r.range(0.85, 1.08)); g.fillRect(x, (y * H) / 16 + 1, 9, H / 16 - 2); }
+  } else if (kind === 'szuter') {
+    g.fillStyle = css(ground.dirt, 1.1); g.fillRect(m * 0.55, 0, m * 6.9, H);
+    for (let i = 0; i < 15000; i++) { const w = r.range(0.7, 2.5); g.fillStyle = css(r() < 0.5 ? ground.dirt : ground.rock, r.range(0.68, 1.36)); g.beginPath(); g.ellipse(r.range(m * 0.5, m * 7.5), r() * H, w, w * 0.8, 0, 0, 7); g.fill(); }
+    for (const x of [2.15, 5.85]) { const q = g.createLinearGradient((x - 0.75) * m, 0, (x + 0.75) * m, 0); q.addColorStop(0, 'rgba(60,44,34,0)'); q.addColorStop(0.5, 'rgba(60,44,34,.34)'); q.addColorStop(1, 'rgba(60,44,34,0)'); g.fillStyle = q; g.fillRect((x - 0.75) * m, 0, 1.5 * m, H); }
+    for (let i = 0; i < 420; i++) { const L = r.range(4, 11), y = r() * H, x = m * 4 + r.range(-0.42, 0.42) * m; g.strokeStyle = css(ground.a, r.range(0.7, 1.1)); g.lineWidth = r.range(1, 2.2); g.beginPath(); g.moveTo(x, y); g.lineTo(x + r.range(-5, 5), y + L); g.stroke(); }
+  } else {
+    g.fillStyle = '#dfe7f5'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '176,192,222'},${r.range(0.1, 0.4)})`; g.beginPath(); g.ellipse(r() * W, r() * H, r.range(2, 9), r.range(3, 16), 0, 0, 7); g.fill(); }
+    for (const x of [1.9, 2.9, 5.1, 6.1]) { g.fillStyle = 'rgba(142,160,198,.4)'; g.fillRect((x - 0.13) * m, 0, 0.26 * m, H); }
+  }
+  return texture(c, { aniso: 8 });
+}
+
+/** Tablica z prędkością: rysowana na nowo, gdy zbliżasz się do radaru. */
+export function radarTexture() {
+  const c = canvas(128, 128), t = texture(c, { repeat: false }), g = c.getContext('2d');
+  t.write = (text, color = '#ffc400') => { if (t.text === text + color) return; t.text = text + color; g.fillStyle = '#101814'; g.fillRect(0, 0, 128, 128); g.fillStyle = color; g.textAlign = 'center'; g.font = '700 78px "Barlow Condensed", sans-serif'; g.fillText(text, 64, 82); g.font = '700 26px "Barlow Condensed", sans-serif'; g.fillText('km/h', 64, 114); t.needsUpdate = true; };
+  t.write('--');
+  return t;
+}
+
 export function checkerTexture() {
   const c = canvas(128, 32), g = c.getContext('2d');
   for (let y = 0; y < 2; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 16, y * 16, 16, 16); }
@@ -303,6 +368,7 @@ export function spriteTexture(kind) {
   g.translate(32, 32); g.fillStyle = '#fff'; g.strokeStyle = '#fff';
   if (kind === 'liscie') { g.rotate(0.7); g.beginPath(); g.ellipse(0, 0, 26, 12, 0, 0, 7); g.fill(); }
   else if (kind === 'platki') { g.rotate(-0.5); g.beginPath(); g.ellipse(0, 0, 20, 13, 0, 0, 7); g.fill(); }
+  else if (kind === 'deszcz') { const q = g.createLinearGradient(0, -30, 0, 30); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(1, 'rgba(255,255,255,.95)'); g.fillStyle = q; g.fillRect(-1.6, -30, 3.2, 60); }
   else if (kind === 'mewy') { g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(-28, 6); g.quadraticCurveTo(-14, -14, 0, 4); g.quadraticCurveTo(14, -14, 28, 6); g.stroke(); }
   else { const q = g.createRadialGradient(0, 0, 0, 0, 0, 30); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(kind === 'snieg' ? 0.55 : 0.25, 'rgba(255,255,255,.8)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(-32, -32, 64, 64); }
   return texture(c, { repeat: false, aniso: 1 });

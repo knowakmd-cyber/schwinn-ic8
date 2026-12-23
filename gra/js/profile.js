@@ -191,6 +191,8 @@ export const BADGES = [
   { id: 'goral', icon: 'szczyt', name: 'Złoto na szczycie', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za podjazd`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.podjazd },
   { id: 'zajac', icon: 'zajac', name: 'Szybciej niż zając', unit: '', note: n => `Zdobądź złoto w pogoni za zającem ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.zajac },
   { id: 'mlynek', icon: 'obrot', name: 'Młynek', unit: '', note: n => `Zdobądź złoto w młynku ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.mlynek },
+  { id: 'bruk', icon: 'bruk', name: 'Kocie łby', unit: '', note: n => `Zdobądź złoto na bruku, szutrze lub śniegu ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.bruk ?? 0 },
+  { id: 'radar', icon: 'radar', name: 'Fotka z radaru', unit: '', note: n => `Zdobądź złoto przy radarze ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.radar ?? 0 },
   { id: 'rytm', icon: 'fala', name: 'W rytmie', unit: 'min', note: n => `Jedź łącznie ${n} minut z mnożnikiem ×3`, tiers: [5, 30, 120, 400, 1000], value: p => p.totals.flow / 60 },
   { id: 'wyscigi', icon: 'flaga', name: 'Numer startowy', unit: '', note: n => `Ukończ ${count(n, 'wyścig', 'wyścigi', 'wyścigów')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.races },
   { id: 'podium', icon: 'podium', name: 'Podium', unit: '', note: n => `Stań na podium ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 3, 10, 25, 60], value: p => p.totals.podiums },
@@ -230,7 +232,7 @@ export function routeOfDay(p, now = new Date()) {
   const day = dayKey(now), r = rng(hash(`dzien/${day}`));
   const key = p.daily?.day === day ? p.daily.spec : null;
   if (key) return key;
-  const spec = makeSpec(p, { seed: `d${day.replaceAll('-', '')}`, kind: r.pick(['plaska', 'pagorki', 'pagorki', 'gory']), biome: r.pick(openBiomes(p)), minutes: r.pick([20, 25, 30]) });
+  const spec = makeSpec(p, { seed: `d${day.replaceAll('-', '')}`, kind: r.pick(['wyprawa', 'pagorki', 'scianki', 'wyprawa', 'gory', 'serpentyny', 'plaska']), biome: r.pick(openBiomes(p)), minutes: r.pick([20, 25, 30]) });
   p.daily = { day, spec };
   return spec;
 }

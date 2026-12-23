@@ -160,7 +160,7 @@ const app = {
       opts.steps = w ? w.steps : rampTest(p.ftp);
       extra.title = w ? w.name : 'Test poziomu';
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
-      spec = { seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
+      spec = { v: 2, seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
     }
     this.fullscreen(false);
     veil(true);
@@ -168,7 +168,7 @@ const app = {
     this.last = cfg;
     const route = opts.route = getRoute(spec), known = p.routes[route.key];
     // W treningu i teście nie ma bram ani premii, liczy się tylko zadana moc.
-    if (opts.steps) { route.sprints = []; route.climbs = []; }
+    if (opts.steps) route.plain();
     // Bez własnego rekordu ściga się duch najszybszej osoby z domu.
     const rival = known?.ghost ? null : P.othersOn(route.key, this.others()).find(o => o.ghost);
     if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });

@@ -21,6 +21,8 @@ export function h(spec, props, ...kids) {
 }
 
 const PATHS = {
+  bruk: '<path d="M2 5h8v4H2Zm10 0h10v4H12ZM2 10.500h4v4H2Zm6 0h8v4H8Zm10 0h4v4h-4ZM2 16h8v4H2Zm10 0h10v4H12Z"/>',
+  radar: '<path d="M12 4A10 10 0 0 0 2 14c0 1.800.500 3.500 1.300 5h17.400c.800-1.500 1.300-3.200 1.300-5A10 10 0 0 0 12 4Zm5 4.500-3 6.300a2.100 2.100 0 1 1-2-1.300Z" fill-rule="evenodd"/>',
   droga: '<path d="M8 21 10.4 3h3.2L16 21h-3v-4h-2v4Zm3-7h2v-3h-2Zm.3-6h1.4V5.500h-1.400Z" fill-rule="evenodd"/>',
   kalendarz: '<path d="M6 2h2.600v2h6.800V2H18v2h3v18H3V4h3Zm-.500 8v9.500h13V10Zm2 2h3v2.600h-3Zm5 0h3v2.600h-3Zm-5 4h3v2.200h-3Z" fill-rule="evenodd"/>',
   gora: '<path d="m2 19 6.500-12 4 6.500 2.500-3.500 7 9Z"/>',
@@ -89,8 +91,8 @@ export function drawProfile(canvas, route, { height, width } = {}) {
     g.fillStyle = gradeColor(route.gradeAt((a + b) / 2));
     g.beginPath(); g.moveTo(x, hgt); g.lineTo(x, Y(route.heightAt(a))); g.lineTo(x + step + 0.4, Y(route.heightAt(b))); g.lineTo(x + step + 0.4, hgt); g.fill();
   }
-  for (const p of route.sprints) {
-    g.fillStyle = '#1f6fd1';
+  for (const p of [...route.sprints, ...route.sectors]) {
+    g.fillStyle = p.type === 'bruk' ? '#7a5a3c' : '#1f6fd1';
     g.fillRect((p.s0 / route.length) * w, hgt - 5, Math.max(4, ((p.s1 - p.s0) / route.length) * w), 5);
   }
 }
@@ -117,6 +119,8 @@ export function drawMap(canvas, route, { width, height }) {
   const pad = 30, kx = (width - pad * 2) / (x1 - x0), top = look.sea ? height * 0.36 : 30, kz = Math.min((height - top - 26) / Math.max(z1 - z0, 1), kx * 3);
   const X = q => pad + (q[0] - x0) * kx, Z = q => top + (height - top - 26) / 2 + (q[1] - (z0 + z1) / 2) * kz;
   g.lineJoin = g.lineCap = 'round';
+  g.strokeStyle = look.night ? '#3f4fae' : '#5aa7c4'; g.lineWidth = 7;
+  for (const q of route.rivers) { g.beginPath(); for (let v = -900; v <= 900; v += 60) g.lineTo(X([q.x - q.sin * v + 60 * Math.sin(v / 210 + q.phase)]), Z([0, q.z + q.cos * v])); g.stroke(); }
   for (const [lw, color] of [[9, '#14211d'], [5, '#fff']]) { g.lineWidth = lw; g.strokeStyle = color; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(X(q), Z(q)) : g.moveTo(X(q), Z(q)))); g.stroke(); }
   for (const [q, c] of [[pts[0], '#1f8a4c'], [pts.at(-1), '#14211d']]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(q), Z(q), 11, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(X(q), Z(q), 8, 0, 7); g.fill(); }
 }

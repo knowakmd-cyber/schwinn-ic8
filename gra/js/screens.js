@@ -4,6 +4,8 @@ import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from
 import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { estimateTime } from './physics.js';
+import { SURFACES, highlights } from './plan.js';
+import { auraName } from './look.js';
 import { DIVISIONS, POINTS, TYPES, leagueRivals } from './rivals.js';
 import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, suggest, fitnessLevel, rampTest } from './training.js';
 import { MEDALS } from './ride.js';
@@ -131,8 +133,10 @@ export function route(app, spec) {
       h('div.preview', map, prof, h('div.info',
         h('h2', blaze(r), r.name),
         h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
+        r.scenes.length ? h('p', `${capital(auraName(r.biome, r.aura))}. Po drodze: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
         h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
+        r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,
         known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null,
         h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
           h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych')))));
@@ -292,7 +296,7 @@ export function settings(app) {
     h('div.stack',
       options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),
       options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
-      options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
+      options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }, { id: 'max', name: 'Najładniej', note: 'dla mocnych urządzeń' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
       h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
       h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), h('button.btn', { onclick: () => file.click() }, 'Wczytaj z pliku'), file), h('small', 'Kopia obejmuje tylko tę osobę. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
@@ -314,7 +318,7 @@ export function summary(app, out, { recovered = false } = {}) {
   if (out.newItems.length) win(pin('kolo', 5), 'Nowości w garażu', out.newItems.map(i => i.name).join(', '));
   const groups = new Map();
   for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
-  for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.watts && m.times === 1 ? `, ${num(m.watts)} W` : ''}`);
+  for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.times > 1 ? '' : m.watts ? `, ${num(m.watts)} W` : m.kmh ? `, ${num(m.kmh, 1)} km/h` : ''}`);
 
   const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? 'Meta!' : 'Jazda zapisana';
   const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });

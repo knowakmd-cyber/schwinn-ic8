@@ -2,13 +2,19 @@
 // więc można ją zapisać jako krótki klucz i ścigać się na niej ze swoim rekordem.
 
 import { clamp, hash, lerp, noise2, rng } from './util.js';
-import { estimateTime } from './physics.js';
+import { estimateTime, FLAT } from './physics.js';
+import { SURFACES, figures, planSectors, planViews } from './plan.js';
 
 export const KINDS = {
   plaska: { name: 'Płasko', hint: 'szybko i równo' },
   pagorki: { name: 'Pagórki', hint: 'krótkie podjazdy' },
   gory: { name: 'Góry', hint: 'długi podjazd' },
+  scianki: { name: 'Ścianki', hint: 'krótko i stromo' },
+  serpentyny: { name: 'Serpentyny', hint: 'zakosami na przełęcz' },
+  wyprawa: { name: 'Wyprawa', hint: 'wszystkiego po trochu' },
 };
+/** Wersja generatora. Trasy zapisane wcześniej zostają takie, jakie były. */
+export const VERSION = 2;
 
 export const BIOMES = {
   laki: { name: 'Łąki', level: 1 },
@@ -58,10 +64,10 @@ const DS = 4;       // odstęp próbek w metrach
 const PRE = 480;    // droga przed startem
 const POST = 1600;  // droga za metą
 
-export const routeKey = s => [s.seed, s.kind, s.km, s.biome, s.steep].join('~');
+export const routeKey = s => [s.seed, s.kind, s.km, s.biome, s.steep, ...(s.v ? [s.v] : [])].join('~');
 export function specFromKey(key) {
-  const [seed, kind, km, biome, steep] = key.split('~');
-  return { seed, kind, km: Number(km), biome, steep: Number(steep) };
+  const [seed, kind, km, biome, steep, v] = key.split('~');
+  return { seed, kind, km: Number(km), biome, steep: Number(steep), ...(v ? { v: Number(v) } : {}) };
 }
 
 function sections(kind, meters, steep, r) {
@@ -104,14 +110,20 @@ export class Route {
     this.seed = hash(`${spec.seed}/${spec.kind}/${spec.biome}`);
     this.length = Math.round(spec.km * 1000);
     this.biome = spec.biome;
+    this.rich = (spec.v ?? 1) >= 2 || !['plaska', 'pagorki', 'gory'].includes(spec.kind);
+    this.sectors = []; this.rivers = []; this.sights = []; this.scenes = []; this.aura = 'dzien';
     const r = rng(this.seed);
     this.name = `${r.pick(PLACES[spec.biome])} ${r.pick(r() < 0.5 ? OWNERS[spec.biome] : ANYONE)}`;
 
-    const parts = sections(spec.kind, this.length, spec.steep, r);
+    const parts = this.rich ? figures(spec.kind, this.length, spec.steep, r) : sections(spec.kind, this.length, spec.steep, r);
     this.#buildProfile(parts, spec);
-    this.#buildPath(spec);
+    if (this.rich) this.#windingPath(parts); else this.#buildPath();
     this.#findSegments(parts, r);
-    this.#planEvents(r);
+    if (this.rich) {
+      this.sectors = planSectors(this, parts, r);
+      this.#planTasks(parts, r);
+      planViews(this, rng(hash(`${this.key}/widoki`)));
+    } else this.#planEvents(r);
 
     const perKm = this.ascent / (this.length / 1000);
     const score = perKm + (this.length / 1000) * 0.55;
@@ -128,7 +140,7 @@ export class Route {
       for (; k < n && k * DS < end; k++) raw[k] = k * DS < PRE ? 0 : p.grade;
     }
     // Drobne falowanie, żeby podjazd nie był idealną rampą.
-    const wobble = spec.kind === 'gory' ? 0.013 : 0.007;
+    const wobble = this.rich ? 0.006 : spec.kind === 'gory' ? 0.013 : 0.007;
     for (let i = 0; i < n; i++) {
       const s = i * DS;
       if (s > PRE && s < PRE + this.length) raw[i] += noise2(s / 170, 3.7, this.seed) * wobble * (Math.abs(raw[i]) > 0.015 ? 1 : 0.35);
@@ -143,7 +155,8 @@ export class Route {
       }
       return out;
     };
-    this.G = blur(blur(raw, 12), 10);
+    this.blur = blur;
+    this.G = this.rich ? blur(blur(raw, 9), 7) : blur(blur(raw, 12), 10); // krótkie ścianki nie mogą się rozmyć
     this.Y = new Float64Array(n);
     let low = Infinity;
     for (let i = 1; i < n; i++) this.Y[i] = this.Y[i - 1] + this.G[i] * DS;
@@ -191,12 +204,57 @@ export class Route {
     }
   }
 
+  /** Droga z zakosami na podjazdach i krętymi odcinkami tam, gdzie zaplanowały je figury. */
+  #windingPath(parts) {
+    const n = this.n, { kind, biome } = this.spec, city = biome === 'miasto' ? 0.6 : 1;
+    const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85 }[kind] * city;
+    const mask = turn => {
+      const a = new Float64Array(n);
+      for (const p of parts) if (p.turn === turn) for (let i = Math.ceil((p.s0 + PRE) / DS); i * DS < p.s1 + PRE; i++) a[i] = 1;
+      return this.blur(a, 14);
+    };
+    const wije = mask('wije'), zakosy = mask('zakosy'), start = PRE, meta = PRE + this.length;
+    this.X = new Float64Array(n); this.Z = new Float64Array(n); this.T = new Float64Array(n);
+    let phase = 0, bends = 0;
+    for (let i = 0; i < n; i++) {
+      const s = i * DS, W = wije[i], K = zakosy[i], steep = clamp((this.G[i] - 0.035) / 0.02, 0, 1) * (1 - Math.max(W, K));
+      // Zakosy różnej długości: raz ciasno, raz długa prosta do następnej agrafki.
+      phase += (Math.PI * DS) / (215 + 55 * noise2(s / 400, 2.2, this.seed + 15));
+      bends += (Math.PI * DS) / (118 + 34 * noise2(s / 300, 6.1, this.seed + 17));
+      const wide = noise2(s / 330, 11.1, this.seed + 7) * 1.25 + noise2(s / 150, 5.2, this.seed + 9) * 0.35;
+      let t = wide * twist * (1 - 0.8 * Math.max(W, K)) * (1 - steep * 0.5);
+      t += K * city * 1.04 * Math.tanh(2 * Math.sin(phase)) + W * city * 0.74 * Math.sin(bends) + steep * city * 0.55 * Math.sin((s / 230) * Math.PI);
+      t = clamp(t, -1.05, 1.05);
+      // Prosty wyjazd ze startu i spokojniejsza ostatnia prosta.
+      const fromStart = Math.abs(s - start), toMeta = Math.abs(s - meta);
+      if (fromStart < 160) t *= fromStart / 160;
+      if (toMeta < 200) t *= lerp(0.3, 1, toMeta / 200);
+      this.T[i] = t;
+    }
+    for (let pass = 0; pass < 3; pass++) for (let i = 4; i < n - 4; i++) this.T[i] = (this.T[i - 4] + this.T[i - 2] + this.T[i] + this.T[i + 2] + this.T[i + 4]) / 5;
+    for (let i = 1; i < n; i++) {
+      const t = (this.T[i] + this.T[i - 1]) / 2;
+      this.X[i] = this.X[i - 1] + Math.cos(t) * DS;
+      this.Z[i] = this.Z[i - 1] + Math.sin(t) * DS;
+    }
+  }
+
   #findSegments(parts, r) {
     this.climbs = [];
     this.sprints = [];
     const climbNames = r.shuffle(CLIMBS), sprintNames = r.shuffle(SPRINTS);
+    if (this.rich) {
+      // Podjazd ze stopniami to jeden odcinek, choć składa się z kilku kawałków.
+      const groups = new Map();
+      for (const p of parts) if (p.climb) { const g = groups.get(p.climb) ?? groups.set(p.climb, { s0: p.s0, s1: p.s1 }).get(p.climb); g.s1 = p.s1; }
+      for (const { s0, s1 } of groups.values()) {
+        const len = s1 - s0, gain = this.heightAt(s1) - this.heightAt(s0);
+        if (len < 190 || gain < 10) continue;
+        this.climbs.push({ type: 'podjazd', s0, s1, gain: Math.round(gain), grade: gain / len, name: climbNames[this.climbs.length % climbNames.length], ...(len < 480 ? { goal: [0.85, 1.03, 1.2] } : {}) });
+      }
+    }
     for (const p of parts) {
-      if (p.type !== 'podjazd' || p.len < 300) continue;
+      if (this.rich || p.type !== 'podjazd' || p.len < 300) continue;
       const gain = this.heightAt(p.s1) - this.heightAt(p.s0);
       if (gain < 12) continue;
       this.climbs.push({
@@ -207,7 +265,7 @@ export class Route {
     let last = -900;
     const limit = Math.max(1, Math.round(this.length / 3500));
     for (const p of parts) {
-      if (p.type !== 'plasko' || p.len < 420 || this.sprints.length >= limit) continue;
+      if (p.type !== 'plasko' || p.turn || p.len < 420 || this.sprints.length >= limit) continue;
       const s0 = p.s0 + (p.len - 200) / 2;
       if (s0 < 700 || s0 - last < 1400 || s0 + 200 > this.length - 250) continue;
       this.sprints.push({ type: 'sprint', s0, s1: s0 + 200, name: sprintNames[this.sprints.length % sprintNames.length] });
@@ -229,6 +287,35 @@ export class Route {
       } else s += 120;
     }
   }
+
+  /** Radary na zjazdach, a między nimi zadania dobrane do terenu. */
+  #planTasks(parts, r) {
+    const radars = [];
+    for (const p of parts) {
+      if (p.type !== 'zjazd' || p.len < 320 || p.grade > -0.03 || p.s0 < 500 || p.s0 > this.length - 700) continue;
+      if (radars.length && p.s0 - radars.at(-1).s0 < 2200) continue;
+      const s0 = Math.round(p.s0 + 30);
+      radars.push({ type: 'radar', s0, s1: Math.round(Math.min(s0 + 420, p.s1 - 20)) });
+    }
+    const busy = [...this.sprints.map(p => [p.s0 - 350, p.s1 + 120]), ...this.climbs.map(c => [c.s0 - 200, c.s0 + 250]), ...this.sectors.map(q => [q.s0 - 330, q.s1 + 60]), ...radars.map(q => [q.s0 - 520, q.s1 + 120])];
+    const flat = r.shuffle(['zajac', 'mlynek', 'kontra', 'zrywy', 'rowno', 'zajac']), hill = r.shuffle(['zajac', 'rowno']);
+    let s = r.range(550, 750), i = 0, k = 0;
+    this.events = radars;
+    while (s < this.length - 700) {
+      if (!busy.some(([a, b]) => s > a && s < b)) {
+        this.events.push({ type: this.gradeAt(s + 100) > 0.03 ? hill[k++ % hill.length] : flat[i++ % flat.length], s0: s });
+        s += r.range(1000, 1500);
+      } else s += 90;
+    }
+    this.events.sort((a, b) => a.s0 - b.s0);
+  }
+
+  /** Odcinek bruku, szutru albo śniegu w tym miejscu. */
+  sectorAt(s) { return this.sectors.find(q => s >= q.s0 && s < q.s1) ?? null; }
+  /** Opór toczenia: na asfalcie najmniejszy. */
+  crrAt(s) { const q = this.sectors.length ? this.sectorAt(s) : null; return q ? FLAT.crr * SURFACES[q.surface].crr : FLAT.crr; }
+  /** W treningu liczy się tylko zadana moc, więc droga jest gładka i bez premii. */
+  plain() { this.sprints = []; this.climbs = []; this.sectors = []; this.events = []; }
 
   #index(s) { return clamp((s + PRE) / DS, 0, this.n - 1.001); }
   #read(array, s) { const f = this.#index(s), i = Math.floor(f); return lerp(array[i], array[i + 1], f - i); }
@@ -260,7 +347,7 @@ export class Route {
   get end() { return this.length + POST; }
 
   /** Przeszkody i odcinki, które warto pokazać na profilu. */
-  get segments() { return [...this.sprints, ...this.climbs].sort((a, b) => a.s0 - b.s0); }
+  get segments() { return [...this.sprints, ...this.climbs, ...this.sectors].sort((a, b) => a.s0 - b.s0); }
 }
 
 const cache = new Map();
@@ -279,10 +366,10 @@ export const steepFor = wkg => Math.round(clamp(0.5 + wkg * 0.17, 0.65, 1.15) * 
 /** Dobiera długość tak, żeby jazda trwała mniej więcej tyle minut. */
 export function specForTime({ seed, kind, biome, minutes, ftp, mass, wkg, effort = 0.72 }) {
   const steep = steepFor(wkg);
-  let km = minutes * { plaska: 0.42, pagorki: 0.34, gory: 0.22 }[kind];
+  let km = minutes * { plaska: 0.42, pagorki: 0.34, gory: 0.22, scianki: 0.3, serpentyny: 0.24, wyprawa: 0.32 }[kind];
   for (let i = 0; i < 3; i++) {
-    const t = estimateTime(new Route({ seed, kind, biome, steep, km: Math.max(1.5, km) }), ftp * effort, mass) / 60;
+    const t = estimateTime(new Route({ seed, kind, biome, steep, km: Math.max(1.5, km), v: VERSION }), ftp * effort, mass) / 60;
     km *= clamp(minutes / t, 0.4, 2.2);
   }
-  return { seed, kind, biome, steep, km: Math.round(clamp(km, 1.5, 60) * 2) / 2 };
+  return { seed, kind, biome, steep, km: Math.round(clamp(km, 1.5, 60) * 2) / 2, v: VERSION };
 }

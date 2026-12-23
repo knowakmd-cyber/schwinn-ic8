@@ -5,6 +5,7 @@ import { clamp, clock, num, rng } from './util.js';
 import { h, icon, medal, drawProfile, meter } from './ui.js';
 import { ZONES, zoneOf } from './training.js';
 import { BOOSTS, MEDALS } from './ride.js';
+import { SURFACES } from './plan.js';
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const scale = (el, v) => { const t = `scaleX(${clamp(v, 0, 1).toFixed(3)})`; if (el.style.transform !== t) el.style.transform = t; };
@@ -80,8 +81,8 @@ export class Hud {
     ride.on('faza', f => { if (f === 'jazda') { A.start(); if (ride.mode === 'wyscig') this.toast('Start!', 'Powodzenia na trasie'); } });
     ride.on('medal', m => {
       if (m.medal) A.medal(m.medal); else A.soft();
-      const what = m.type === 'sprint' ? `${m.name}, ${num(m.time, 1)} s, ${num(m.watts)} W` : m.type === 'podjazd' ? `${m.name}, ${clock(m.time)}, ${num(m.watts)} W` : `Wynik ${Math.round(m.share * 100)}%`;
-      const head = { sprint: 'Sprint', podjazd: 'Podjazd', zajac: 'Pogoń za zającem', mlynek: 'Młynek', kontra: 'Trzymaj koło' }[m.type];
+      const what = m.type === 'radar' ? `${num(m.kmh, 1)} km/h` : m.type === 'sprint' ? `${m.name}, ${num(m.time, 1)} s, ${num(m.watts)} W` : m.type === 'podjazd' || m.type === 'bruk' ? `${m.name}, ${clock(m.time)}, ${num(m.watts)} W` : `Wynik ${Math.round(m.share * 100)}%`;
+      const head = { sprint: 'Sprint', podjazd: 'Podjazd', zajac: 'Pogoń za zającem', mlynek: 'Młynek', kontra: 'Trzymaj koło', bruk: 'Trudny odcinek', zrywy: 'Trzy zrywy', rowno: 'Równe tempo', radar: 'Radar' }[m.type];
       this.toast(m.medal ? `${head}: ${MEDALS[m.medal]}` : `${head} zaliczony`, `${what}, +${m.xp} pkt`, { art: medal(m.medal), sec: 5 });
       if (m.medal === 3) this.actions.celebrate();
     });
@@ -89,16 +90,23 @@ export class Hud {
     ride.on('rytm', ({ multiplier, up }) => { if (up) { A.step(); this.toast(`Rytm ×${multiplier}`, 'Kręć równo, punkty rosną szybciej'); } });
     ride.on('kieszen', b => this.toast(BOOSTS[b].name, `Dopalacz: ${BOOSTS[b].note}. Użyj żółtym przyciskiem.`, { art: icon(b), sec: 5 }));
     ride.on('dopalacz', b => { if (b) A.boost(); });
-    ride.on('zapowiedz', s => { A.step(); A.say('Zaraz sprint'); this.toast('Za chwilę sprint', `${s.name}, 200 metrów na pełny gaz`, { sec: 5 }); });
+    ride.on('zapowiedz', s => {
+      A.step();
+      if (s.type === 'bruk') { const { name, where } = SURFACES[s.surface]; A.say(`Zaraz ${name.toLowerCase()}`); this.toast(`Za chwilę: ${name.toLowerCase()}`, `${s.name}, ${num(s.s1 - s.s0)} m ${where}. Koła toczą się ciężej, więc dołóż mocy.`, { sec: 5 }); return; }
+      A.say('Zaraz sprint'); this.toast('Za chwilę sprint', `${s.name}, 200 metrów na pełny gaz`, { sec: 5 });
+    });
     ride.on('odcinek', s => {
       if (s.type === 'podjazd') { A.step(); A.say(`Podjazd, średnio ${Math.round(s.grade * 100)} procent`); this.toast(`Podjazd: ${s.name}`, `${num(s.s1 - s.s0)} m, średnio ${num(s.grade * 100, 1)}%. ${this.turn('Dokręć opór', ride.rider.ftp * 0.92, 76)}.`, { sec: 6 }); }
+      else if (s.type === 'bruk') { A.start(); this.toast(s.name, `${this.turn('Trzymaj opór', ride.rider.ftp * 1.02, 82)} i nie zwalniaj aż do asfaltu`, { sec: 4 }); }
       else { A.start(); this.toast('Sprint!', 'Do niebieskiej bramy'); }
     });
     ride.on('zadanie', t => {
       A.step();
-      const text = { zajac: ['Goń zająca', `Trzymaj ok. ${t.watts} W${this.setting(t.watts, 84)} i zbieraj dukaty`], mlynek: ['Młynek', `${this.turn('Zmniejsz opór', Math.max(ride.me.power, ride.rider.ftp * 0.5), t.cad)} i kręć ${t.cad} lub szybciej`], kontra: [`Atakuje ${t.rider?.name}`, 'Siądź na kole i nie odpuszczaj'] }[t.type];
+      const text = { zajac: ['Goń zająca', `Trzymaj ok. ${t.watts} W${this.setting(t.watts, 84)} i zbieraj dukaty`], mlynek: ['Młynek', `${this.turn('Zmniejsz opór', Math.max(ride.me.power, ride.rider.ftp * 0.5), t.cad)} i kręć ${t.cad} lub szybciej`], kontra: [`Atakuje ${t.rider?.name}`, 'Siądź na kole i nie odpuszczaj'],
+        zrywy: ['Trzy zrywy', `Trzy razy po 9 sekund, ok. ${t.watts} W${this.setting(t.watts, 100)}`], rowno: ['Równe tempo', `Trzymaj ${t.watts} W${this.setting(t.watts, 84)} bez szarpania`], radar: ['Radar', `Rozpędź się do ${num(t.goal * 3.6)} km/h, zanim miniesz znak`] }[t.type];
       A.say(text[0]); this.toast(text[0], text[1], { sec: 5 });
     });
+    ride.on('zryw', () => { A.start(); A.say('Teraz'); });
     ride.on('krok', ({ step, index, watts }) => { const set = this.setting(watts, step.cad); A.step(); if (index) this.toast(step.label, `${watts} W${set}, ${clock(step.sec)}`); A.say(`${step.label}, ${watts} watów${set.replace('ok.', 'około')}`); });
     ride.on('wyprzedzenie', ({ rider, up }) => {
       if (ride.time < 12) return;
@@ -169,8 +177,8 @@ export class Hud {
 
   /** Panel u góry: cel mocy, młynek, trzymanie koła albo sprint. */
   #goal() {
-    const { ride, E } = this, t = ride.target, a = ride.active, seg = ride.segment?.seg.type === 'sprint' ? ride.segment : null;
-    const kind = t ? 'moc' : a ? a.type : seg ? 'sprint' : '';
+    const { ride, E } = this, t = ride.target, a = ride.active, seg = ['sprint', 'bruk'].includes(ride.segment?.seg.type) ? ride.segment : null;
+    const kind = t ? 'moc' : a ? a.type : seg ? seg.seg.type : '';
     show(E.goal, Boolean(kind) && ride.phase !== 'meta');
     if (!kind) { this.goalKind = ''; return; }
     if (kind !== this.goalKind) {
@@ -198,6 +206,17 @@ export class Hud {
       const gap = a.rider.s - me.s;
       put(E.gHead, `Trzymaj koło: ${a.rider.name}`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
       scale(E.gBar, a.ok / a.sec); put(E.gSay, gap > 11 ? `${num(gap)} m straty, goń` : gap < 0 ? 'Prowadzisz' : 'Siedzisz na kole');
+    } else if (kind === 'zrywy') {
+      put(E.gHead, a.n ? `Zryw ${a.n} za Tobą, teraz oddech` : 'Trzy zrywy'); put(E.gRight, `${Math.max(0, Math.ceil(a.wait))} s`);
+      scale(E.gBar, 1 - a.wait / (a.n ? 13 : 5)); put(E.gSay, a.wait < 4 ? 'Zaraz pełny gaz' : 'Kręć lekko');
+    } else if (kind === 'radar') {
+      put(E.gHead, `Radar: ${num(a.goal * 3.6, 1)} km/h`); put(E.gRight, `${num(Math.max(0, a.s1 - me.s))} m`);
+      scale(E.gBar, me.v / a.goal); put(E.gSay, me.v >= a.goal ? 'Na złoto, trzymaj' : 'Rozpędzaj się do znaku');
+    } else if (kind === 'bruk') {
+      put(E.gHead, SURFACES[seg.seg.surface].name); put(E.gRight, `${num(Math.max(0, seg.seg.s1 - me.s))} m`);
+      scale(E.gBar, (me.s - seg.seg.s0) / (seg.seg.s1 - seg.seg.s0));
+      const r = seg.time > 1 ? seg.work / seg.time / ride.rider.ftp : 0;
+      put(E.gSay, r >= 1.12 ? 'Na złoto!' : r >= 0.95 ? 'Na srebro' : r >= 0.8 ? 'Na brąz' : 'Dołóż mocy');
     } else {
       put(E.gHead, 'Sprint'); put(E.gRight, `${num(seg.time, 1)} s`);
       scale(E.gBar, (me.s - seg.seg.s0) / (seg.seg.s1 - seg.seg.s0));

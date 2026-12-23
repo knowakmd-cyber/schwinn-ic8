@@ -292,6 +292,61 @@ const MODELS = {
     b.add(ball(0.8, 2), 0x9a9a98, { at: [0, 0.35, 0], scale: [1.2, 0.8, 1], jitter: 0.075, shade: [0.6, 1.16] }).add(ball(0.6, 1), 0xa3a29f, { at: [0.35, 0.5, -0.12], scale: [1, 0.85, 0.9], rot: [0.4, 1, 0.3], jitter: 0.12, shade: [0.6, 1.14] });
     b.add(ball(0.36, 1), 0x92918e, { at: [0.95, 0.14, 0.42], scale: [1.2, 0.8, 1], jitter: 0.09, shade: [0.62, 1.1] }).add(ball(0.24, 0), 0xa3a29e, { at: [-0.8, 0.1, 0.62], jitter: 0.06, shade: [0.7, 1.1] });
   },
+  // Trzy słoneczniki zwrócone mniej więcej w jedną stronę.
+  slonecznik(b) {
+    for (const [x, z] of [[0, 0], [0.5, 0.3], [-0.4, 0.42]]) {
+      const h = 1.15 + b.r() * 0.45, a = -1.57 + (b.r() - 0.5) * 1.1, f = norm([Math.cos(a), 0.4, Math.sin(a)]), t1 = norm(cross(f, [0, 1, 0])), t2 = cross(t1, f), o = { sway: 0.05, gloss: LEAF * 0.7 };
+      const at = (r, q, d = 0) => [0, 1, 2].map(k => [x, h, z][k] + t1[k] * Math.cos(q) * r + t2[k] * Math.sin(q) * r + f[k] * d);
+      b.face([[x - 0.025, 0, z], [x + 0.025, 0, z], [x, h, z]], 0x5f8f38, { ks: [0.55, 0.55, 1], normal: [0, 1, 0], ...o });
+      for (const s of [-1, 1]) b.face([[x, h * 0.5, z], [x + s * 0.34, h * 0.62, z + 0.1], [x + s * 0.2, h * 0.42, z - 0.12]], 0x6da03e, { ks: [0.7, 1.05, 0.95], normal: [0, 1, 0], ...o });
+      for (let i = 0; i < 8; i++) { const q = (i / 8) * 6.283; b.face([at(0.07, q - 0.75), at(0.07, q + 0.75), at(0.36, q + 0.05, 0.03)], 0xffc51e, { ks: [0.9, 0.9, 1.15], normal: norm([f[0], f[1] + 0.6, f[2]]), ...o }); }
+      for (let i = 0; i < 5; i++) { const q = (i / 5) * 6.283; b.face([at(0, 0, 0.05), at(0.115, q, 0.04), at(0.115, q + 1.257, 0.04)], 0x6b3f1d, { ks: [0.8, 1.1, 1.1], normal: norm([f[0], f[1] + 0.6, f[2]]), ...o }); }
+    }
+  },
+  tulipan(b) {
+    blades(b, 8, 0.34, 0x6fae4a, 0x86c25c, { width: 0.06, sway: 0.12 });
+    for (let i = 0; i < 9; i++) {
+      const x = (b.r() - 0.5) * 0.9, z = (b.r() - 0.5) * 0.9, h = 0.34 + b.r() * 0.16, c = [0xff5f8f, 0xffd24a, 0xffffff, 0xf2385a][Math.floor(b.r() * 4)], o = { sway: 0.14, gloss: LEAF };
+      for (let k = 0; k < 4; k++) { const a = k * 1.571 + i, a2 = a + 1.571; b.face([[x, h - 0.02, z], [x + Math.cos(a) * 0.085, h + 0.15, z + Math.sin(a) * 0.085], [x + Math.cos(a2) * 0.085, h + 0.15, z + Math.sin(a2) * 0.085]], c, { ks: [0.62, 1.1, 1.1], normal: norm([Math.cos(a + 0.78) * 0.5, 1, Math.sin(a + 0.78) * 0.5]), ...o }); }
+      b.face([[x - 0.014, 0, z], [x + 0.014, 0, z], [x, h, z]], 0x6fae4a, { ks: [0.6, 0.6, 1], normal: [0, 1, 0], sway: 0.14 });
+    }
+  },
+  // Ośmiometrowy rząd winorośli na palikach.
+  winorosl(b) {
+    for (const x of [-3.9, 0, 3.9]) b.add(cyl(0.045, 0.055, 1.75, 5), 0x8a6a48, { at: [x, 0.82, 0] });
+    canopy(b, [-3.2, -1.6, 0, 1.6, 3.2].map((x, i) => [x, 1.08 + (i % 2) * 0.08, 0, 0.95, 0.5]), { leaves: 90, size: 0.34, core: 0, tint: 0, color: 0x7fae44, light: [0.5, 1.15], sway: 0.012 });
+    for (let i = 0; i < b.p.length; i += 3) if (b.p[i + 1] > 0.3 && Math.abs(b.p[i + 2]) > 0.4) b.p[i + 2] *= 0.55; // żywopłot, nie kule
+    for (let i = 0; i < 9; i++) b.add(cone(0.1, 0.26, 5), i % 2 ? 0x5a2d6e : 0x7a3f86, { at: [-3.6 + i * 0.9, 0.78, i % 3 ? -0.42 : 0.42], rot: [Math.PI, 0, 0], soft: true, gloss: 0.3 });
+  },
+  stodola(b) {
+    b.add(box(11.4, 0.6, 7.4), 0x958c80, { at: [0, 0.1, 0] }); walls(b, 11, 4.2, 7, 0x9c5a38);
+    for (let x = -5.2; x <= 5.3; x += 0.87) for (const z of [-3.53, 3.53]) b.add(box(0.07, 4.1, 0.05), 0x7d452a, { at: [x, 2.1, z] });
+    for (const s of [1, -1]) b.face([[s * 5.51, 4.15, 3.5], [s * 5.51, 4.15, -3.5], [s * 5.51, 7.4, 0]], 0x8b4e30, { out: [s, 0, 0], ks: [0.85, 0.85, 1.1] });
+    tiles(b, 12.4, 3.7, 8.4, 3.95, 0x6e5a4c);
+    b.add(box(3.4, 3.3, 0.12), 0xf0e6d2, { at: [0, 1.75, -3.56] }).add(box(3, 2.9, 0.14), 0x6b3a22, { at: [0, 1.6, -3.6] });
+    for (const s of [1, -1]) b.add(box(3.9, 0.16, 0.08), 0xf0e6d2, { at: [0, 1.6, -3.7], rot: [0, 0, s * 0.76] });
+    for (const [x, y] of [[-3.8, 0.7], [-4.3, 0.7], [-4, 1.7]]) b.add(cyl(0.62, 0.62, 1, 12), 0xe0bd58, { at: [x, y, -4.3], rot: [Math.PI / 2, 0, 0] });
+  },
+  // Śmigło obraca się w shaderze: kołysanie 30 + wysokość piasty.
+  turbina(b) {
+    b.add(cyl(0.55, 1.05, 26, 12), 0xf4f6f7, { at: [0, 13, 0], soft: 'gladko', shade: [0.86, 1] }).add(box(1.3, 1.4, 3.6), 0xf4f6f7, { at: [0, 26.2, 0.5] });
+    const spin = { sway: 56, soft: 'gladko' };
+    b.add(ball(0.75, 1), 0xe9ecee, { at: [0, 26, -1.7], ...spin });
+    for (let i = 0; i < 3; i++) { const a = i * 2.0944, d = [Math.sin(a), Math.cos(a)], n = [Math.cos(a), -Math.sin(a)], P = (r, w, z) => [d[0] * r + n[0] * w, 26 + d[1] * r + n[1] * w, -1.8 + z], o = { sway: 56, both: true }; b.face([P(0.4, -0.35, 0), P(3.2, 0.95, 0.1), P(12.5, 0.08, 0)], 0xfafbfc, o).face([P(0.4, -0.35, 0), P(12.5, 0.08, 0), P(12.4, -0.16, 0)], 0xe8ecee, o).face([P(0.4, -0.35, 0), P(0.4, 0.4, 0.1), P(3.2, 0.95, 0.1)], 0xf4f6f7, o); }
+  },
+  // Przydrożna kapliczka z kwiatami.
+  kapliczka(b) {
+    b.add(box(1.3, 0.35, 1.3), 0x9b9186, { at: [0, 0.1, 0] }).add(box(0.85, 2.1, 0.85), 0xfaf4e6, { at: [0, 1.2, 0], shade: [0.82, 1.04] }).add(box(0.5, 0.75, 0.06), 0x3f6f9c, { at: [0, 1.65, -0.42] }).add(ball(0.13, 1), 0xf2d9b8, { at: [0, 1.62, -0.44], scale: [0.8, 1.7, 0.6] });
+    b.add(cone(0.85, 0.75, 4), 0xb5452f, { at: [0, 2.6, 0], rot: [0, Math.PI / 4, 0], shade: [0.8, 1.1] }).add(box(0.06, 0.55, 0.06), 0x3b3a38, { at: [0, 3.2, 0] }).add(box(0.32, 0.06, 0.06), 0x3b3a38, { at: [0, 3.28, 0] });
+    for (const [x, c] of [[-0.45, 0xe04a5f], [-0.15, 0xffd24a], [0.15, 0xffffff], [0.45, 0xe04a5f]]) b.add(ball(0.13, 0), c, { at: [x, 0.42, -0.6], jitter: 0.03 }).add(cone(0.12, 0.22, 5), 0x5f9a43, { at: [x, 0.3, -0.6], rot: [Math.PI, 0, 0] });
+  },
+  klody(b) {
+    for (const [z, y] of [[-0.62, 0.3], [0, 0.3], [0.62, 0.3], [-0.31, 0.83], [0.31, 0.83], [0, 1.36]]) { const r = 0.27 + b.r() * 0.05; b.add(cyl(r, r, 3.8, 10, true), 0x7a5438, { at: [(b.r() - 0.5) * 0.3, y, z], rot: [0, 0, Math.PI / 2], soft: 'gladko', shade: [0.85, 1.05] }); for (const s of [1, -1]) b.add(cyl(r, r, 0.02, 10), 0xe2bd85, { at: [s * 1.9 + (b.r() - 0.5) * 0.2, y, z], rot: [0, 0, Math.PI / 2] }); }
+    for (const x of [-1.2, 1.2]) for (const s of [1, -1]) b.add(box(0.1, 1.2, 0.1), 0x6b4a32, { at: [x, 0.5, s * 1] });
+  },
+  radar(b) {
+    b.add(cyl(0.05, 0.06, 2.6, 8), 0x9aa0a6, { at: [0, 1.3, 0] }).add(box(0.14, 1.5, 1.5), 0xf6f6f2, { at: [0, 2.9, 0] }).add(box(0.15, 1.3, 1.3), 0x16201c, { at: [-0.01, 2.9, 0] }).add(box(0.5, 0.04, 0.8), 0x24406b, { at: [0.1, 3.85, 0], rot: [0, 0, 0.4], gloss: 0.8 });
+  },
   bale(b) { b.add(cyl(0.75, 0.75, 1.2, 16), 0xe6c35a, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0], shade: [0.85, 1.05] }).add(cyl(0.56, 0.56, 1.22, 14), 0xcfa642, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0] }).add(cyl(0.3, 0.3, 1.24, 12), 0xe0b852, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0] }); },
   sheep(b) {
     b.add(ball(0.5, 2), 0xf6f1e6, { at: [0, 0.8, 0], scale: [1.25, 0.95, 0.9], soft: true, shade: [0.62, 1.05], jitter: 0.045 });
@@ -367,7 +422,7 @@ const MODELS = {
   windmill(b) {
     b.add(cyl(1.5, 2.6, 8.5, 12), 0xf5efe2, { at: [0, 4.25, 0], shade: [0.78, 1.05], soft: 'gladko' }).add(cone(2, 2, 12), 0x7a4b34, { at: [0, 9.4, 0] }).add(cyl(2.7, 2.75, 0.6, 12), 0x9b9186, { at: [0, 0.2, 0] });
     b.add(cyl(0.18, 0.18, 1.2, 6), 0x6b4a32, { at: [0, 8.4, -1.9], rot: [Math.PI / 2, 0, 0] });
-    for (let i = 0; i < 4; i++) { const a = 0.4 + (i * Math.PI) / 2, at = (r, o) => [Math.sin(a) * r + Math.cos(a) * o, 8.4 + Math.cos(a) * r - Math.sin(a) * o, -2.4]; b.add(box(0.14, 5.2, 0.12), 0x6b4a32, { at: at(2.8, 0), rot: [0, 0, -a] }).add(box(0.9, 4.2, 0.05), 0xefe4cd, { at: at(3.2, 0.5), rot: [0, 0, -a] }); }
+    for (let i = 0; i < 4; i++) { const a = 0.4 + (i * Math.PI) / 2, at = (r, o) => [Math.sin(a) * r + Math.cos(a) * o, 8.4 + Math.cos(a) * r - Math.sin(a) * o, -2.4]; b.add(box(0.14, 5.2, 0.12), 0x6b4a32, { at: at(2.8, 0), rot: [0, 0, -a], sway: 38.4 }).add(box(0.9, 4.2, 0.05), 0xefe4cd, { at: at(3.2, 0.5), rot: [0, 0, -a], sway: 38.4 }); }
     framed(b, 0, 5, -1.96, 0.7, 0.9); b.add(box(1.1, 2.2, 0.2), 0x6b4a32, { at: [0, 1.2, -2.38] });
   },
   lighthouse(b) {
@@ -474,6 +529,8 @@ Object.assign(MODELS, {
   'pine~'(b) { b.add(cyl(0.16, 0.24, 4.6, 4, true), 0x8a5a3c, { at: [0, 2.3, 0] }).add(ball(2.1, 1), 0xffffff, { at: [0.1, 5.2, 0], scale: [1.2, 0.45, 1.1], shade: [0.45, 1.08], jitter: 0.12, ...far }); },
   'bush~'(b) { b.add(ball(0.85, 0), 0xffffff, { at: [0.1, 0.45, 0], scale: [1.25, 0.8, 1], shade: [0.5, 1.08], ...far }); },
   'palm~': palm(2, 7),
+  'winorosl~'(b) { b.add(box(7.9, 1, 0.9), 0x7fae44, { at: [0, 1.05, 0], soft: true, shade: [0.5, 1.1], gloss: LEAF }); },
+  'slonecznik~'(b) { for (const [x, z] of [[0, 0], [0.5, 0.3], [-0.4, 0.42]]) b.face([[x - 0.26, 1.15, z], [x + 0.26, 1.15, z], [x, 1.6, z - 0.1]], 0xffc51e, { normal: [0, 1, 0] }).face([[x - 0.12, 0, z], [x + 0.12, 0, z], [x, 1.3, z]], 0x5f8f38, { ks: [0.6, 0.6, 1], normal: [0, 1, 0] }); },
   'cow~'(b) { b.add(ball(0.62, 1), 0xf7f3ea, { at: [0, 1.12, 0], scale: [1.55, 0.88, 0.82], soft: true, shade: [0.7, 1.05] }).add(ball(0.4, 0), 0x4a332a, { at: [-0.3, 1.25, 0], scale: [1, 0.9, 1.25], soft: true }).add(ball(0.3, 0), 0x4a332a, { at: [1.15, 1.4, 0], soft: true }); for (const x of [0.6, -0.62]) b.add(box(0.12, 0.8, 0.5), 0xd8d2c6, { at: [x, 0.4, 0] }); },
   'rock~'(b) { b.add(ball(0.85, 0), 0x9a9a98, { at: [0, 0.35, 0], scale: [1.25, 0.8, 1], shade: [0.65, 1.1], jitter: 0.1 }); },
 });

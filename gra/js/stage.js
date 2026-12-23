@@ -6,6 +6,7 @@ import { World } from './world.js';
 import { Peloton, hareGeometry, clampLean } from './cyclists.js';
 import { propMaterial, shared } from './materials.js';
 import { model } from './props.js';
+import { Glow } from './poswiata.js';
 
 export const CAMERAS = ['Za plecami', 'Blisko', 'Z boku', 'Z lotu ptaka', 'Przed Tobą'];
 const VIEWS = [
@@ -41,6 +42,7 @@ export class Stage {
     this.time = 0;
     this.anim = new Map();
     this.eye = new THREE.Vector3(); this.aim = new THREE.Vector3(); this.shake = 0; this.spin = 0;
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.level = 3; this.detail = 2;
     this.setQuality('auto');
     addEventListener('resize', () => this.resize());
@@ -52,16 +54,19 @@ export class Stage {
     this.mode = mode;
     if (mode === 'niska') { this.level = 1; this.detail = 0; }
     else if (mode === 'wysoka') { this.level = 5; this.detail = 2; }
+    else if (mode === 'max') { this.level = WIDTHS.length - 1; this.detail = 3; }
     else {
       // Tablet zaczyna ostrożnie albo od ustawień, które sprawdziły się ostatnio.
-      const [level, detail] = (localStorage.getItem('szprycha.obraz') ?? (matchMedia('(pointer: coarse)').matches ? '2,1' : '3,2')).split(',').map(Number);
-      this.level = clamp(level || 0, 0, WIDTHS.length - 1); this.detail = clamp(detail || 0, 0, 2);
+      // Trzecia liczba to dzień, w którym najwyższy poziom okazał się za ciężki. Po dwóch tygodniach gra spróbuje znowu.
+      const [level, detail, failed] = (localStorage.getItem('szprycha.obraz') ?? (matchMedia('(pointer: coarse)').matches ? '2,1' : '3,2')).split(',').map(Number);
+      this.level = clamp(level || 0, 0, WIDTHS.length - 1); this.detail = clamp(detail || 0, 0, 3);
+      this.heavy = failed && Date.now() / 864e5 - failed < 14 ? failed : 0;
     }
     this.slow = 0; this.fast = 0; this.hold = 3; this.before = 0;
     this.#applyDetail(); this.resize();
   }
   #applyDetail() {
-    if (this.mode === 'auto' && this.avg) localStorage.setItem('szprycha.obraz', `${this.level},${this.detail}`);
+    if (this.mode === 'auto' && this.avg) localStorage.setItem('szprycha.obraz', `${this.level},${this.detail}${this.heavy ? `,${this.heavy}` : ''}`);
     this.setDetail(this.detail);
   }
   setDetail(detail) {
@@ -90,13 +95,15 @@ export class Stage {
       if (this.before && this.avg > this.before * 0.94) this.vain = (this.vain ?? 0) + 1; else this.vain = 0;
       this.before = this.avg;
       if (this.vain >= 2) { this.vain = 0; this.before = 0; this.level = 3; this.detail = 2; this.slow = 0; this.hold = 90; this.#applyDetail(); this.resize(); return; }
-      // Najpierw ostrość, potem cienie, na końcu drobne ozdoby.
-      if (this.level > 2 || (this.detail === 0 && this.level > 0)) this.level--; else if (this.detail > 0) this.detail--; else return;
+      // Najpierw poświata, potem ostrość, cienie i na końcu drobne ozdoby.
+      if (this.detail > 2) { this.detail = 2; this.heavy = Math.floor(Date.now() / 864e5); }
+      else if (this.level > 2 || (this.detail === 0 && this.level > 0)) this.level--; else if (this.detail > 0) this.detail--; else return;
       this.failed = Math.max(this.failed ?? 0, 1) + 1;
       this.slow = this.fast = 0; this.hold = 3; this.#applyDetail(); this.resize();
-    } else if (this.fast > 14 * (this.failed ?? 1) && (this.level < WIDTHS.length - 1 || this.detail < 2)) {
+    } else if (this.fast > 14 * (this.failed ?? 1) && (this.level < WIDTHS.length - 1 || this.detail < 3)) {
       const max = innerWidth * Math.min(devicePixelRatio || 1, 2);
-      if (this.detail < 2) this.detail++; else if (WIDTHS[this.level] < max) this.level++; else { this.fast = 0; return; }
+      const sharper = this.level < WIDTHS.length - 1 && WIDTHS[this.level] < max;
+      if (this.detail < 2) this.detail++; else if (sharper && this.level < 4) this.level++; else if (this.detail < 3 && !this.heavy) this.detail++; else if (sharper) this.level++; else { this.fast = 0; return; }
       this.fast = 0; this.hold = 3; this.#applyDetail(); this.resize();
     }
   }
@@ -113,7 +120,7 @@ export class Stage {
   }
 
   /** Kompilacja materiałów zawczasu, żeby pierwsza sekunda jazdy nie szarpała. */
-  warm() { this.renderer.compile(this.world.scene, this.camera); }
+  warm() { this.renderer.compile(this.world.scene, this.camera); if (this.mode !== 'niska') (this.glow ??= new Glow(this.renderer)).warm(); }
 
   // ---------- kolarze ----------
   #pose(r, dt) {
@@ -147,6 +154,17 @@ export class Stage {
     this.#hareAndCoins(ride, dt);
     this.#moveCamera(me, mine, dt);
     this.world.update(this.camera, mine, this.time);
+    this.#radar(ride);
+  }
+
+  /** Znak przy drodze pokazuje prędkość tego, kto się zbliża. */
+  #radar(ride) {
+    const { me } = ride, sign = this.route.events.find(e => e.type === 'radar' && e.s1 > me.s - 25 && e.s1 - me.s < 150);
+    if (!sign) return this.world.radar.write('--');
+    if (me.s > sign.s1 || this.time < (this.radarAt ?? 0)) return;
+    this.radarAt = this.time + 0.25;
+    const goal = ride.active?.type === 'radar' ? ride.active.goal : Infinity;
+    this.world.radar.write(String(Math.round(me.v * 3.6)), me.v >= goal ? '#4dff88' : '#ffc400');
   }
 
   #hareAndCoins(ride, dt) {
@@ -186,6 +204,8 @@ export class Stage {
     cam.position.y = Math.max(cam.position.y, g.y + 1);
     cam.lookAt(this.aim);
     cam.rotateZ(-pose.lean * 0.16);
+    const rough = this.calm ? 0 : ({ bruk: 0.012, szuter: 0.007, snieg: 0.003 }[me.rough] ?? 0) * Math.min(1, me.v / 8);
+    if (rough) { const t = this.time; cam.position.y += (Math.sin(t * 71) + 0.6 * Math.sin(t * 113)) * rough; cam.rotateZ(Math.sin(t * 83) * rough * 0.14); }
     const fov = v.fov + clamp((me.v - 6) * 0.75, 0, 9);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 1.5); cam.updateProjectionMatrix(); }
   }
@@ -239,6 +259,14 @@ export class Stage {
     if (this.confetti.visible) { const u = this.confetti.material.uniforms.t; u.value += dt; if (u.value > 4.5) this.confetti.visible = false; }
     this.world.work(this.detail > 1 ? 3 : 2);
     this.renderer.render(this.world.scene, this.camera);
+    if (this.detail > 2) this.#glow();
+  }
+  /** Poświata i smugi światła. W mieście świecą neony, a w dzień słońce. */
+  #glow() {
+    const { look } = this.world, S = P.copy(shared.uSunDir.value), ahead = S.dot(this.camera.getWorldDirection(Q3));
+    S.multiplyScalar(1000).add(this.camera.position).project(this.camera);
+    const beam = look.night || look.rain === 1 ? 0 : clamp((ahead - 0.45) * 2.2, 0, 1) * (look.haze ? 1.25 : 0.8);
+    (this.glow ??= new Glow(this.renderer)).draw(Q3.set(S.x * 0.5 + 0.5, S.y * 0.5 + 0.5, beam), look.night ? { power: 0.95, from: 0.55 } : { power: 0.42, from: look.ground.a > 0xd0d0d0 ? 0.92 : 0.82 });
   }
 
   /** Pozycja nad głową kolarza na ekranie, do etykiet z imionami. */
@@ -253,5 +281,5 @@ export class Stage {
   }
 }
 const BIKES = [0x2a2d30, 0xc8202f, 0x12b5a6, 0xf2f2ee, 0xffb800, 0x3a4fb5, 0x7d4be0];
-const M = new THREE.Matrix4(), P = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), GROUND = {};
+const M = new THREE.Matrix4(), P = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), Q3 = new THREE.Vector3(), GROUND = {};
 export { shared };
