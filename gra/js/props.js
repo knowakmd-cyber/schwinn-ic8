@@ -43,11 +43,11 @@ export class Builder {
       N.applyMatrix3(nm).normalize();
       V.fromBufferAttribute(pos, i).applyMatrix4(M);
       // span: cieniowanie według wysokości w całym modelu, a nie w tej jednej bryle.
-      const k = lerp(shade[0], shade[1], span ? clamp((V.y - span[0]) / (span[1] - span[0]), 0, 1) : (y - min.y) / (max.y - min.y || 1));
+      const k = typeof shade === 'function' ? shade(V.x, V.y, V.z) : lerp(shade[0], shade[1], span ? clamp((V.y - span[0]) / (span[1] - span[0]), 0, 1) : (y - min.y) / (max.y - min.y || 1)), sw = typeof sway === 'function' ? sway(V.x, V.y, V.z) : sway;
       this.p.push(V.x, V.y, V.z);
       this.n.push(N.x, N.y, N.z);
       this.c.push(base[0] * k, base[1] * k, base[2] * k);
-      this.e.push(tint, sway > 5 ? sway : sway * Math.max(0, V.y), glow, gloss);
+      this.e.push(tint, sw > 5 ? sw : sw * Math.max(0, V.y), glow, gloss);
     }
     return this;
   }
@@ -70,7 +70,7 @@ export class Builder {
   build() {
     const seen = new Map(), index = [], p = [], n = [], c = [], e = [], count = this.p.length / 3;
     for (let i = 0; i < count; i++) {
-      const key = `${this.p.slice(i * 3, i * 3 + 3).map(v => v.toFixed(3))}|${this.n.slice(i * 3, i * 3 + 3).map(v => v.toFixed(2))}|${this.c.slice(i * 3, i * 3 + 3).map(v => v.toFixed(2))}|${this.e[i * 4 + 2]}|${this.e[i * 4 + 3]}`;
+      const key = `${this.p.slice(i * 3, i * 3 + 3).map(v => v.toFixed(3))}|${this.n.slice(i * 3, i * 3 + 3).map(v => v.toFixed(2))}|${this.c.slice(i * 3, i * 3 + 3).map(v => v.toFixed(2))}|${this.e.slice(i * 4, i * 4 + 4).map(v => v.toFixed(2))}`;
       let k = seen.get(key);
       if (k === undefined) { k = seen.size; seen.set(key, k); p.push(...this.p.slice(i * 3, i * 3 + 3)); n.push(...this.n.slice(i * 3, i * 3 + 3)); c.push(...this.c.slice(i * 3, i * 3 + 3)); e.push(...this.e.slice(i * 4, i * 4 + 4)); }
       index.push(k);
@@ -91,6 +91,45 @@ export const cyl = (a, b, h, n = 6, open = false) => new THREE.CylinderGeometry(
 export const cone = (r, h, n = 7, open = false) => new THREE.ConeGeometry(r, h, n, 1, open);
 export const ball = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
 const plane = (w, h) => new THREE.PlaneGeometry(w, h);
+
+/**
+ * Gładka bryła przez kolejne przekroje: mięśnie, pyski, buty. rings: [x, y, przód, bok, tył, z] wzdłuż ścieżki w płaszczyźnie XY.
+ * „Przód” leży po prawej stronie kierunku ścieżki: dla idącej w górę to +X, dla idącej w stronę +X to dół.
+ * caps: zaokrąglenie początku i końca w ułamku promienia, null zostawia otwór. sub: ile razy zagęścić przekroje.
+ */
+export function loft(rings, n = 10, { sub = 1, caps = [0.6, 0.6] } = {}) {
+  let R = rings.map(([x, y, front, side = front, back = front, z = 0]) => [x, y, z, front, side, back]);
+  if (sub > 1) R = [...R.slice(0, -1).flatMap((a, i) => { const p = R[i - 1] ?? a, b = R[i + 1], q = R[i + 2] ?? b; return Array.from({ length: sub }, (_, k) => { const t = k / sub; return a.map((v, j) => 0.5 * (2 * v + (b[j] - p[j]) * t + (2 * p[j] - 5 * v + 4 * b[j] - q[j]) * t * t + (3 * v - p[j] - 3 * b[j] + q[j]) * t ** 3)); }); }), R.at(-1)];
+  const tip = (a, b, cap) => { const d = [0, 1, 2].map(k => a[k] - b[k]), L = Math.hypot(...d) || 1, r = ((a[3] + a[4] + a[5]) / 3) * cap, at = (f, k) => [...[0, 1, 2].map(i => a[i] + (d[i] / L) * r * f), a[3] * k, a[4] * k, a[5] * k]; return cap ? [at(0.72, 0.68), at(1, 0.001)] : [at(0, 0.001)]; };
+  const A = caps[0] === null ? [] : tip(R[0], R[1], caps[0]).reverse(), B = caps[1] === null ? [] : tip(R.at(-1), R.at(-2), caps[1]);
+  R = [...A, ...R, ...B];
+  const m = R.length, P = [], T = [], pos = [], nor = [], idx = [], rows = [];
+  for (let i = 0; i < m; i++) {
+    const a = R[Math.max(0, i - 1)], b = R[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = L > 1e-6 ? dy / L : 1, uy = L > 1e-6 ? -dx / L : 0, [x, y, z, f, s, k] = R[i], W = Math.hypot(L, b[2] - a[2]) || 1;
+    T.push([dx / W, dy / W, (b[2] - a[2]) / W]);
+    for (let j = 0; j < n; j++) { const t = (j / n) * 6.283185, c = Math.cos(t), q = c * (c > 0 ? f : k); P.push([x + ux * q, y + uy * q, z + Math.sin(t) * s]); }
+  }
+  for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
+    const at = (r, c) => P[clamp(r, 0, m - 1) * n + ((c + n) % n)], u = at(i + 1, j), v = at(i - 1, j), w = at(i, j + 1), q = at(i, j - 1);
+    const pole = i === 0 && A.length ? -1 : i === m - 1 && B.length ? 1 : 0;
+    pos.push(...at(i, j)); nor.push(...(pole ? T[i].map(k => k * pole) : norm(cross([0, 1, 2].map(k => u[k] - v[k]), [0, 1, 2].map(k => w[k] - q[k])))));
+    if (i < m - 1) { const a = i * n + j, b = a + n, c = i * n + ((j + 1) % n), d = c + n; const turn = ((j + 0.5) / n) * 6.283185, row = [(i - A.length + 0.5) / sub, Math.min(turn, 6.283185 - turn)]; if (i || !A.length) { idx.push(a, b, c); rows.push(row); } if (i < m - 2 || !B.length) { idx.push(c, b, d); rows.push(row); } }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+  g.userData.rows = rows;
+  return g;
+}
+/** Przemalowuje trójkąty dodane od wierzchołka `from`. fn dostaje środek trójkąta, numer przekroju i kąt od przodu, a zwraca [kolor, barwienie, połysk] albo nic. */
+export function repaint(b, from, fn, rows = []) {
+  const c = new THREE.Color();
+  for (let i = from; i < b.p.length / 3; i += 3) {
+    const hit = fn(...[0, 1, 2].map(k => (b.p[i * 3 + k] + b.p[i * 3 + 3 + k] + b.p[i * 3 + 6 + k]) / 3), ...(rows[(i - from) / 3] ?? []));
+    if (!hit) continue;
+    c.set(hit[0]);
+    for (let v = i; v < i + 3; v++) { b.c[v * 3] = c.r; b.c[v * 3 + 1] = c.g; b.c[v * 3 + 2] = c.b; b.e[v * 4] = hit[1]; b.e[v * 4 + 3] = hit[2] ?? 0.06; }
+  }
+}
 
 /** Walec od punktu do punktu, zwężany: r0 na początku, r1 na końcu. */
 export function tube(b, a, c, r0, r1, color, { sides = 7, open = true, ...opt } = {}) {
@@ -348,19 +387,6 @@ const MODELS = {
     b.add(cyl(0.05, 0.06, 2.6, 8), 0x9aa0a6, { at: [0, 1.3, 0] }).add(box(0.14, 1.5, 1.5), 0xf6f6f2, { at: [0, 2.9, 0] }).add(box(0.15, 1.3, 1.3), 0x16201c, { at: [-0.01, 2.9, 0] }).add(box(0.5, 0.04, 0.8), 0x24406b, { at: [0.1, 3.85, 0], rot: [0, 0, 0.4], gloss: 0.8 });
   },
   bale(b) { b.add(cyl(0.75, 0.75, 1.2, 16), 0xe6c35a, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0], shade: [0.85, 1.05] }).add(cyl(0.56, 0.56, 1.22, 14), 0xcfa642, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0] }).add(cyl(0.3, 0.3, 1.24, 12), 0xe0b852, { at: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0] }); },
-  sheep(b) {
-    b.add(ball(0.5, 2), 0xf6f1e6, { at: [0, 0.8, 0], scale: [1.25, 0.95, 0.9], soft: true, shade: [0.62, 1.05], jitter: 0.045 });
-    b.add(ball(0.2, 1), 0x3a3230, { at: [0.72, 0.98, 0], scale: [1.25, 1, 0.8], soft: true }).add(ball(0.19, 1), 0xf6f1e6, { at: [0.58, 1.12, 0], soft: true });
-    for (const s of [1, -1]) b.add(ball(0.08, 0), 0x3a3230, { at: [0.6, 1.04, s * 0.2], scale: [0.7, 0.6, 1.5] });
-    for (const [x, z] of [[0.35, 0.2], [0.35, -0.2], [-0.35, 0.2], [-0.35, -0.2]]) b.add(cyl(0.05, 0.04, 0.5, 5), 0x3a3230, { at: [x, 0.23, z] });
-  },
-  cow(b) {
-    b.add(ball(0.62, 1), 0xf7f3ea, { at: [0, 1.12, 0], scale: [1.55, 0.88, 0.82], soft: true, shade: [0.7, 1.05] });
-    for (const [x, y, z, s] of [[0.3, 1.25, 0.4, 0.3], [-0.45, 1.2, 0.36, 0.34], [-0.2, 1.35, -0.38, 0.34], [0.5, 1.15, -0.38, 0.26]]) b.add(ball(s, 1), 0x4a332a, { at: [x, y, z], scale: [1.1, 0.8, 0.42], soft: true });
-    b.add(ball(0.26, 1), 0x4a332a, { at: [1.12, 1.42, 0], scale: [1.35, 0.9, 0.8], soft: true }).add(ball(0.13, 1), 0xe9b6a4, { at: [1.42, 1.34, 0], soft: true });
-    for (const s of [1, -1]) b.add(cone(0.04, 0.2, 5), 0xe8dfc8, { at: [1, 1.7, s * 0.14] }).add(ball(0.1, 0), 0x4a332a, { at: [0.94, 1.5, s * 0.27], scale: [0.6, 0.6, 1.5] });
-    for (const [x, z] of [[0.6, 0.26], [0.6, -0.26], [-0.62, 0.26], [-0.62, -0.26]]) b.add(cyl(0.09, 0.07, 0.8, 6), 0xf0ebe0, { at: [x, 0.4, z], shade: [0.55, 1] });
-  },
   fence(b) {
     for (const x of [-1.6, 0, 1.6]) b.add(box(0.13, 1.12, 0.13), 0x9a7550, { at: [x, 0.5, 0], rot: [0, 0, (b.r() - 0.5) * 0.07], shade: [0.7, 1.12] });
     for (const y of [0.42, 0.84]) b.add(box(4.2, 0.13, 0.06), 0xb58d62, { at: [0, y, 0.08], rot: [0, 0, (b.r() - 0.5) * 0.02], shade: [0.8, 1.1] });
@@ -488,35 +514,8 @@ const MODELS = {
     b.add(cyl(3.6, 1.1, 3.2, 16, true), 0xffd34d, { at: [0, 29.4, 0], soft: 'gladko' }).add(box(1.5, 1.1, 1.5), 0x8a5a34, { at: [0, 25.4, 0], shade: [0.7, 1.1] });
     for (const [x, z] of [[0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) b.add(cyl(0.03, 0.03, 2, 3), 0x5a4030, { at: [x, 26.8, z] });
   },
-  // Kibic: skacze i macha (kołysanie od 10 w górę to podskok, a reszta to machanie rąk).
-  fan(b) { person(b, { shirt: 0xffffff, trousers: 0x2f3d55, hair: 0x4a3324, arms: 'gora' }); },
-  fan2(b) { person(b, { shirt: 0xffffff, trousers: 0x6d5a45, hair: 0xd8b04c, cap: 0xffffff, arms: 'flaga' }); },
-  fan3(b) { person(b, { shirt: 0xffffff, trousers: 0x3b5a7a, hair: 0x23201e, arms: 'dzwonek', scale: 0.82 }); },
   coin(b) { b.add(cyl(0.32, 0.32, 0.07, 22), 0xffc81e, { rot: [Math.PI / 2, 0, 0], glow: 0.35, gloss: 0.8 }).add(cyl(0.21, 0.21, 0.09, 6), 0xffe88a, { rot: [Math.PI / 2, 0, 0], glow: 0.5, gloss: 0.8 }); },
 };
-
-function person(b, { shirt, trousers, hair, cap, arms, scale = 1 }) {
-  const skin = 0xe3ab88, J = 10, s = { sway: J, soft: 'gladko' }, limb = (a, c, r0, r1, color, o = {}) => tube(b, a, c, r0, r1, color, { sides: 6, ...s, ...o });
-  for (const k of [1, -1]) {
-    limb([k * 0.1, 0.8, 0], [k * 0.13, 0.4, -0.02], 0.085, 0.066, trousers); limb([k * 0.13, 0.4, -0.02], [k * 0.13, 0.05, 0.02], 0.064, 0.05, trousers, { shade: [1, 0.85] });
-    b.add(box(0.11, 0.08, 0.25), 0xf2f2f0, { at: [k * 0.13, 0.04, -0.05], sway: J });
-  }
-  b.add(new THREE.LatheGeometry([[0.001, 0.74], [0.155, 0.76], [0.15, 0.95], [0.175, 1.15], [0.19, 1.3], [0.13, 1.41], [0.06, 1.44]].map(([x, y]) => new THREE.Vector2(x, y)), 8), shirt, { scale: [1.12, 1, 0.72], tint: 1, shade: [0.72, 1.05], ...s });
-  limb([0, 1.4, 0], [0, 1.52, 0], 0.052, 0.052, skin);
-  b.add(ball(0.115, 1), skin, { at: [0, 1.62, 0], scale: [0.9, 1.1, 1], sway: J, soft: true });
-  b.add(new THREE.SphereGeometry(0.128, 8, 5, 0, 6.3, 0, 1.75), hair, { at: [0, 1.645, 0.018], scale: [0.95, 1.05, 1.02], ...s });
-  if (cap) b.add(new THREE.SphereGeometry(0.135, 8, 4, 0, 6.3, 0, 1.5), cap, { at: [0, 1.66, 0], tint: 1, ...s }).add(box(0.18, 0.02, 0.14), cap, { at: [0, 1.67, -0.17], tint: 1, sway: J });
-  // Ręce: bark, łokieć, dłoń. Im wyżej dłoń, tym szerzej macha.
-  const arm = (k, e, h, w) => { limb([k * 0.2, 1.33, 0], e, 0.056, 0.048, shirt, { tint: 1 }); limb(e, h, 0.042, 0.032, skin, { sway: J + w * 0.4 }); b.add(ball(0.045, 0), skin, { at: h, sway: J + w }); };
-  if (arms === 'gora') { arm(1, [0.36, 1.52, -0.08], [0.3, 1.86, -0.12], 0.05); arm(-1, [-0.37, 1.5, -0.06], [-0.33, 1.84, -0.12], 0.05); }
-  else if (arms === 'flaga') {
-    arm(1, [0.36, 1.46, -0.12], [0.34, 1.76, -0.16], 0.03); arm(-1, [-0.3, 1.1, -0.04], [-0.24, 0.98, -0.2], 0);
-    limb([0.34, 1.6, -0.16], [0.36, 2.55, -0.16], 0.014, 0.012, 0xe6dcc6, { sway: J + 0.05 });
-    // Biało-czerwona flaga
-    for (const [y, c] of [[2.37, 0xffffff], [2.19, 0xd7263d]]) b.add(box(0.62, 0.18, 0.012), c, { at: [0.68, y, -0.16], sway: J + 0.12 });
-  } else { arm(1, [0.34, 1.2, -0.16], [0.24, 1.36, -0.34], 0.06); arm(-1, [-0.36, 1.5, -0.08], [-0.3, 1.82, -0.12], 0.05); b.add(cyl(0.05, 0.09, 0.13, 7), 0xe0b03a, { at: [0.24, 1.42, -0.36], sway: J + 0.07, gloss: 0.8 }); }
-  if (scale !== 1) for (let i = 0; i < b.p.length; i++) b.p[i] *= scale;
-}
 
 // Uproszczone wersje na daleki plan. Ta sama wysokość i kolor, kilka razy mniej trójkątów.
 const far = { tint: 1, soft: true, gloss: LEAF };
@@ -531,7 +530,6 @@ Object.assign(MODELS, {
   'palm~': palm(2, 7),
   'winorosl~'(b) { b.add(box(7.9, 1, 0.9), 0x7fae44, { at: [0, 1.05, 0], soft: true, shade: [0.5, 1.1], gloss: LEAF }); },
   'slonecznik~'(b) { for (const [x, z] of [[0, 0], [0.5, 0.3], [-0.4, 0.42]]) b.face([[x - 0.26, 1.15, z], [x + 0.26, 1.15, z], [x, 1.6, z - 0.1]], 0xffc51e, { normal: [0, 1, 0] }).face([[x - 0.12, 0, z], [x + 0.12, 0, z], [x, 1.3, z]], 0x5f8f38, { ks: [0.6, 0.6, 1], normal: [0, 1, 0] }); },
-  'cow~'(b) { b.add(ball(0.62, 1), 0xf7f3ea, { at: [0, 1.12, 0], scale: [1.55, 0.88, 0.82], soft: true, shade: [0.7, 1.05] }).add(ball(0.4, 0), 0x4a332a, { at: [-0.3, 1.25, 0], scale: [1, 0.9, 1.25], soft: true }).add(ball(0.3, 0), 0x4a332a, { at: [1.15, 1.4, 0], soft: true }); for (const x of [0.6, -0.62]) b.add(box(0.12, 0.8, 0.5), 0xd8d2c6, { at: [x, 0.4, 0] }); },
   'rock~'(b) { b.add(ball(0.85, 0), 0x9a9a98, { at: [0, 0.35, 0], scale: [1.25, 0.8, 1], shade: [0.65, 1.1], jitter: 0.1 }); },
 });
 
@@ -546,6 +544,9 @@ function building(b, w, h, d, [wall, side]) {
     for (const s of [1, -1]) for (let z = -d / 2 + 1; z < d / 2 - 0.6; z += 1.75) if (b.r() < 0.45) windowAt(b, (s * w) / 2 + s * 0.03, y, z + 0.3, 1.1, 1.25, b.r.pick(warm), 0.75 + b.r() * 0.4, (s * Math.PI) / 2);
   }
 }
+
+/** Dokłada modele z innego pliku (ludzie i zwierzęta). */
+export const addModels = more => Object.assign(MODELS, more);
 
 const cache = new Map();
 export function model(name) {

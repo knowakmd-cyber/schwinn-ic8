@@ -13,7 +13,17 @@ export const TYPES = {
   spryciarz: { name: 'spryciarz', note: 'siedzi na kole i atakuje na końcu' },
 };
 
-const R = (id, name, type, color, kg, quips) => ({ id, name, type, color, kg, quips });
+// Wygląd postaci: karnacja, włosy, zarost (0..1), kucyk, kolor dodatków i wzór koszulki (0 pas, 1 dół, 2 ramiona, 3 boki).
+export const SKINS = [0xf0c4a4, 0xe3ab88, 0xc98a62, 0x96603f, 0x5c3a28];
+export const HAIRS = [0x1d1713, 0x4a2f1e, 0x8a5a30, 0xd9b45c, 0xb3472a, 0xa9a9a6];
+const B = (skin, hair, beard, tail, accent, design) => ({ skin: SKINS[skin], hair: HAIRS[hair], beard, tail, accent, design });
+const BODIES = {
+  wiesiek: B(1, 5, 0.9, false, 0xf4f1e8, 0), grazyna: B(0, 4, 0, true, 0xffffff, 3), turbo: B(1, 3, 0, true, 0x1d2124, 1), kuba: B(1, 1, 0.35, false, 0xf7e01e, 2), zosia: B(0, 2, 0, true, 0xffc8f2, 1),
+  bartek: B(1, 2, 0.8, false, 0x23303b, 0), ines: B(3, 0, 0, true, 0xf7b801, 2), olek: B(0, 4, 0.85, false, 0xf2f2ee, 1), magda: B(1, 1, 0, true, 0x4a2a66, 3), baca: B(2, 5, 1, false, 0xd7263d, 0),
+  tola: B(0, 3, 0, true, 0xffffff, 2), leon: B(4, 0, 0.5, false, 0xffffff, 3), ruta: B(1, 4, 0, true, 0xf4d35e, 1), hubert: B(1, 0, 1, false, 0xff7f2a, 2), kaja: B(2, 0, 0, true, 0x2b2d42, 0),
+  zenek: B(1, 5, 0.6, false, 0xffe0b0, 1), mira: B(3, 1, 0, true, 0xeef6d0, 3), igor: B(1, 0, 0.7, false, 0xf7b801, 0), nela: B(0, 2, 0, true, 0x1b4332, 2), gustaw: B(4, 0, 0, false, 0xffd166, 1),
+};
+const R = (id, name, type, color, kg, quips) => ({ id, name, type, color, kg, quips, body: { ...BODIES[id], girth: 1 + (kg - 70) * 0.0055 } });
 export const RIVALS = [
   R('wiesiek', 'Stary Wiesiek', 'tempo', 0x3d5a80, 82, ['Za moich czasów jeździło się bez przerzutek.', 'Spokojnie, meta nie ucieknie.', 'Kolano strzyka, ale jadę.']),
   R('grazyna', 'Grażyna z Podjazdu', 'gorski', 0xd7263d, 60, ['Pod górkę to ja dopiero się rozkręcam.', 'Ten podjazd jest mój.', 'Na szczycie czekam z herbatą.']),

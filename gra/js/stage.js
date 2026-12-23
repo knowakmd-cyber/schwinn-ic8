@@ -7,6 +7,7 @@ import { Peloton, hareGeometry, clampLean } from './cyclists.js';
 import { propMaterial, shared } from './materials.js';
 import { model } from './props.js';
 import { Glow } from './poswiata.js';
+import { Zoo } from './zwierzeta.js';
 
 export const CAMERAS = ['Za plecami', 'Blisko', 'Z boku', 'Z lotu ptaka', 'Przed Tobą'];
 const VIEWS = [
@@ -28,15 +29,16 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(58, 1.5, 0.25, 2600);
     this.world = new World();
     const { scene } = this.world;
-    this.riderMat = propMaterial();
+    this.riderMat = propMaterial({}, 'kolarz');
     this.peloton = new Peloton(scene, this.riderMat);
-    this.ghostPack = new Peloton(scene, propMaterial({ transparent: true, opacity: 0.42 }), { max: 1, blobs: false });
-    this.hare = new THREE.Mesh(hareGeometry(), this.riderMat);
+    this.ghostPack = new Peloton(scene, propMaterial({ transparent: true, opacity: 0.42 }, 'kolarz'), { max: 1, blobs: false });
+    this.hare = new THREE.Mesh(hareGeometry(), this.world.mats.prop);
     this.hare.castShadow = true; this.hare.visible = false; this.hare.scale.setScalar(1.25);
     this.coins = new THREE.InstancedMesh(model('coin'), this.world.mats.prop, 24);
     this.coins.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(72).fill(1), 3);
     this.coins.frustumCulled = false; this.coins.count = 0;
     scene.add(this.hare, this.coins);
+    this.zoo = new Zoo(this.world);
     this.#makeConfetti();
     this.view = 0;
     this.time = 0;
@@ -72,6 +74,7 @@ export class Stage {
   setDetail(detail) {
     this.world.setDetail(detail);
     this.renderer.shadowMap.enabled = detail > 0;
+    this.peloton.many = [2, 3, 6, 9][detail]; // ilu kolarzy naraz ma pełne szczegóły
   }
   resize() {
     const w = innerWidth, h = innerHeight, max = w * Math.min(devicePixelRatio || 1, 2);
@@ -110,7 +113,7 @@ export class Stage {
 
   setRoute(route) {
     this.route = route;
-    this.world.setRoute(route);
+    this.world.setRoute(route); this.zoo.setRoute(route);
     this.anim.clear();
     const p = route.at(0);
     this.eye.set(p.x, p.y + 3, p.z);
@@ -135,7 +138,7 @@ export class Stage {
     a.stand += (wants - a.stand) * Math.min(1, dt * 2.2);
     a.x = p.x - Math.sin(p.heading) * r.lane; a.y = p.y; a.z = p.z + Math.cos(p.heading) * r.lane;
     a.heading = p.heading + clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08); a.pitch = Math.atan(p.grade);
-    a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color;
+    a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color; a.body = r.body;
     a.look = r.me ? 0 : Math.sin(this.time / 3 + (r.phase ?? 0)) * 0.15;
     a.grade = p.grade;
     return a;
@@ -154,6 +157,7 @@ export class Stage {
     this.#hareAndCoins(ride, dt);
     this.#moveCamera(me, mine, dt);
     this.world.update(this.camera, mine, this.time);
+    this.zoo.update(dt, me, ride.riders, this.camera);
     this.#radar(ride);
   }
 
@@ -230,6 +234,7 @@ export class Stage {
     cam.rotateY(innerWidth > innerHeight ? 0.3 : 0);
     if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
     this.world.update(cam, pose, this.time);
+    this.zoo.update(dt, rider, [rider], cam);
   }
 
   // ---------- konfetti ----------

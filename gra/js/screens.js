@@ -6,7 +6,7 @@ import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { estimateTime } from './physics.js';
 import { SURFACES, highlights } from './plan.js';
 import { auraName } from './look.js';
-import { DIVISIONS, POINTS, TYPES, leagueRivals } from './rivals.js';
+import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
 import { current, fit, judge, mayAdd, propose } from './gotowosc.js';
 import { MEDALS } from './ride.js';
@@ -36,7 +36,7 @@ export function dialog(title, body, buttons) {
 }
 
 // ---------- osoby ----------
-const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet) } }); };
+const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
 /** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
 export function people(app) {
   const now = new Date(), all = P.people(), me = app.p && P.current();
@@ -281,7 +281,14 @@ export function garage(app) {
     return h('button.item', { 'aria-pressed': String(on), disabled: locked || poor, onclick: () => { if (P.buyOrWear(p, i.id)) { if (!own) app.audio.medal(2); app.save(); app.show('garage'); } } },
       h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', on ? 'na sobie' : own ? 'załóż' : locked ? `od poziomu ${i.level}` : poor ? `${i.price} dukatów, masz ${p.coins}` : `kup za ${i.price} dukatów`));
   })));
-  return sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), num(p.coins)), h('div.stack', { style: { gap: '2rem' } }, slot('jersey', 'Koszulka'), slot('bike', 'Rama'), slot('helmet', 'Kask')));
+  // Wygląd postaci jest za darmo, bo z jednej aplikacji korzysta kilka osób.
+  const wear = (key, v) => { p.look[key] = v; app.save(); app.show('garage'); };
+  const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i) }))));
+  const looks = h('div.sec', h('h2', 'Postać'), h('div.two',
+    tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
+    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v)), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)),
+    options('Wzór koszulki', ['pas', 'dwa kolory', 'ramiona', 'boki'].map((name, id) => ({ id, name })), p.look.design, v => wear('design', v))));
+  return sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), num(p.coins)), h('div.stack', { style: { gap: '2rem' } }, looks, slot('jersey', 'Koszulka'), slot('bike', 'Rama'), slot('helmet', 'Kask')));
 }
 
 // ---------- ustawienia ----------

@@ -3,10 +3,11 @@
 
 import * as THREE from 'three';
 import { clamp, fbm, hash, lerp, noise2, rng, smooth } from './util.js';
-import { SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
+import { COATS, FAUNA, FOLK, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
 import { SIGHTS, riverBend } from './plan.js';
 import { bridge, structure, water } from './budowle.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
+import './postacie.js'; // dopisuje modele kibiców i zwierząt
 import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
@@ -24,10 +25,14 @@ const RS = STRIP.length;
 const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
-const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 };
+const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {};
 
 /** Gdzie stoją kibice: od i do ilu metrów względem bramy, i co ile metrów. */
 const CROWD = { meta: [-80, 26, 2.4], start: [-8, 45, 3], premia: [-50, 8, 3], koniec: [-30, 8, 4] };
+
+/** Rodzaje kibiców: ile miejsca w kawałku i jak często się trafiają. */
+const FANS = { fan: [18, 2], fan2: [11, 1], fan3: [11, 1], fan4: [18, 2], fan5: [11, 1], fan6: [11, 1] }, CROWDERS = Object.entries(FANS).flatMap(([kind, [, n]]) => Array(n).fill(kind));
+const SHIRTS = [0xe02f3c, 0xffc21a, 0x2e9be6, 0xffffff, 0x1f8a4c, 0xff7fb0, 0xff7f2a, 0x7d4be0];
 
 export class World {
   constructor() {
@@ -296,7 +301,7 @@ export class World {
     if (surface && !this.pave.has(route.biome)) this.pave.set(route.biome, paveTexture(surface, look));
     shared.uPave.value = this.pave.get(route.biome) ?? this.asphalt.get(route.biome);
     this.mats.road.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
-    shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45;
+    shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45; shared.uCold.value = route.biome === 'zima' ? 1 : 0;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
     this.mats.shade.uniforms.uInk.value.set(look.shade ?? 0x16240f); this.mats.shade.uniforms.uDark.value = look.night ? 0.35 : 0.5;
     this.colors = Object.fromEntries(Object.entries(ground).filter(([k]) => !['hill', 'wall', 'snowLine'].includes(k)).map(([k, v]) => [k, new THREE.Color(v)]));
@@ -307,7 +312,7 @@ export class World {
     this.markers = this.#markers(route);
     this.#makeRivers(look);
     // Bryły powstają za ekranem ładowania, żeby pierwszy wiadukt czy brama nie szarpnęły obrazem.
-    for (const kind of this.kinds.keys()) for (const level of [0, 1, 2]) modelFor(kind, level);
+    for (const kind of [...this.kinds.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
     for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
     for (const q of route.sights) { structure(q.type, route.biome); if (MOVING[q.type]) structure(MOVING[q.type]); }
     model('radar');
@@ -441,7 +446,7 @@ export class World {
     ground.boundingSphere = new THREE.Sphere(); road.boundingSphere = new THREE.Sphere();
     group.add(land, way);
     const inst = {};
-    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ['post', 14], ['rail', 60], ['bend', 6], ['fan', 24], ['fan2', 20], ['fan3', 20]];
+    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
     for (const [kind, max] of list) {
       const m = new THREE.InstancedMesh(model(kind), GRASSY.has(kind) ? this.mats.grass : this.mats.prop, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -556,6 +561,33 @@ export class World {
     SLOPE.x = (y1 - y0 - SLOPE.z * (lerp(I[(r + 1) * NC + lo].z, I[(r + 1) * NC + hi].z, u) - lerp(I[r * NC + lo].z, I[r * NC + hi].z, u))) / (CH / ROWS);
     return lerp(y0, y1, t);
   }
+  /** Miejsce na ziemi: s metrów od startu i w metrów w bok od osi drogi. Dla zwierząt, które się ruszają. */
+  foot(s, w, out) {
+    const p = this.route.at(s, out), x = p.x - Math.sin(p.heading) * w, z = p.z + Math.cos(p.heading) * w, a = Math.abs(w), road = p.y - (a < 3.8 ? 0.01 : 0.05 + (a - 3.8) * 0.63);
+    if (a > 3.7) { const ch = this.chunks.get(Math.floor(x / CH)), y = ch?.ready ? this.#surface(ch, x, z) : this.ground(x, z, s, FOOT).y; p.y = a < 4.7 ? Math.max(road, y) : y; } else p.y = road;
+    p.x = x; p.z = z;
+    return p;
+  }
+  /** Drzewa, płoty i bariery między s0 a s1, do `wide` metrów od osi drogi: miejsce wzdłuż, w bok i promień. */
+  obstacles(s0, s1, wide) {
+    const { route } = this, list = [], x0 = route.at(s0).x, x1 = route.at(s1).x, p = {};
+    for (const ch of this.chunks.values()) {
+      if (!ch.ready || ch.ox > x1 || ch.ox + CH < x0) continue;
+      for (const kind in ch.inst) {
+        const r = kind === 'fence' ? 1.4 : kind === 'rail' ? 2.1 : FAUNA.has(kind) ? 0 : SPOT[kind]?.[0];
+        if (!r || kind === 'bush') continue;
+        const m = ch.inst[kind], e = m.instanceMatrix.array;
+        for (let i = 0; i < m.count; i++) {
+          const x = e[i * 16 + 12] + ch.ox, z = e[i * 16 + 14] + ch.oz;
+          if (x < x0 - 4 || x > x1 + 4) continue;
+          const s = route.sAtX(x); route.at(s, p);
+          const w = (z - p.z) * Math.cos(p.heading);
+          if (Math.abs(w) < wide + r) list.push({ s: s + (z - p.z) * Math.sin(p.heading), w, r: r > 4 ? r : Math.max(0.7, r * 0.6) });
+        }
+      }
+    }
+    return list;
+  }
   /** Pochyla egzemplarz razem ze zboczem, ale drzewa zostawia w pionie. */
   #lean(m, slope = SLOPE) { const e = m.elements; for (let c = 0; c < 12; c += 4) e[c + 1] += e[c] * slope.x + e[c + 2] * slope.z; return m; }
   #shade(ch, kind, x, y, z, scale) {
@@ -598,7 +630,7 @@ export class World {
       const r = rng(hash(`${route.seed}/${ch.index}/${kind}`));
       const aligned = ALIGNED.has(kind);
       const amount = ((per100 * CH) / 100) * (GRASSY.has(kind) ? this.lush : 1), want = Math.floor(amount) + (r() < amount % 1 ? 1 : 0);
-      const seed = route.seed + kind.length * 101 + kind.charCodeAt(1), tints = look.tint[kind] ?? (kind === 'neon' ? [0xff2f8e, 0x19e3ff, 0xffd000, 0x8dff5a] : kind === 'balloon' ? [0xe8413a, 0xffb52e, 0x2e9be6, 0x8d5be0] : undefined);
+      const seed = route.seed + kind.length * 101 + kind.charCodeAt(1), tints = look.tint[kind] ?? COATS[kind] ?? (kind === 'neon' ? [0xff2f8e, 0x19e3ff, 0xffd000, 0x8dff5a] : kind === 'balloon' ? [0xe8413a, 0xffb52e, 0x2e9be6, 0x8d5be0] : undefined);
       let n = 0;
       for (let i = 0; i < want; i++) {
         let x = ch.ox + r() * CH;
@@ -620,6 +652,7 @@ export class World {
         if (g.river < (SMALL.has(kind) ? 1.5 : 7) && kind !== 'boat') continue;
         if (g.d < near * 0.93) continue; // droga zakręca i jest tu bliżej, niż się wydaje
         const top = this.#surface(ch, wx, wz);
+        if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) continue; // na stromym nasypie kępa lasu wisiałaby w powietrzu
         let y = top - 0.05;
         if (kind === 'boat') { if (top > SEA_Y - 3) continue; y = SEA_Y - 0.15; }
         else if (look.sea && top < SEA_Y + (SMALL.has(kind) ? 2.4 : 1.6)) continue;
@@ -672,18 +705,28 @@ export class World {
 
   #extras(ch) {
     const { route } = this, r = rng(ch.index * 31 + route.seed), p = {};
-    const fans = { fan: 0, fan2: 0, fan3: 0 };
+    const fans = Object.fromEntries(Object.keys(FANS).map(kind => [kind, 0]));
+    const stand = (d, side) => {
+      const x = p.x, z = p.z + (d * side) / Math.cos(p.heading), who = r.pick(CROWDERS), y = this.#surface(ch, x, z);
+      if (this.#put(ch, who, fans[who], x, y, z, -p.heading + (side < 0 ? Math.PI : 0) + (r() - 0.5) * 0.9, 0.96 + r() * 0.12, r.pick(SHIRTS), r)) fans[who]++;
+    };
     const crowd = (s0, s1, every) => {
       for (let s = s0; s < s1; s += every * (0.6 + r() * 0.8)) for (const side of [-1, 1]) {
         if (r() < 0.25) continue;
         route.at(s, p);
         if (p.x < ch.ox || p.x >= ch.ox + CH) continue;
-        const d = ROAD + 0.8 + r() * 1.2;
-        const x = p.x, z = p.z + (d * side) / Math.cos(p.heading);
-        const who = r.pick(['fan', 'fan', 'fan2', 'fan3']);
-        if (this.#put(ch, who, fans[who], x, this.#surface(ch, x, z), z, -p.heading + (side < 0 ? Math.PI : 0) + (r() - 0.5) * 0.9, 0.98 + r() * 0.16, r.pick([0xe02f3c, 0xffc21a, 0x2e9be6, 0xffffff, 0x1f8a4c, 0xff7fb0, 0xff7f2a]), r)) fans[who]++;
+        stand(ROAD + 0.8 + r() * 1.2, side);
       }
     };
+    // We wsi i w mieście małe grupki stoją przy drodze także między bramami.
+    const from = route.sAtX(ch.ox), to = route.sAtX(ch.ox + CH);
+    if (FOLK.has(this.sceneAt((from + to) / 2)?.id)) for (let s = from + 6 + r() * 30; s < to - 8; s += 24 + r() * 44) {
+      if (this.#cheered(s) || route.rivers.some(q => Math.abs(q.s - s) < q.span + 14) || route.sights.some(q => Math.abs(q.s - s) < (q.len ?? 30) / 2 + 10)) continue;
+      const side = r() < 0.5 ? -1 : 1, n = r.int(2, 4);
+      route.at(s, p);
+      if (Math.abs(this.#surface(ch, p.x, p.z + (5.4 * side) / Math.cos(p.heading)) - p.y) > 1.1) continue; // skarpa
+      for (let i = 0; i < n; i++) { route.at(s + i * r.range(0.8, 1.3), p); if (p.x < ch.ox + CH) stand(ROAD + 1.5 + r() * 0.9, side); }
+    }
     for (const m of this.markers) {
       const wide = m.kind === 'km' ? 0 : 45;
       if (m.x < ch.ox - wide || m.x >= ch.ox + CH + wide) continue;
@@ -821,7 +864,7 @@ export class World {
         if (kind === 'shade' || kind === 'glow') { m.visible = m.count > 0 && d < 420; continue; }
         if (SMALL.has(kind)) m.visible = m.count > 0 && d < (kind === 'post' || kind === 'fence' || kind === 'rail' || kind === 'bend' ? 330 : 165) * this.view;
         else { const g = modelFor(kind, d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
-        if (kind.startsWith('fan')) m.visible = m.count > 0 && d < 420;
+        if (kind in FANS || FAUNA.has(kind)) { m.visible = m.count > 0 && d < (kind in FANS ? 420 : 340); const g = modelFor(kind, d > 150 ? 2 : this.detail > 1 && d < 64 ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
         m.castShadow = this.shadows && SHADOW.has(kind) && d < 48 + this.reach * 1.6;
       }
     }

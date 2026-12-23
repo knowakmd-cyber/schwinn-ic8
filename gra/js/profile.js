@@ -5,7 +5,7 @@ import { clamp, count, dayKey, hash, rng, shiftWeek, weekKey } from './util.js';
 import { BIOMES, specForTime, routeKey, getRoute } from './route.js';
 import { bestAverage, normalizedPower } from './ride.js';
 import { ftpFromRamp, guessFtp } from './training.js';
-import { DIVISIONS, leagueRivals, POINTS } from './rivals.js';
+import { DIVISIONS, HAIRS, leagueRivals, POINTS, SKINS } from './rivals.js';
 import { BIKE_KG } from './physics.js';
 
 const KEY = 'szprycha.profil.v1';
@@ -46,6 +46,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
     owned: [jersey, 'r-czarny', 'k-bialy'], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy' },
+    look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true },
   };
 }
@@ -56,7 +57,7 @@ export function load(id = who) {
     if (p?.v !== 1) return null;
     // Pola dodane w nowszej wersji gry dostają wartości domyślne.
     const fresh = newProfile(p);
-    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, opor: brake() ?? p.opor ?? null };
+    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, look: { ...fresh.look, ...p.look }, opor: brake() ?? p.opor ?? null };
     return merged;
   } catch { return null; }
 }
@@ -112,7 +113,11 @@ export const SHOP = [
 ];
 export const shopItem = id => SHOP.find(i => i.id === id);
 export function kitColors(p) {
-  return { color: shopItem(p.kit.jersey).color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color };
+  const { skin, hair, tail, beard, design } = p.look, color = shopItem(p.kit.jersey).color;
+  // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
+  const accent = ['j-biala', 'j-zolta', 'j-zloto'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
+  const body = { skin: SKINS[skin], hair: HAIRS[hair], tail, beard, design, accent, girth: clamp(1 + (p.kg - 74) * 0.004, 0.93, 1.12) };
+  return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body };
 }
 export function buyOrWear(p, id) {
   const item = shopItem(id);

@@ -16,6 +16,7 @@ export const shared = {
   uPave: { value: null },                           // druga nawierzchnia: bruk, szuter albo ubity śnieg
   uFine: { value: 0 },                              // relief ziemi i drogi z bliska, tylko na najwyższym poziomie
   uRes: { value: new THREE.Vector2(1, 1) },
+  uCold: { value: 0 },                              // zima: długie rękawy, nogawki i czapki
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
@@ -37,17 +38,32 @@ const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
   'saturate( dot( geometryNormal, directLight.direction ) * ( 1.0 - WRAP ) + WRAP )');
 
 /**
+ * Barwienie powyżej 1,5 to numer części ubioru albo ciała, więc każdy w tłumie i w peletonie wygląda inaczej.
+ * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi.
+ * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi.
+ */
+const TONES = {
+  kolarz: `if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc, iSkin.w);
+    else if (extra.x < 8.5) tone = abs(extra.x - 5.0 - iSkin.w) < 0.5 ? iAcc : instanceColor.rgb;
+    else tone = uCold < 0.5 ? iSkin.rgb : extra.x < 9.5 ? instanceColor.rgb * 0.8 : vec3(0.012, 0.014, 0.018);`,
+  model: `float part = extra.x > 5.5 ? (uCold > 0.5 ? 4.0 : 2.0) : extra.x > 4.5 ? (uCold > 0.5 ? 1.0 : 2.0) : floor(extra.x + 0.5);
+    float h = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233)) + part * 3.7) * 43758.5453);
+    tone = part < 1.5 ? instanceColor.rgb : part < 2.5 ? mix(vec3(0.8, 0.45, 0.29), vec3(0.17, 0.07, 0.03), h * h * h)
+      : part < 3.5 ? (uCold > 0.5 ? instanceColor.brg * 0.8 + 0.06 : h < 0.34 ? vec3(0.03, 0.018, 0.012) : h < 0.6 ? vec3(0.11, 0.05, 0.022) : h < 0.78 ? vec3(0.55, 0.34, 0.12) : h < 0.87 ? vec3(0.42, 0.11, 0.03) : vec3(0.45, 0.45, 0.46))
+      : h < 0.35 ? vec3(0.03, 0.055, 0.12) : h < 0.55 ? vec3(0.06, 0.06, 0.07) : h < 0.75 ? vec3(0.36, 0.27, 0.16) : h < 0.9 ? vec3(0.1, 0.17, 0.3) : vec3(0.1, 0.14, 0.07);`,
+};
+/**
  * Światło jak w plenerze: cienie chmur, mgła jaśniejsza w stronę słońca, liście prześwitują pod światło,
- * a lakier i kask łapią odblask. kind: model, trawa, teren albo droga.
+ * a lakier i kask łapią odblask. kind: model, trawa, kolarz, zwierz, teren albo droga.
  */
 function patch(material, kind) {
-  const props = kind === 'model' || kind === 'trawa';
+  const props = !['teren', 'droga'].includes(kind);
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared);
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
@@ -128,18 +144,37 @@ function patch(material, kind) {
       v = v.replace('#include <color_vertex>', `
         vColor = vec4(color.rgb, 1.0);
         #ifdef USE_INSTANCING_COLOR
-          vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, extra.x);
+          vec3 tone = mix(vec3(1.0), instanceColor.rgb, extra.x);
+          ${TONES[kind] ? `if (extra.x > 1.5) { ${TONES[kind]} }` : ''}
+          vColor.rgb *= tone;
         #endif
-        vMat = extra.zw;`);
-      v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z, extra.w);`);
+      // Głowa i nogi zwierząt obracają się wokół stawu. Jego położenie jest zapisane w miejscu świecenia.
+      v = v.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        float bend = 0.0; vec2 pivot = vec2(floor(extra.z) * 0.05 - 2.0, fract(extra.z) * 4.0);
         #ifdef USE_INSTANCING
           float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+          ${kind === 'zwierz' ? `float legs = iMove.x + (extra.y > 20.5 ? 3.1416 : 0.0);
+          if (extra.y > 13.5 && extra.y < 15.0) bend = -(extra.y - 14.0) * iMove.z; else if (extra.y > 19.5 && extra.y < 25.0) bend = sin(legs) * iMove.y;`
+          : kind === 'model' ? 'if (extra.y > 13.5 && extra.y < 15.0) bend = -(extra.y - 14.0) * (smoothstep(-0.1, 0.35, sin(uTime * 0.32 + phase * 5.0)) * 1.75 + 0.05 * sin(uTime * 5.0 + phase));' : ''}
+        #endif
+        objectNormal.xy = mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * objectNormal.xy;`);
+      v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          if (bend != 0.0) transformed.xy = pivot + mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * (transformed.xy - pivot);
           if (extra.y > 25.0) { // śmigła wiatraków
             float turn = uTime * 0.9 + phase, hub = extra.y - 30.0; vec2 q = transformed.xy - vec2(0.0, hub);
             transformed.xy = vec2(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn) + hub);
+          } else if (extra.y > 19.5) { ${kind === 'zwierz' ? 'float fold = max(cos(legs), 0.0) * iMove.y * pow(fract(extra.y), 2.0) * pivot.y; transformed.xy += vec2(-0.3, 0.34) * fold;' : ''}
+          } else if (extra.y > 15.5) { ${kind === 'zwierz' ? 'float lift = iMove.w * (0.75 + 0.5 * fract(extra.y)); transformed.y += abs(transformed.z) * sin(lift); transformed.z *= cos(lift);' : ''}
+          } else if (extra.y > 14.99) { transformed.z += sin(uTime * ${kind === 'zwierz' ? '(3.0 + iMove.y * 9.0)' : '2.4'} + phase * 5.0) * (extra.y - 15.0);
+          } else if (extra.y > 13.5) {
           } else if (extra.y > 5.0) {
-            transformed.y += abs(sin(uTime * 5.5 + phase * 9.0)) * 0.24;
-            transformed.x += sin(uTime * 9.0 + phase * 7.0) * (extra.y - 10.0);
+            // Jedni skaczą, inni tylko kołyszą się i klaszczą.
+            float eager = fract(phase * 3.77);
+            transformed.y += abs(sin(uTime * 5.5 + phase * 9.0)) * 0.26 * smoothstep(0.35, 0.95, eager);
+            if (extra.y > 11.5) transformed.x -= sign(transformed.x) * (0.5 + 0.5 * sin(uTime * 15.0 + phase * 9.0)) * max(extra.y - 12.0, 0.0);
+            else transformed.x += sin(uTime * (5.0 + eager * 4.0) + phase * 7.0) * (extra.y - 10.0);
           } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
         #endif`);
       f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += vColor.rgb * vMat.x;`);
@@ -150,7 +185,8 @@ function patch(material, kind) {
   return material;
 }
 
-export const propMaterial = options => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...options }), 'model');
+/** kind: model (ozdoby i kibice), kolarz (własne kolory skóry i dodatków) albo zwierz (ruch nóg, głowy i skrzydeł). */
+export const propMaterial = (options, kind = 'model') => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...options }), kind);
 export const grassMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'trawa');
 export const groundMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'teren');
 export const roadMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'droga');
