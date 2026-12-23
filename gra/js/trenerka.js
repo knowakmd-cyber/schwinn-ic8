@@ -1,6 +1,6 @@
-// Halina: rysunek, ruch i dymek trenerki oraz jej ekran. Zasady i teksty są w trener.js.
-// Postać składa się z czterech nałożonych rysunków (tułów, głowa, ręce), więc oddech i machanie
-// robi sama karta graficzna, a przerysowuje się tylko mrugnięcie i ruch ust.
+// Halina: postać, dymek trenerki i jej ekran. Zasady i teksty są w trener.js, a model 3D w halina.js.
+// Gdy urządzenie nie uruchomi drugiego obrazu 3D, zostaje rysunek z czterech warstw (tułów, głowa, ręce):
+// oddech i machanie robi wtedy sama karta graficzna, a przerysowuje się tylko mrugnięcie i ruch ust.
 
 import { count, num, plural } from './util.js';
 import { h, icon, lineChart, meter } from './ui.js';
@@ -8,6 +8,7 @@ import { workoutById, workoutSeconds } from './training.js';
 import { GOALS, MINUTES, PHASES, SKILLS, another, asTip, coach, cycleGoal, fitness, hello, insights, kindName, sessions, swap, tasks, today, weekPlan } from './trener.js';
 import { options, sheet, shortDay, stepBars } from './screens.js';
 import * as P from './profile.js';
+import { halina } from './halina.js';
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FUR = '#b87b43', DARK = '#4a3021', PALE = '#fbeed6', TAN = '#e6bd8a', HOOF = '#2a1f1a', HORN = '#38302d', GREEN = '#1f8a4c', YELLOW = '#ffc400', INK = '#14211d';
@@ -77,9 +78,32 @@ const POSES = {
   notes: [limb(L, [66, 198], [84, 214], BOARD), limb(R, [178, 200], [144, 194], PENCIL)],
   wskazuje: [limb(L, [60, 188], [83, 209]), limb(R, [186, 164], [216, 142])],
 };
-/** part: cala, popiersie (do pasa) albo glowa. */
-export function figure({ mood = 'spokoj', pose = 'spokoj', part = 'cala' } = {}) {
-  const box = h(`div.trenerka.${part}`, { 'aria-hidden': 'true' }), view = part === 'cala' ? '0 0 240 316' : part === 'glowa' ? '40 2 160 150' : '0 0 240 204';
+/** part: cala, popiersie (do pasa) albo glowa. solo: Halina jest na ekranie sama, bez sceny z rowerzystą. */
+export function figure({ mood = 'spokoj', pose = 'spokoj', part = 'cala', solo = true } = {}) {
+  const box = h(`div.trenerka.${part}`, { 'aria-hidden': 'true' });
+  if (part === 'glowa') {
+    const shots = heads.get(mood);
+    if (shots) { box.classList.add('zywa'); box.append(...shots); if (!still()) live(box); return box; }
+  } else {
+    const H = halina();
+    if (H) {
+      box.classList.add('zywa'); H[still() ? 'still' : 'show'](box, { mood, pose, part, solo });
+      H.onLost = () => { const last = H.box ?? box; last.classList.remove('zywa'); sketch(last, { mood: H.mood, pose: H.pose, part: H.part ?? part }); };
+      if (solo && !still()) H.grab(box);
+      return box;
+    }
+  }
+  return sketch(box, { mood, pose, part });
+}
+/** Zdjęcia głowy z modelu 3D, po trzy na każdą minę. Powstają raz, za zasłoną przed pierwszą jazdą. */
+const heads = new Map();
+export function prepareHeads() {
+  const H = heads.size ? null : halina(), size = Math.round(7 * parseFloat(getComputedStyle(document.documentElement).fontSize) * Math.min(devicePixelRatio || 1, 2)); // 7rem jak w style.css
+  if (H) for (const mood of ['spokoj', 'radosc', 'duma', 'troska']) { const shots = H.portrait(mood, size); shots.forEach((c, i) => { c.className = ['c-cisza', 'c-mowi', 'c-mruga'][i]; }); heads.set(mood, shots); }
+}
+/** Halina jako rysunek. */
+function sketch(box, { mood, pose, part }) {
+  const view = part === 'cala' ? '0 0 240 316' : part === 'glowa' ? '40 2 160 150' : '0 0 240 204';
   const layer = (cls, art) => `<svg class="${cls}" viewBox="${view}">${art}</svg>`;
   box.innerHTML = part === 'glowa' ? layer('t-glowa', head(mood)) : [layer('t-tulow', BODY), layer(`t-lewa ${pose}`, POSES[pose][0]), layer('t-glowa', head(mood)), layer(`t-prawa ${pose}`, POSES[pose][1])].join('');
   if (!still()) live(box);
@@ -112,7 +136,7 @@ export function speech(who, text, { again = false } = {}) {
 // ---------- ekran główny ----------
 /** Popiersie nad tabliczką z tym, co Halina ma dziś do powiedzenia. */
 export function coachPlate(app) {
-  const say = hello(app.p, new Date(), app.others()), who = figure({ ...say, part: 'popiersie' }), { met, stars } = coach(app.p);
+  const say = hello(app.p, new Date(), app.others()), who = figure({ ...say, part: 'popiersie', solo: false }), { met, stars } = coach(app.p);
   return h('button.trener-dom', { onclick: () => app.show('trainer') }, who,
     h('span.plate', speech(who, say.text), h('span.dalej', met ? 'Plan, zadania i postępy' : 'Poznajmy się', met && stars ? h('span.gwiazdki', icon('gwiazda', '#dba000'), num(stars)) : null)));
 }

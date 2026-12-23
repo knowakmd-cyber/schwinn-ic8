@@ -15,6 +15,8 @@ import { fetchShape } from './zegarek.js';
 import { clamp, count, dayKey } from './util.js';
 import { h, icon } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
+import { prepareHeads } from './trenerka.js';
+import { halina } from './halina.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
 
@@ -217,7 +219,7 @@ const app = {
     history.pushState({ name: 'ride' }, '');
     this.ride = ride;
     if (this.input) ride.setInput(this.input);
-    this.stage.update(ride, P.kitColors(p), 0.016); this.stage.warm();
+    this.stage.update(ride, P.kitColors(p), 0.016); this.stage.warm(); prepareHeads();
     this.wake();
     await pause(120);
     veil(false);
@@ -321,7 +323,7 @@ function frame(now) {
     app.hud.update(dt, stage);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
-  stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
+  if (ride || !halina()?.spare) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
   stage.render(dt);
 }
 
@@ -342,7 +344,7 @@ function begin() {
   // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
   const all = P.people();
   if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); }
-  app.stage.warm();
+  app.stage.warm(); halina(); // model trenerki też powstaje za zasłoną
   requestAnimationFrame(t => { last = t; frame(t); veil(false); });
 
   addEventListener('popstate', () => {

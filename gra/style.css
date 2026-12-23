@@ -241,17 +241,18 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 /* ---------- trenerka Halina ---------- */
 .trenerka { position: relative; aspect-ratio: 240 / 316; pointer-events: none; }
 .trenerka.popiersie { aspect-ratio: 240 / 204; } .trenerka.glowa { aspect-ratio: 160 / 150; }
-.trenerka svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trenerka svg, .trenerka canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scena .zywa { pointer-events: auto; touch-action: pan-y; cursor: grab; }
 .t-tulow { transform-origin: 50% 97%; animation: oddech 3.6s ease-in-out infinite; }
 .t-lewa, .t-prawa { animation: ramiona 3.6s ease-in-out infinite; }
 .t-glowa { transform-origin: 50% 46%; animation: kiwa 7.2s ease-in-out infinite; } .popiersie .t-glowa { transform-origin: 50% 70%; } .glowa .t-glowa { animation: none; }
 .t-prawa.macha { transform-origin: 77% 56%; animation: macha .42s ease-in-out 8 alternate; } .popiersie .t-prawa.macha { transform-origin: 77% 86%; }
 .t-prawa.kciuk { animation: podskok 1.1s ease-in-out 3; }
 .t-prawa.wskazuje { animation: wskazuje 1.3s ease-in-out 3; }
-.powieki, .gada { opacity: 0; }
-.mruga .powieki, .mowi .gada { opacity: 1; } .mruga .oczy, .mowi .usta { opacity: 0; }
+.powieki, .gada, .c-mowi, .c-mruga { opacity: 0; }
+.mruga .powieki, .mowi .gada, .mruga .c-mruga { opacity: 1; } .mruga .oczy, .mowi .usta { opacity: 0; }
 .ucho { transform-box: fill-box; transform-origin: 100% 100%; transition: transform .08s; } .strzyze .ucho { transform: rotate(14deg); }
-.gada-chwile .gada { animation: usta .26s steps(1) 9; } .gada-chwile .usta { animation: usta .26s steps(1) 9 reverse; }
+.gada-chwile .gada, .gada-chwile .c-mowi { animation: usta .26s steps(1) 9; } .gada-chwile .usta { animation: usta .26s steps(1) 9 reverse; }
 @keyframes oddech { 50% { transform: scale(1.012, 1.016); } }
 @keyframes ramiona { 50% { transform: translateY(-1.2%); } }
 @keyframes kiwa { 0%, 100% { transform: translateY(0) rotate(-1.4deg); } 25%, 75% { transform: translateY(-1.3%) rotate(0); } 50% { transform: translateY(0) rotate(1.8deg); } }
@@ -260,7 +261,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 @keyframes wskazuje { 45% { transform: translate(2.5%, -1.6%); } }
 @keyframes usta { 0% { opacity: 1; } 50% { opacity: 0; } }
 .mowa { text-wrap: pretty; } .mowa .reszta { opacity: 0; }
-.trener-dom { display: block; width: 100%; } .trener-dom .trenerka { width: 11.5rem; margin: -1.6rem auto -.1rem; }
+.trener-dom { display: block; width: 100%; } .trener-dom .trenerka { width: 12.4rem; margin: -2.2rem .6rem -.1rem auto; }
 .trener-dom .plate { display: grid; gap: .55rem; position: relative; font-size: 1.1rem; line-height: 1.3; padding-block: .85rem .9rem; }
 .trener-dom .dalej { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
 .gwiazdki { display: inline-flex; align-items: center; gap: .35rem; } .gwiazdki svg { width: 1.4rem; height: 1.4rem; }
@@ -286,7 +287,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .uwaga h2 { font-size: 1.5rem; margin-bottom: .25rem; } .uwaga p { color: var(--ink-2); }
 .stopnie { display: grid; gap: .55rem; margin-top: .8rem; } .stopnie div { display: grid; grid-template-columns: 10rem 1fr 2rem; gap: .9rem; align-items: center; } .stopnie dt { font-weight: 600; }
 .stopnie dd { display: flex; gap: .2rem; } .stopnie i { flex: 1; height: 1.05rem; background: var(--line); } .stopnie .jest { background: var(--series-1); } .stopnie div > b { font: 700 1.4rem/1 var(--head); text-align: right; }
-.trener-ocena { display: grid; grid-template-columns: 11rem 1fr; gap: 1.6rem; align-items: end; background: var(--field); border-radius: .4rem; padding: 0 1.6rem 0 1.2rem; }
+.trener-ocena { display: grid; grid-template-columns: 13rem 1fr; gap: 1.6rem; align-items: end; background: var(--field); border-radius: .4rem; padding: 0 1.6rem 0 1.2rem; }
 .trener-ocena > div:last-child { display: grid; gap: .55rem; padding: 1.1rem 0 1.2rem; align-self: center; } .trener-ocena h2 { font-size: 1.5rem; } .trener-ocena .mowa { font-size: 1.25rem; max-width: 58rem; } .trener-ocena .btn { background: #fff; }
 
 /* ---------- okna ---------- */
@@ -369,7 +370,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .toast.quip b { font: 700 1.1rem var(--body); }
 .toast svg { width: 2.6rem; height: 2.6rem; flex: none; }
 .toast .medal { width: 3rem; height: 3rem; }
-.toast.halina { padding-left: .8rem; font-weight: 500; max-width: 33rem; text-wrap: pretty; } .toast .trenerka { width: 5.4rem; flex: none; margin: -1.6rem 0 -.3rem; } .toast .trenerka svg { width: 100%; height: 100%; }
+.toast.halina { padding-left: .6rem; gap: .7rem; font-weight: 500; max-width: 33rem; text-wrap: pretty; } .toast .trenerka { width: 7rem; flex: none; align-self: end; margin: -2.6rem 0 -.7rem; } .toast .trenerka svg, .toast .trenerka canvas { width: 100%; height: 100%; }
 .toast.out { opacity: 0; transition: opacity .3s; }
 @keyframes pop { from { transform: translateY(-1rem) scale(.96); opacity: 0; } }
 
@@ -405,4 +406,4 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
   #toasts { top: 30rem; }
   .tools { bottom: 17rem; }
 }
-@media (prefers-reduced-motion: reduce) { .toast, .trenerka svg, .trenerka g { animation: none !important; } .board, .xpbox .meter i, .gauge i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, .trenerka svg, .trenerka g, .trenerka canvas { animation: none !important; } .board, .xpbox .meter i, .gauge i { transition: none; } }
