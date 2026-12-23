@@ -3,6 +3,7 @@
 
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
 import { newProfile } from './profile.js';
+import { enough } from './gotowosc.js';
 
 /** Zmyślony rower z pokazu: ile watów daje opór r przy kadencji c. */
 export const demoWatts = (r, c) => (3.4 + 0.26 * r) ** 2 * (c / 80) ** 1.7;
@@ -86,6 +87,8 @@ export function sampleProfile(now = new Date()) {
   const tiers = { dystans: 3, wspinacz: 3, jazdy: 3, seria: 3, dluga: 2, krainy: 2, rytm: 3, wyscigi: 2, podium: 1, sprinter: 2, zajac: 2, moc: 3 };
   for (const [id, tier] of Object.entries(tiers)) p.badges[id] = { tier, day: week };
   p.owned.push('j-blekit'); p.kit.jersey = 'j-blekit';
+  // Trochę mniej sił niż zwykle, żeby było widać, jak gra przycina trening.
+  p.shape = { at: now.getTime(), source: 'zegarek', battery: enough(now) - 8, wake: 74, rest: 54, usual: 52, sync: now.getTime() - 9 * 60e3, hrv: { status: 'BALANCED', night: 47, week: 49, low: 44, high: 58 }, sleep: { sec: 23400, score: 71 } };
   p.opor = { points: [15, 25, 35, 45].map(v => ({ r: v, p: demoWatts(v, 80), c: 80 })), day: shiftWeek(week, -1) };
   return p;
 }

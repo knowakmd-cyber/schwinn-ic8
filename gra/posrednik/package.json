@@ -1,0 +1,12 @@
+{
+  "name": "szprycha-zegarek",
+  "private": true,
+  "type": "module",
+  "description": "Pośrednik między Garmin Connect a grą Szprycha",
+  "cloudflare": {
+    "bindings": {
+      "GARMIN": { "description": "Klucz z [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken) (Create Key)." },
+      "KOD": { "description": "Kod dostępu z gry, z ekranu **Zegarek Garmin**." }
+    }
+  }
+}

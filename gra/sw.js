@@ -1,8 +1,8 @@
 // Gra działa też bez internetu. Pliki gry zawsze najpierw z sieci, żeby poprawki docierały od razu;
 // biblioteka 3D i czcionki mają stałe adresy, więc wystarczy pobrać je raz.
-const CACHE = 'szprycha-4';
+const CACHE = 'szprycha-5';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'ikona.svg', '../bike.js',
-  ...['main', 'audio', 'budowle', 'cyclists', 'demo', 'hud', 'kalibracja', 'look', 'materials', 'opor', 'physics', 'plan', 'poswiata', 'profile', 'props', 'rivals', 'ride', 'route', 'screens', 'stage', 'training', 'ui', 'util', 'world'].map(f => `js/${f}.js`)];
+  ...['main', 'audio', 'budowle', 'cyclists', 'demo', 'gotowosc', 'hud', 'kalibracja', 'look', 'materials', 'opor', 'physics', 'plan', 'poswiata', 'profile', 'props', 'rivals', 'ride', 'route', 'screens', 'stage', 'training', 'ui', 'util', 'world', 'zegarek'].map(f => `js/${f}.js`)];
 const CDN = ['https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js', 'https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js'];
 const FIXED = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

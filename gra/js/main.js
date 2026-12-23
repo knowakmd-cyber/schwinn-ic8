@@ -10,6 +10,8 @@ import { getRoute } from './route.js';
 import { leagueRivals, lineup } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
+import { current, fit, mayAdd } from './gotowosc.js';
+import { fetchShape } from './zegarek.js';
 import { clamp, dayKey } from './util.js';
 import { h, icon } from './ui.js';
 import * as P from './profile.js';
@@ -36,7 +38,7 @@ const app = {
   // ---------- osoby ----------
   /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
   enter(id) {
-    P.choose(id); this.p = P.load(); this.last = null; S.forget();
+    P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; S.forget();
     if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
     this.applySettings();
     const news = P.rollLeague(this.p), lost = P.takePending();
@@ -61,6 +63,19 @@ const app = {
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
+    if (name === 'home') this.sync();
+  },
+  /** Świeże dane z zegarka na ekran główny, najwyżej raz na kwadrans. */
+  async sync() {
+    const { p } = this, link = this.demo ? null : P.watch();
+    if (!link || Date.now() - Math.max(this.syncAt ?? 0, p.shape?.source === 'zegarek' ? p.shape.at : 0) < 15 * 60e3) return;
+    this.syncAt = Date.now();
+    try {
+      const r = await fetchShape(link);
+      if (this.p !== p) return;
+      p.shape = r; this.save();
+      if (this.screen === 'home') this.show('home');
+    } catch { /* przed treningiem gra spróbuje jeszcze raz i powie, co się stało */ }
   },
   linkChip() {
     const { state } = this.link, on = state === 'on' ? '.on' : state === 'busy' ? '.busy' : '';
@@ -148,7 +163,9 @@ const app = {
       this.afterLink = () => this.startRide(cfg);
       return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Zobacz pokaz', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]]);
     }
-    const { p } = this, rider = { ftp: p.ftp, mass: P.massOf(p) }, opts = { mode: cfg.mode, rider }, extra = {};
+    const { p } = this, rider = { ftp: p.ftp, mass: P.massOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
+    // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
+    if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check) return this.show('before', cfg);
     let spec = cfg.spec;
     if (cfg.mode === 'wyscig') {
       const L = p.league;
@@ -156,9 +173,9 @@ const app = {
       opts.rivals = lineup({ rivals: leagueRivals(L.division, L.season), seed: `${L.week}/${L.division}/${cfg.stage}`, ...rider, scale: p.raceScale, minutes: P.STAGES[cfg.stage].minutes });
       Object.assign(extra, { stage: cfg.stage, week: L.week, title: P.STAGES[cfg.stage].name });
     } else if (cfg.mode === 'trening' || cfg.mode === 'test') {
-      const w = cfg.mode === 'trening' ? workoutById(cfg.workout) : null, open = P.openBiomes(p);
+      const w = cfg.mode === 'trening' ? fit(workoutById(cfg.workout), cfg.level ?? 2, { bonus: mayAdd(p) }) : null, open = P.openBiomes(p);
       opts.steps = w ? w.steps : rampTest(p.ftp);
-      extra.title = w ? w.name : 'Test poziomu';
+      extra.title = !w ? 'Test poziomu' : w.change && w.id === cfg.workout ? `${w.name}, ${cfg.level === 3 ? 'dłużej' : 'lżej'}` : w.name;
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
       spec = { v: 2, seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
     }

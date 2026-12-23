@@ -12,6 +12,7 @@ const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
 const WHO = 'szprycha.osoba';
 const BRAKE = 'szprycha.opor.v1'; // rower jest wspólny, więc kalibracja też
+const WATCH = 'szprycha.zegarek.v1'; // adres i kod pośrednika trzymamy poza profilem, żeby nie trafiły do kopii postępu
 
 // Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
 let who = localStorage.getItem(WHO) ?? '1';
@@ -19,6 +20,9 @@ const at = (key, id) => (id === '1' ? key : `${key}.${id}`);
 export const current = () => who;
 export function choose(id) { who = id; localStorage.setItem(WHO, id); }
 export const brake = () => { try { return JSON.parse(localStorage.getItem(BRAKE)); } catch { return null; } };
+/** Połączenie z zegarkiem tej osoby: { url, code }. Sam kod bez adresu to połączenie dopiero zakładane. */
+export function watch(draft = false) { try { const link = JSON.parse(localStorage.getItem(at(WATCH, who))); return link?.url || draft ? link : null; } catch { return null; } }
+export function setWatch(link) { link ? localStorage.setItem(at(WATCH, who), JSON.stringify(link)) : localStorage.removeItem(at(WATCH, who)); }
 /** Wszystkie osoby z tego urządzenia, w kolejności dodania: [{ id, p }]. */
 export function people() {
   const ids = Object.keys(localStorage).filter(k => k === KEY || k.startsWith(`${KEY}.`)).map(k => k.slice(KEY.length + 1) || '1');
@@ -40,8 +44,9 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     badges: {}, weeksDone: {}, tasksDone: {}, biomes: {}, favorites: [],
     league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
+    shape: null, // ostatni odczyt sił, opis w gotowosc.js
     owned: [jersey, 'r-czarny', 'k-bialy'], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy' },
-    settings: { sound: true, voice: false, quality: 'auto' },
+    settings: { sound: true, voice: false, quality: 'auto', check: true },
   };
 }
 
@@ -59,7 +64,7 @@ export function save(p) { localStorage.setItem(at(KEY, who), JSON.stringify(p));
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const p = load(id);
-  localStorage.removeItem(at(KEY, id)); localStorage.removeItem(at(PENDING, id));
+  for (const key of [KEY, PENDING, WATCH]) localStorage.removeItem(at(key, id));
   return p ? run('readwrite', s => { for (const r of p.rides) s.delete(r.id); }).catch(() => {}) : Promise.resolve();
 }
 
@@ -314,6 +319,7 @@ export function finishRide(p, result, now = new Date()) {
     sec: samples.length, km: result.meters / 1000, up: result.climbed, kj: Math.round(result.kj), avg: Math.round(avg), np: Math.round(np), max: result.maxPower,
     hr: hr && Math.round(hr), eff: hr ? np / hr : null, intensity, load, flow: result.flowBest, place: result.place, medals, newRoute, complete: result.complete,
   };
+  if (result.body) ride.body = result.body; // Body Battery tuż przed jazdą
   out.ride = ride;
 
   // Rekordy mocy

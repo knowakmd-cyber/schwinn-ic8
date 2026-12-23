@@ -41,6 +41,11 @@ export const WORKOUTS = [
     why: 'Mały opór i szybkie obroty. Uczy płynnego kręcenia i oszczędza kolana.',
     steps: [step(4, 0.5, 'Rozgrzewka', 80), ...repeat(4, step(1.5, 0.62, 'Szybciej', 95), step(1, 0.62, 'Jeszcze szybciej', 105), step(2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 78)],
   },
+  {
+    id: 'luz', name: 'Rozruszanie', focus: 'Regeneracja', zone: 1,
+    why: 'Bez wysiłku, na zmęczone nogi albo gorszy dzień.',
+    steps: [step(4, 0.42, 'Rozgrzewka', 78), step(12, 0.5, 'Lekko i równo', 85), step(4, 0.42, 'Schłodzenie', 75)],
+  },
 ];
 export const workoutById = id => WORKOUTS.find(w => w.id === id);
 export const workoutSeconds = w => w.steps.reduce((sum, s) => sum + s.sec, 0);

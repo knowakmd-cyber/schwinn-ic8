@@ -265,7 +265,7 @@ export class Stage {
   #glow() {
     const { look } = this.world, S = P.copy(shared.uSunDir.value), ahead = S.dot(this.camera.getWorldDirection(Q3));
     S.multiplyScalar(1000).add(this.camera.position).project(this.camera);
-    const beam = look.night || look.rain === 1 ? 0 : clamp((ahead - 0.45) * 2.2, 0, 1) * (look.haze ? 1.25 : 0.8);
+    const beam = look.night || look.rain === 1 ? 0 : clamp((ahead - 0.45) * 2.2, 0, 1) * (look.haze ? 0.95 : 0.8);
     (this.glow ??= new Glow(this.renderer)).draw(Q3.set(S.x * 0.5 + 0.5, S.y * 0.5 + 0.5, beam), look.night ? { power: 0.95, from: 0.55 } : { power: 0.42, from: look.ground.a > 0xd0d0d0 ? 0.92 : 0.82 });
   }
 

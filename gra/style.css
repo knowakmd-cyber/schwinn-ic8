@@ -217,6 +217,17 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .readout { font: 700 5.6rem/5rem var(--head); font-variant-numeric: tabular-nums; }
 .steps { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .35rem; }
 
+/* ---------- zegarek ---------- */
+.sheet .say { font: 700 1.7rem/1.1 var(--head); }
+.battery { display: grid; grid-template-columns: auto 1fr; gap: 1.5rem; align-items: center; } .battery .num { font-size: 6.4rem; font-variant-numeric: tabular-nums; }
+.battery h2 { font-size: 1.75rem; margin-bottom: .5rem; } .battery .meter { height: .9rem; } .battery small { display: block; margin-top: .4rem; color: var(--ink-2); font-size: 1rem; }
+.battery + .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.5rem; }
+.planrow { display: grid; grid-template-columns: 13rem 1fr auto; gap: 1.1rem; align-items: center; } .planrow b { display: block; font-size: 1.2rem; line-height: 1.2; } .planrow small { display: block; color: var(--ink-2); font-size: 1rem; }
+.planrow .big { font: 700 1.6rem/1 var(--head); white-space: nowrap; } .planrow ~ .planrow { opacity: .55; }
+.guide { gap: 1.1rem; } .guide li { max-width: 40rem; } .guide .actions { margin-top: .5rem; } a.btn { color: inherit; text-decoration: none; }
+.inline { display: grid; grid-template-columns: 1fr auto; gap: .6rem; } .inline input { width: 100%; }
+.shape { display: grid; grid-template-columns: auto 1fr; gap: 1.1rem; align-items: center; padding-block: .7rem .8rem; } .shape .num { font-size: 3rem; } .shape b { display: block; font: 700 1.4rem/1.1 var(--head); } .shape small { color: var(--ink-2); font-size: 1rem; }
+
 /* ---------- okna ---------- */
 .dialog { position: fixed; inset: 0; background: rgba(10, 18, 16, .62); display: grid; place-items: center; padding: 2rem; z-index: 20; }
 .dialog > div { background: var(--paper); border-radius: .45rem; padding: 1.8rem 2rem 2rem; max-width: 40rem; width: 100%; display: grid; gap: 1.1rem; max-height: 92dvh; overflow: auto; }

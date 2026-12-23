@@ -7,10 +7,12 @@ import { estimateTime } from './physics.js';
 import { SURFACES, highlights } from './plan.js';
 import { auraName } from './look.js';
 import { DIVISIONS, POINTS, TYPES, leagueRivals } from './rivals.js';
-import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, suggest, fitnessLevel, rampTest } from './training.js';
+import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
+import { current, fit, judge, mayAdd, propose } from './gotowosc.js';
 import { MEDALS } from './ride.js';
 import * as P from './profile.js';
 export { resistance } from './kalibracja.js';
+export { before, watch } from './zegarek.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
@@ -20,7 +22,7 @@ const randomSeed = () => Math.random().toString(36).slice(2, 7);
 
 export const sheet = (app, title, extra, ...body) => h('section.sheet',
   h('header', h('button.btn', { onclick: () => app.back() }, icon('wstecz'), 'Wróć'), h('h1', title), extra), h('div.body', ...body));
-const options = (label, list, value, set) => h('div.pick', h('span', label), h('div.opts', list.map(o =>
+export const options = (label, list, value, set) => h('div.pick', h('span', label), h('div.opts', list.map(o =>
   h('button.opt', { 'aria-pressed': String(o.id === value), disabled: Boolean(o.locked), onclick: () => set(o.id) }, o.name, o.note ? h('small', o.note) : null))));
 const fact = (label, value) => h('div', h('dt', label), h('dd', value));
 
@@ -69,11 +71,11 @@ export function welcome(app, { more = false } = {}) {
 
 // ---------- ekran główny ----------
 export function home(app) {
-  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = suggest(p, now);
+  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = propose(p, now), body = current(p), fresh = body && judge(body);
   const daily = getRoute(P.routeOfDay(p, now)), week = weekKey(now);
   const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now), near = P.closestBadges(p, 1)[0];
   const stage = nextStage(p), table = P.leagueTable(p), raced = Object.keys(p.league.stages).length;
-  const minutes = tip.type === 'trening' ? workoutSeconds(workoutById(tip.workout)) / 60 : tip.type === 'test' ? 15 : tip.type === 'wyscig' ? P.STAGES[stage].minutes : tip.minutes;
+  const minutes = tip.type === 'trening' ? workoutSeconds(fit(workoutById(tip.workout), fresh?.level ?? 2, { bonus: mayAdd(p, now) })) / 60 : tip.type === 'test' ? 15 : tip.type === 'wyscig' ? P.STAGES[stage].minutes : tip.minutes;
   const board = (cls, left, title, note, time, go) => h(`button.board${cls}`, { onclick: go }, left ?? h('span'), h('span', h('h2', title), h('small', note)), h('span.time', time));
   const min = v => [String(Math.round(v)), h('span', ' min')];
   return h('section.home',
@@ -91,6 +93,7 @@ export function home(app) {
       board('', icon('mapa'), 'Nowa trasa', 'Powiedz, ile masz czasu, a gra ją wymyśli', '', () => app.show('route')),
       h('div.links', h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
     h('aside.aside',
+      fresh ? h('button.plate.shape', { onclick: () => app.show('watch') }, h('span.num', body.battery === null ? '–' : String(body.battery)), h('span', h('b', fresh.name), h('small', `Body Battery o ${new Date(body.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`))) : null,
       h('div.plate', h('h3', 'Ten tydzień', h('span', `${doneRides} z ${count(p.goal, 'jazdy', 'jazd', 'jazd')}${weeks ? `, seria: ${count(weeks, 'tydzień', 'tygodnie', 'tygodni')}` : ''}`)),
         weekStrip(app, week, now),
         h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target))))),
@@ -147,7 +150,7 @@ export function route(app, spec) {
 }
 
 // ---------- treningi ----------
-const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h('span.wsteps', { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
+export const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h('span.wsteps', { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
 export function training(app) {
   const { p } = app, ramp = rampTest(p.ftp);
   return sheet(app, 'Treningi', null,
@@ -255,11 +258,11 @@ function monthSum(t, before, goals) {
   return h('div.sec', h('h2', 'Cały miesiąc'), h('dl.monthsum', line('jazdy', 'n', v => num(v)), line('czas', 'sec', hours), line('dystans', 'km', v => `${num(v)} km`), line('w górę', 'up', v => `${num(v)} m`)), goals ? h('p', `Cel tygodnia osiągnięty ${count(goals, 'raz', 'razy', 'razy')}.`) : null);
 }
 function dayPanel(app, d, today) {
-  const tip = d.day === today && !d.n ? suggest(app.p, new Date()) : null;
+  const tip = d.day === today && !d.n ? propose(app.p, new Date()) : null;
   const ride = r => {
     const medals = Object.values(r.medals ?? {}).reduce((a, n) => a + n, 0);
     const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : ''].filter(Boolean).join(', ');
-    return h('div.dayride', h('h3', r.name), h('p', notes), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', num(r.km, 1)), fact('metrów w górę', num(r.up)), fact('średnia moc', `${num(r.avg)} W`), r.hr ? fact('tętno', num(r.hr)) : null));
+    return h('div.dayride', h('h3', r.name), h('p', notes), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', num(r.km, 1)), fact('metrów w górę', num(r.up)), fact('średnia moc', `${num(r.avg)} W`), r.hr ? fact('tętno', num(r.hr)) : null, r.body ? fact('Body Battery na starcie', num(r.body)) : null));
   };
   return h('aside.daypanel', h('h2', longDay(d.day)), d.n ? d.rides.map(ride) : h('p', d.day > today ? 'Ten dzień jest jeszcze przed Tobą.' : tip ? `Dziś jeszcze bez jazdy. Propozycja: ${tip.title}.` : 'Dzień bez jazdy.'), tip ? h('div.actions', h('button.btn.main', { onclick: () => app.startSuggested(tip) }, 'Jedź teraz')) : null);
 }
@@ -298,6 +301,7 @@ export function settings(app) {
       options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
       options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }, { id: 'max', name: 'Najładniej', note: 'dla mocnych urządzeń' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
+      h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', 'Body Battery, HRV i sen dopasują trening tuż przed startem.')),
       h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
       h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), h('button.btn', { onclick: () => file.click() }, 'Wczytaj z pliku'), file), h('small', 'Kopia obejmuje tylko tę osobę. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
       h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
