@@ -4,8 +4,12 @@
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
 import { newProfile } from './profile.js';
 
+/** Zmyślony rower z pokazu: ile watów daje opór r przy kadencji c. */
+export const demoWatts = (r, c) => (3.4 + 0.26 * r) ** 2 * (c / 80) ** 1.7;
+
 export class DemoRider extends EventTarget {
   effort = 0.85;   // ułamek FTP, zmieniany przyciskami na ekranie
+  knob = null;     // { r, c }: w kalibracji jedzie z zadanym oporem i kadencją
   #timer = null;
   #power = 0;
   #cadence = 0;
@@ -43,8 +47,9 @@ export class DemoRider extends EventTarget {
         if (ride.active?.type === 'kontra') goal = this.ftp * 1.08;
       }
     } else if (ride) { goal *= 0.4; cad = 60; }
+    else if (this.knob) { cad = this.knob.c; goal = demoWatts(this.knob.r, this.#cadence); }
     const k = 1 - Math.exp(-dt / 1.6);
-    this.#power += (goal * (1 + 0.05 * noise2(t / 3, 1.5, 5)) - this.#power) * k;
+    this.#power += (goal * (1 + (this.knob && !ride ? 0.01 : 0.05) * noise2(t / 3, 1.5, 5)) - this.#power) * k;
     this.#cadence += (cad + 3 * noise2(t / 4, 8.5, 6) - this.#cadence) * k;
     this.#emit('data', {
       power: Math.round(this.#power), cadence: Math.round(this.#cadence), speed: 0, resistance: null, estimatedResistance: null,
@@ -79,5 +84,6 @@ export function sampleProfile(now = new Date()) {
   const tiers = { dystans: 3, wspinacz: 3, jazdy: 3, seria: 3, dluga: 2, krainy: 2, rytm: 3, wyscigi: 2, podium: 1, sprinter: 2, zajac: 2, moc: 3 };
   for (const [id, tier] of Object.entries(tiers)) p.badges[id] = { tier, day: week };
   p.owned.push('j-blekit'); p.kit.jersey = 'j-blekit';
+  p.opor = { points: [15, 25, 35, 45].map(v => ({ r: v, p: demoWatts(v, 80), c: 80 })), day: shiftWeek(week, -1) };
   return p;
 }

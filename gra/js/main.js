@@ -9,6 +9,7 @@ import { audio } from './audio.js';
 import { getRoute } from './route.js';
 import { leagueRivals, lineup } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
+import { Resistance } from './opor.js';
 import { clamp, dayKey } from './util.js';
 import { h, icon } from './ui.js';
 import * as P from './profile.js';
@@ -32,10 +33,30 @@ const app = {
   save() { if (!this.demo) P.save(this.p); this.applySettings(); },
   applySettings() { audio.on = this.p.settings.sound; audio.voice = this.p.settings.voice; },
 
+  // ---------- osoby ----------
+  /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
+  enter(id) {
+    P.choose(id); this.p = P.load(); this.last = null; S.forget();
+    if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
+    this.applySettings();
+    const news = P.rollLeague(this.p), lost = P.takePending();
+    this.backdrop();
+    if (lost) {
+      const out = P.finishRide(this.p, lost); this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
+      this.show('summary', out, { recovered: true });
+    } else this.show('home');
+    if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => this.show('league'), 'main'], ['Zamknij']]);
+  },
+  /** Pozostałe osoby z tego urządzenia. W pokazie nikogo nie pokazujemy. */
+  others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
+  /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. */
+  back() { this.show(this.p ? 'home' : P.people().length ? 'people' : 'welcome'); },
+
   // ---------- ekrany ----------
   show(name, ...args) {
+    this.onInput = null; if (this.demo) this.demo.knob = null;
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
-    if (name !== 'home' && name !== 'welcome' && this.screen !== name) history.pushState({ name }, '');
+    if (name !== 'home' && (name !== 'welcome' || args.length) && (name !== 'people' || this.p) && this.screen !== name) history.pushState({ name }, '');
     this.screen = name;
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
@@ -44,7 +65,7 @@ const app = {
   linkChip() {
     const { state } = this.link, on = state === 'on' ? '.on' : state === 'busy' ? '.busy' : '';
     const text = this.demo ? 'Pokaz, zakończ' : state === 'on' ? 'Rower połączony' : state === 'busy' ? 'Łączę…' : 'Połącz rower';
-    return h(`button.chip${on}`, { id: 'link', onclick: () => (this.demo ? this.stopDemo() : state === 'on' ? S.dialog('Rower połączony', h('p', this.link.text), [['Zostaw', null, 'main'], ['Rozłącz', () => bike.disconnect()]]) : this.connect()) }, h('span.dot'), icon('bluetooth'), text);
+    return h(`button.chip${on}`, { id: 'link', onclick: () => (this.demo ? this.stopDemo() : state === 'on' ? S.dialog('Rower połączony', h('p', this.link.text), [['Zostaw', null, 'main'], ['Kalibruj opór', () => this.show('resistance')], ['Rozłącz', () => bike.disconnect()]]) : this.connect()) }, h('span.dot'), icon('bluetooth'), text);
   },
   setLink(link) {
     this.link = link;
@@ -66,6 +87,7 @@ const app = {
       audio.step();
       const next = this.afterLink; this.afterLink = null;
       if (next) next();
+      else if (!this.p?.opor && !this.asked) this.askResistance();
     } catch (error) {
       const chose = error.name !== 'NotFoundError';
       S.dialog(chose ? 'Nie udało się połączyć' : 'Nie widać roweru?', h('div.stack', chose ? h('p', error.message) : null, h('ol',
@@ -73,6 +95,12 @@ const app = {
         h('li', 'Włącz Bluetooth i pozwól Chrome na dostęp do urządzeń w pobliżu.'))),
       [['Spróbuj ponownie', () => this.connect(), 'main'], ['Pokaż wszystkie urządzenia', () => this.connect({ showAll: true })], ['Zamknij']]);
     }
+  },
+  /** Raz na uruchomienie: bez kalibracji gra nie zna liczby z pokrętła. */
+  askResistance() {
+    if (!this.p) return;
+    this.asked = true;
+    S.dialog('Rower połączony', h('p', 'Chcesz od razu skalibrować opór? To trzy minuty kręcenia, a potem gra podpowie konkretną liczbę na pokrętle.'), [['Kalibruj opór', () => this.show('resistance'), 'main'], ['Później']]);
   },
   async connectHeart() {
     if (!Bike.supported) return this.connect();
@@ -93,12 +121,13 @@ const app = {
   stopDemo() {
     this.demo.disconnect(); this.demo = null; this.p = this.real; this.last = null;
     this.link = { state: 'off', text: 'Połącz rower' };
-    if (this.p) { this.applySettings(); this.backdrop(); this.show('home'); } else this.show('welcome');
+    if (this.p) { this.applySettings(); this.backdrop(); } this.back();
   },
 
   // ---------- jazda ----------
   feed(data) {
     this.input = data;
+    this.onInput?.(data);
     if (!this.ride) return;
     this.ride.setInput(data);
     // Kadencja bez mocy oznacza, że rower nie wysyła watów.
@@ -140,15 +169,18 @@ const app = {
     const route = opts.route = getRoute(spec), known = p.routes[route.key];
     // W treningu i teście nie ma bram ani premii, liczy się tylko zadana moc.
     if (opts.steps) { route.sprints = []; route.climbs = []; }
+    // Bez własnego rekordu ściga się duch najszybszej osoby z domu.
+    const rival = known?.ghost ? null : P.othersOn(route.key, this.others()).find(o => o.ghost);
     if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });
+    else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
     this.stage.setRoute(route);
     const ride = new Ride(opts);
     this.extra = extra; this.held = false; this.dry = 0;
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
     ride.on('meta', result => this.finish(result));
-    this.hud.open(ride, { demo: Boolean(this.demo) });
-    $('screen').replaceChildren(); this.screen = 'ride'; this.covered = false;
+    this.hud.open(ride, { demo: Boolean(this.demo), knob: Resistance.from(p.opor?.points) });
+    $('screen').replaceChildren(); this.screen = 'ride'; this.covered = false; this.onInput = null;
     history.pushState({ name: 'ride' }, '');
     this.ride = ride;
     if (this.input) ride.setInput(this.input);
@@ -192,10 +224,11 @@ const app = {
     let data = null;
     try { data = JSON.parse(await file.text()); } catch { /* komunikat niżej */ }
     if (data?.v !== 1 || !Array.isArray(data.rides)) return S.dialog('To nie jest kopia Szprychy', h('p', 'Wybierz plik zapisany wcześniej w ustawieniach.'), [['Zamknij']]);
-    S.dialog('Wczytać kopię?', h('p', `Zastąpi obecny postęp. W kopii jest jazd: ${data.rides.length}.`), [['Wczytaj', () => { P.save(data); location.reload(); }, 'main'], ['Zostaw obecny']]);
+    data.opor = P.brake() ?? data.opor;
+    S.dialog('Wczytać kopię?', h('p', `W kopii ${data.name ? `(${data.name}) ` : ''}jest jazd: ${data.rides.length}. Możesz dodać ją jako nową osobę albo zastąpić nią obecny postęp.`), [['Dodaj jako osobę', () => { P.addPerson(data); this.enter(P.current()); }, 'main'], ['Zastąp obecny postęp', () => { P.save(data); this.enter(P.current()); }, 'warn'], ['Anuluj']]);
   },
-  create(f) { this.p = P.newProfile(f); this.save(); navigator.storage?.persist?.(); audio.unlock(); this.backdrop(); this.show('home'); },
-  erase() { P.erase(); location.reload(); },
+  create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
+  async erase() { await P.erase(); location.reload(); },
 
   // ---------- ekran urządzenia ----------
   async fullscreen(toggle) {
@@ -257,21 +290,14 @@ function begin() {
   bike.addEventListener('status', e => { if (!app.demo) app.setLink(e.detail); });
   bike.addEventListener('data', e => { if (!app.demo) app.feed(e.detail); });
 
-  app.p = P.load();
-  if (app.p) { app.stage.setQuality(app.p.settings.quality); app.applySettings(); }
-  const news = app.p && P.rollLeague(app.p), lost = app.p && P.takePending();
-  app.backdrop();
-  if (!app.p) app.show('welcome');
-  else if (lost) {
-    const out = P.finishRide(app.p, lost); app.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
-    app.show('summary', out, { recovered: true });
-  } else app.show('home');
-  if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => app.show('league'), 'main'], ['Zamknij']]);
+  // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
+  const all = P.people();
+  if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); }
   app.stage.warm();
   requestAnimationFrame(t => { last = t; frame(t); veil(false); });
 
   addEventListener('popstate', () => {
-    if (app.ride) { history.pushState({ name: 'ride' }, ''); app.pause(); } else if (app.screen !== 'home' && app.screen !== 'welcome') app.show('home');
+    if (app.ride) { history.pushState({ name: 'ride' }, ''); app.pause(); } else if (app.screen !== 'home' && app.screen !== 'welcome') app.back();
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) app.keep(); else if (app.ride) app.wake(); });
   addEventListener('pointerdown', () => audio.unlock(), { once: true });

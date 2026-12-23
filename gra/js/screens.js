@@ -8,15 +8,16 @@ import { DIVISIONS, POINTS, TYPES, leagueRivals } from './rivals.js';
 import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, suggest, fitnessLevel, rampTest } from './training.js';
 import { MEDALS } from './ride.js';
 import * as P from './profile.js';
+export { resistance } from './kalibracja.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
-const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
+export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
 const estimate = (p, route) => estimateTime(route, p.ftp * 0.72, P.massOf(p));
 const routeLine = route => `${num(route.length / 1000, 1)} km, ${num(route.ascent)} m w górę`;
 const randomSeed = () => Math.random().toString(36).slice(2, 7);
 
-const sheet = (app, title, extra, ...body) => h('section.sheet',
-  h('header', h('button.btn', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć'), h('h1', title), extra), h('div.body', ...body));
+export const sheet = (app, title, extra, ...body) => h('section.sheet',
+  h('header', h('button.btn', { onclick: () => app.back() }, icon('wstecz'), 'Wróć'), h('h1', title), extra), h('div.body', ...body));
 const options = (label, list, value, set) => h('div.pick', h('span', label), h('div.opts', list.map(o =>
   h('button.opt', { 'aria-pressed': String(o.id === value), disabled: Boolean(o.locked), onclick: () => set(o.id) }, o.name, o.note ? h('small', o.note) : null))));
 const fact = (label, value) => h('div', h('dt', label), h('dd', value));
@@ -30,21 +31,38 @@ export function dialog(title, body, buttons) {
   return close;
 }
 
+// ---------- osoby ----------
+const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet) } }); };
+/** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
+export function people(app) {
+  const now = new Date(), all = P.people(), me = app.p && P.current();
+  const last = p => { const r = p.rides.at(-1); return r ? `ostatnio ${shortDay(r.day)}` : 'jeszcze bez jazdy'; };
+  const week = p => { const rs = P.ridesInWeek(p, weekKey(now)); return rs.length ? `W tym tygodniu ${count(rs.length, 'jazda', 'jazdy', 'jazd')}, ${hours(rs.reduce((a, r) => a + r.sec, 0))}` : 'W tym tygodniu bez jazdy'; };
+  return h('section.home.crew', h('div.top', h('div.brand', 'Szprycha'), me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
+    h('div.crewbox', h('h1', 'Kto dziś jedzie?'),
+      h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p))))),
+        h('button.person.add', { onclick: () => app.show('welcome', { more: true }) }, h('span.plus', '+'), h('span', h('h2', 'Nowa osoba'), h('small', 'Własna historia, poziom, liga i trasy'))))));
+}
+
 // ---------- pierwsze uruchomienie ----------
-export function welcome(app) {
-  const f = { name: '', kg: 80, goal: 3 };
-  const kg = h('output', '80 kg'), goals = h('div');
+export function welcome(app, { more = false } = {}) {
+  const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
+  const kg = h('output', '80 kg'), goals = h('div'), colors = h('div.opts');
+  const drawColors = () => colors.replaceChildren(...shirts.map(id => h('button.shirt', { 'aria-pressed': String(id === f.jersey), 'aria-label': P.shopItem(id).name, style: { background: css(P.shopItem(id).color) }, onclick: () => { f.jersey = id; drawColors(); } })));
+  drawColors();
   const step = d => { f.kg = clamp(f.kg + d, 35, 180); kg.textContent = `${f.kg} kg`; };
   const drawGoals = () => goals.replaceChildren(options('Ile jazd w tygodniu?', [2, 3, 4, 5].map(n => ({ id: n, name: String(n) })), f.goal, v => { f.goal = v; drawGoals(); }));
   drawGoals();
+  const go = () => { if (more && !f.name) { const box = document.getElementById('imie'); box.placeholder = 'Wpisz imię lub pseudonim'; box.focus(); return; } app.create(f); };
   return h('section.home', h('div.top', h('div.brand', 'Szprycha')),
     h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
-      h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
-      h('div.field', h('label', { for: 'imie' }, 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
+      more ? h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Nowa osoba'), h('p', { style: { marginTop: '.6rem' } }, 'Będzie mieć osobną historię, poziom, ligę i trasy. Kalibracja oporu jest wspólna, bo rower jest ten sam.'))
+        : h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
+      h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), h('div.stepper', h('button.btn', { onclick: () => step(-1), 'aria-label': 'Mniej' }, '−'), kg, h('button.btn', { onclick: () => step(1), 'aria-label': 'Więcej' }, '+')), h('small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.')),
-      goals,
+      h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals),
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
-      h('div.actions', h('button.btn.main', { onclick: () => app.create(f) }, 'Zaczynamy'), h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz')))));
+      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz')))));
 }
 
 // ---------- ekran główny ----------
@@ -58,6 +76,7 @@ export function home(app) {
   const min = v => [String(Math.round(v)), h('span', ' min')];
   return h('section.home',
     h('div.top', h('div.brand', 'Szprycha'),
+      app.demo ? null : h('button.chip.who', { onclick: () => app.show('people'), 'aria-label': 'Zmień osobę' }, face(p), p.name || 'Osoby'),
       h('div.chip', `Poziom ${lvl.level}`, h('span', { style: { width: '6rem' } }, meter(lvl.into / lvl.need, 'xp'))),
       h('div.chip', icon('moneta'), num(p.coins)),
       app.linkChip(),
@@ -85,16 +104,19 @@ export const nextStage = p => { const i = P.STAGES.findIndex((_, k) => !p.league
 
 // ---------- generator tras ----------
 const pick = { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null };
+/** Po zmianie osoby generator zaczyna od nowa. */
+export function forget() { Object.assign(pick, { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null }); tab = 'kalendarz'; }
 export function route(app, spec) {
   const { p } = app;
   if (spec) Object.assign(pick, { spec, kind: spec.kind, biome: spec.biome, minutes: null });
   else if (!pick.spec) { pick.biome ??= P.openBiomes(p)[Math.floor(Math.random() * P.openBiomes(p).length)]; pick.spec = P.makeSpec(p, pick); }
-  const body = h('div.cols');
+  const body = h('div.cols'), others = app.others();
   const change = part => { Object.assign(pick, part); pick.minutes ??= 30; pick.spec = P.makeSpec(p, pick); draw(); };
   const lvl = P.levelOf(p.xp).level;
   function draw() {
     const r = getRoute(pick.spec), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
     const map = h('canvas'), prof = h('canvas', { style: { height: '6.5rem', background: '#fff' } });
+    const home = P.othersOn(r.key, others), theirs = others.flatMap(o => Object.entries(o.p.routes).filter(([, v]) => v.best).map(([key, v]) => ({ key, v, name: o.name }))).sort((a, b) => (a.v.last < b.v.last ? 1 : -1)).slice(0, 6);
     const recent = Object.entries(p.routes).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, 8);
     const row = (sp, note) => { const q = getRoute(sp); return h('button.row', { style: { gridTemplateColumns: 'auto 1fr auto' }, onclick: () => { Object.assign(pick, { spec: sp, kind: sp.kind, biome: sp.biome, minutes: null }); draw(); body.parentElement.scrollTop = 0; } }, blaze(q), h('span', h('b', q.name), h('small', `${BIOMES[q.biome].name}, ${routeLine(q)}`)), h('span.big', note)); };
     body.replaceChildren(
@@ -104,13 +126,14 @@ export function route(app, spec) {
         options('Gdzie?', Object.entries(BIOMES).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
         h('div.actions', h('button.btn', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną trasę')),
         p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
-        recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null),
+        recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null,
+        theirs.length ? h('div.sec', h('h2', 'Czasy do pobicia'), h('p', 'Trasy innych osób z tego urządzenia.'), h('div.list', theirs.map(t => row(specFromKey(t.key), `${t.name} ${clock(t.v.best)}`)))) : null),
       h('div.preview', map, prof, h('div.info',
         h('h2', blaze(r), r.name),
         h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
-        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null),
+        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
-        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : null,
+        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null,
         h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
           h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych')))));
     requestAnimationFrame(() => { const w = map.parentElement.clientWidth; map.style.height = `${w * 0.36}px`; drawMap(map, r, { width: w, height: w * 0.36 }); drawProfile(prof, r); });
@@ -126,7 +149,7 @@ export function training(app) {
   return sheet(app, 'Treningi', null,
     h('div.stack', { style: { maxWidth: '66rem' } },
       h('div.sec', h('h2', 'Test poziomu'), h('p', `Ok. 15 minut. Zaczynasz lekko od ${ramp[1].watts} W, a co minutę robi się o ${ramp[2].watts - ramp[1].watts} W ciężej. Wynik ustawia trasy, rywali i treningi.`), h('div.actions', { style: { marginTop: '.8rem' } }, h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test'))),
-      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. Opór ustawiasz pokrętłem, gra podpowiada, w którą stronę.`),
+      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'}`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
         h('div.list', WORKOUTS.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', w.why)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start')))))));
 }
 export function askTest(app) {
@@ -270,10 +293,11 @@ export function settings(app) {
       options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),
       options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
       options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
+      h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
       h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
-      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), h('button.btn', { onclick: () => file.click() }, 'Wczytaj z pliku'), file), h('small', 'Postęp jest tylko w tej przeglądarce. Wyczyszczenie jej danych go usunie.')),
+      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), h('button.btn', { onclick: () => file.click() }, 'Wczytaj z pliku'), file), h('small', 'Kopia obejmuje tylko tę osobę. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
       h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
-        app.demo ? null : h('button.btn.warn', { onclick: () => dialog('Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, 'Usuń postęp')))));
+        app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki tej osoby. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
 }
 /** Kilka poprawek FTP jednego dnia zostawia tylko ostatnią. */
 const dedupe = list => list.filter((x, i) => !(x.source === 'reczne' && list[i + 1]?.source === 'reczne' && list[i + 1].day === x.day));

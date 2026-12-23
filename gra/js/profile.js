@@ -10,8 +10,27 @@ import { BIKE_KG } from './physics.js';
 
 const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
+const WHO = 'szprycha.osoba';
+const BRAKE = 'szprycha.opor.v1'; // rower jest wspólny, więc kalibracja też
 
-export function newProfile({ name = '', kg = 80, goal = 3 } = {}) {
+// Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
+let who = localStorage.getItem(WHO) ?? '1';
+const at = (key, id) => (id === '1' ? key : `${key}.${id}`);
+export const current = () => who;
+export function choose(id) { who = id; localStorage.setItem(WHO, id); }
+export const brake = () => { try { return JSON.parse(localStorage.getItem(BRAKE)); } catch { return null; } };
+/** Wszystkie osoby z tego urządzenia, w kolejności dodania: [{ id, p }]. */
+export function people() {
+  const ids = Object.keys(localStorage).filter(k => k === KEY || k.startsWith(`${KEY}.`)).map(k => k.slice(KEY.length + 1) || '1');
+  return ids.map(id => ({ id, p: load(id) })).filter(x => x.p).sort((a, b) => (a.p.created < b.p.created ? -1 : a.p.created > b.p.created ? 1 : a.id < b.id ? -1 : 1));
+}
+/** Zapisuje nową osobę i przełącza na nią. */
+export function addPerson(p) { choose(people().length ? Date.now().toString(36) : '1'); save(p); }
+export const nameOf = (p, i = 0) => p.name || `Kolarz ${i + 1}`;
+/** Najlepsze czasy innych osób na tej trasie, od najszybszego. */
+export const othersOn = (key, others) => others.filter(o => o.p.routes[key]?.best).map(o => ({ name: o.name, best: o.p.routes[key].best, ghost: o.p.routes[key].ghost })).sort((a, b) => a.best - b.best);
+
+export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona' } = {}) {
   const today = dayKey();
   return {
     v: 1, name, kg, goal, created: today,
@@ -20,29 +39,35 @@ export function newProfile({ name = '', kg = 80, goal = 3 } = {}) {
     totals: { km: 0, up: 0, sec: 0, flow: 0, races: 0, wins: 0, podiums: 0, perfect: 0, gold: { sprint: 0, podjazd: 0, zajac: 0, mlynek: 0, kontra: 0 } },
     badges: {}, weeksDone: {}, tasksDone: {}, biomes: {}, favorites: [],
     league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
-    owned: ['j-czerwona', 'r-czarny', 'k-bialy'], kit: { jersey: 'j-czerwona', bike: 'r-czarny', helmet: 'k-bialy' },
+    opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
+    owned: [jersey, 'r-czarny', 'k-bialy'], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy' },
     settings: { sound: true, voice: false, quality: 'auto' },
   };
 }
 
-export function load() {
+export function load(id = who) {
   try {
-    const p = JSON.parse(localStorage.getItem(KEY));
+    const p = JSON.parse(localStorage.getItem(at(KEY, id)));
     if (p?.v !== 1) return null;
     // Pola dodane w nowszej wersji gry dostają wartości domyślne.
     const fresh = newProfile(p);
-    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals } };
+    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, opor: brake() ?? p.opor ?? null };
     return merged;
   } catch { return null; }
 }
-export function save(p) { localStorage.setItem(KEY, JSON.stringify(p)); }
-export function erase() { localStorage.removeItem(KEY); localStorage.removeItem(PENDING); }
+export function save(p) { localStorage.setItem(at(KEY, who), JSON.stringify(p)); if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor)); }
+/** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
+export function erase(id = who) {
+  const p = load(id);
+  localStorage.removeItem(at(KEY, id)); localStorage.removeItem(at(PENDING, id));
+  return p ? run('readwrite', s => { for (const r of p.rides) s.delete(r.id); }).catch(() => {}) : Promise.resolve();
+}
 
 /** Kopia trwającej jazdy, na wypadek zamknięcia przeglądarki. */
-export const keepPending = result => { try { localStorage.setItem(PENDING, JSON.stringify(result)); } catch { /* brak miejsca nie może przerwać jazdy */ } };
-export const clearPending = () => localStorage.removeItem(PENDING);
+export const keepPending = result => { try { localStorage.setItem(at(PENDING, who), JSON.stringify(result)); } catch { /* brak miejsca nie może przerwać jazdy */ } };
+export const clearPending = () => localStorage.removeItem(at(PENDING, who));
 export function takePending() {
-  try { const r = JSON.parse(localStorage.getItem(PENDING)); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
+  try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
 }
 
 export const massOf = p => p.kg + BIKE_KG;

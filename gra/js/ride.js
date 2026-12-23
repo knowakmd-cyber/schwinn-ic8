@@ -23,7 +23,7 @@ export class Ride {
    * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
    * rider: { ftp, mass }, rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
    */
-  constructor({ mode, route, rider, rivals = [], ghost = null, steps = null, best = null }) {
+  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null }) {
     Object.assign(this, { mode, route, rider, ghost, steps, best });
     this.listeners = {};
     this.random = rng(hash(`${route.key}/${Date.now()}`));
@@ -55,7 +55,7 @@ export class Ride {
     if (mode === 'wyscig') this.#placeRace(rivals);
     else if (mode === 'wolna') this.#placeCompanions();
     if (ghost) {
-      this.ghostRider = { id: 'duch', ghost: true, name: 'Twój rekord', color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
+      this.ghostRider = { id: 'duch', ghost: true, name: ghostName, color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
     }
     if (steps) this.totalSec = steps.reduce((a, b) => a + b.sec, 0);
   }

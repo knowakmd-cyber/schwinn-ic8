@@ -152,7 +152,7 @@ function withTip(box, svg, W, points, show) {
 const table = (head, rows) => h('details', h('summary', 'Pokaż liczby'), h('table', h('thead', h('tr', head.map((t, i) => h(i ? 'th.r' : 'th', t)))), h('tbody', rows.map(r => h('tr', r.map((t, i) => h(i ? 'td.r' : 'td', t)))))));
 
 /** Linia w czasie: points [{ label, value }] */
-export function lineChart(points, { unit, digits = 0, label }) {
+export function lineChart(points, { unit, digits = 0, label, head = 'Data' }) {
   const W = 640, H = 250, pad = { l: 46, r: 58, t: 22, b: 30 };
   const vs = points.map(p => p.value), min = Math.min(...vs), max = Math.max(...vs), room = Math.max((max - min) * 0.25, max * 0.06);
   const { svg, Y } = frame(W, H, Math.max(0, min - room), max + room, pad, unit);
@@ -165,7 +165,7 @@ export function lineChart(points, { unit, digits = 0, label }) {
   at.forEach((p, i) => { if ((at.length - 1 - i) % every === 0) svg.append(s('text', { x: p.x, y: H - 9, 'text-anchor': 'middle' }, p.label)); });
   const last = at.at(-1);
   svg.append(s('text', { x: last.x + 10, y: last.y + 5, class: 'val' }, num(last.value, digits)));
-  return h('div', withTip(h('div.chart'), svg, W, at, p => `${p.label}: ${num(p.value, digits)} ${unit}`), table(['Data', unit], points.map(p => [p.label, num(p.value, digits)])));
+  return h('div', withTip(h('div.chart'), svg, W, at, p => `${head === 'Data' ? '' : `${head} `}${p.label}: ${num(p.value, digits)} ${unit}`), table([head, unit], points.map(p => [p.label, num(p.value, digits)])));
 }
 
 /** Słupki tygodni; ptaszek nad słupkiem oznacza osiągnięty cel. */

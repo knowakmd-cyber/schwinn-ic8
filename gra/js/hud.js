@@ -16,9 +16,10 @@ export class Hud {
     this.tags = [0, 1, 2].map(() => { const d = h('div', { hidden: true }); labels.append(d); return d; });
   }
 
-  open(ride, { demo = false } = {}) {
+  open(ride, { demo = false, knob = null } = {}) {
     this.reset();
     this.ride = ride; this.wait = 0;
+    this.knob = knob; this.felt = null; this.advice = null; // opór w skali konsoli, gdy jest kalibracja
     this.random = rng(Date.now() & 0xffff);
     this.quipAt = 25;
     const E = this.E = {};
@@ -28,7 +29,7 @@ export class Hud {
         h('div.watts', el('power', h('b', '0')), h('span', 'W')),
         el('zones', h('div.zone', ZONES.map(() => h('i')))),
         el('zone', h('p.zonename', '')),
-        h('div.pair', h('div', el('cadence', h('b', '0')), h('span', 'obr./min')), h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
+        h(`div.pair${knob ? '.three' : ''}`, h('div', el('cadence', h('b', '0')), h('span', 'obr./min')), knob ? h('div', el('knob', h('b', '–')), h('span', 'opór')) : null, h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
       el('goal', h('section.pl.goal', { hidden: true })),
       h('section.pl.trip',
         h('div.speed', el('speed', h('b', '0')), h('span', ' km/h')),
@@ -42,7 +43,7 @@ export class Hud {
         el('boost', h('button.boost', { hidden: true, onclick: () => ride.useBoost() })),
         h('button', { onclick: () => this.actions.camera(), 'aria-label': 'Zmień kamerę' }, icon('kamera')),
         h('button', { onclick: () => this.actions.pause(), 'aria-label': 'Pauza' }, icon('pauza'))),
-      h('section.pl.hill', h('div.grade', el('grade', h('b', '0%')), el('gradeNote', h('span', 'płasko'))), el('profile', h('div.profile'))),
+      h('section.pl.hill', h('div.grade', el('grade', h('b', '0%')), el('gradeNote', h('span', 'płasko')), knob && !ride.steps ? el('advice', h('span.advice', '')) : null), el('profile', h('div.profile'))),
       el('count', h('div.bigcount', { hidden: true })),
       el('link', h('div.linkbar', { hidden: true })),
     );
@@ -90,15 +91,15 @@ export class Hud {
     ride.on('dopalacz', b => { if (b) A.boost(); });
     ride.on('zapowiedz', s => { A.step(); A.say('Zaraz sprint'); this.toast('Za chwilę sprint', `${s.name}, 200 metrów na pełny gaz`, { sec: 5 }); });
     ride.on('odcinek', s => {
-      if (s.type === 'podjazd') { A.step(); A.say(`Podjazd, średnio ${Math.round(s.grade * 100)} procent`); this.toast(`Podjazd: ${s.name}`, `${num(s.s1 - s.s0)} m, średnio ${num(s.grade * 100, 1)}%. Dokręć opór.`, { sec: 6 }); }
+      if (s.type === 'podjazd') { A.step(); A.say(`Podjazd, średnio ${Math.round(s.grade * 100)} procent`); this.toast(`Podjazd: ${s.name}`, `${num(s.s1 - s.s0)} m, średnio ${num(s.grade * 100, 1)}%. ${this.turn('Dokręć opór', ride.rider.ftp * 0.92, 76)}.`, { sec: 6 }); }
       else { A.start(); this.toast('Sprint!', 'Do niebieskiej bramy'); }
     });
     ride.on('zadanie', t => {
       A.step();
-      const text = { zajac: ['Goń zająca', `Trzymaj ok. ${t.watts} W i zbieraj dukaty`], mlynek: ['Młynek', `Zmniejsz opór i kręć ${t.cad} lub szybciej`], kontra: [`Atakuje ${t.rider?.name}`, 'Siądź na kole i nie odpuszczaj'] }[t.type];
+      const text = { zajac: ['Goń zająca', `Trzymaj ok. ${t.watts} W${this.setting(t.watts, 84)} i zbieraj dukaty`], mlynek: ['Młynek', `${this.turn('Zmniejsz opór', Math.max(ride.me.power, ride.rider.ftp * 0.5), t.cad)} i kręć ${t.cad} lub szybciej`], kontra: [`Atakuje ${t.rider?.name}`, 'Siądź na kole i nie odpuszczaj'] }[t.type];
       A.say(text[0]); this.toast(text[0], text[1], { sec: 5 });
     });
-    ride.on('krok', ({ step, index, watts }) => { A.step(); if (index) this.toast(step.label, `${watts} W, ${clock(step.sec)}`); A.say(`${step.label}, ${watts} watów`); });
+    ride.on('krok', ({ step, index, watts }) => { const set = this.setting(watts, step.cad); A.step(); if (index) this.toast(step.label, `${watts} W${set}, ${clock(step.sec)}`); A.say(`${step.label}, ${watts} watów${set.replace('ok.', 'około')}`); });
     ride.on('wyprzedzenie', ({ rider, up }) => {
       if (ride.time < 12) return;
       if (up) { A.soft(); if (ride.mode === 'wyscig') this.toast('Wyprzedzasz', rider.name, { sec: 2.2 }); }
@@ -118,6 +119,9 @@ export class Hud {
     this.toasts.append(t);
     setTimeout(() => t.remove(), 4200);
   }
+  /** „, opór ok. 42” albo nic, gdy nie ma kalibracji. */
+  setting(watts, cad = 85) { return this.knob ? `, opór ok. ${this.knob.need(watts, cad)}` : ''; }
+  turn(text, watts, cad = 85) { return this.knob ? `${text} do ok. ${this.knob.need(watts, cad)}` : text; }
   setLink(text) { put(this.E.link, text ?? ''); show(this.E.link, Boolean(text)); }
 
   update(dt, stage, force = false) {
@@ -139,9 +143,20 @@ export class Hud {
     put(E.gradeNote, grade > 6 ? 'stromo' : grade > 2.5 ? 'pod górę' : grade > 1 ? 'lekko w górę' : grade < -1.5 ? 'w dół' : 'płasko');
     put(E.mult, `×${ride.multiplier}`); E.mult.classList.toggle('x3', ride.multiplier === 3);
     scale(E.flowBar, ride.flow / 100); put(E.xp, `${num(Math.round(ride.xp))} pkt`); put(E.coins, num(ride.coins));
+    if (this.knob) this.#resistance(grade / 100);
     this.#boost(); this.#goal(); this.#count();
     if (!ride.steps) { this.#rank(); this.#marks(); }
     else { const p = clamp(ride.time / this.total, 0, 1); scale(this.done, p); this.#mark(0, p, 0.05); }
+  }
+
+  /** Bieżący opór i podpowiedź do nachylenia. Liczby zmieniają się dopiero przy wyraźnej różnicy. */
+  #resistance() {
+    const { ride, E, knob } = this, { me } = ride, r = me.cadence >= 45 ? knob.read(me.power, me.cadence) : null;
+    this.felt = r === null ? null : this.felt === null ? r : this.felt + (r - this.felt) * 0.3;
+    if (this.felt === null) { this.shown = null; put(E.knob, '–'); } else if (this.shown == null || Math.abs(this.felt - this.shown) > 0.7) { this.shown = Math.round(this.felt); put(E.knob, String(this.shown)); }
+    if (!E.advice) return;
+    const { route } = ride, ahead = (route.heightAt(Math.min(me.s + 70, route.length)) - route.heightAt(me.s)) / 70, want = knob.terrain(ride.rider.ftp, ahead);
+    if (this.advice === null || Math.abs(want - this.advice) >= 3) { this.advice = want; put(E.advice, `ustaw ok. ${want}`); }
   }
 
   #boost() {
@@ -170,11 +185,11 @@ export class Hud {
       put(E.gHead, `${t.label}: ${num(t.watts)} W`); put(E.gRight, clock(Math.max(0, t.left)));
       const r = me.power / t.watts;
       needle(0.5 + (r - 1) * 1.2);
-      const low = r < 0.9, high = r > 1.12;
+      const low = r < 0.9, high = r > 1.12, cad = t.cad ?? 84, want = this.knob?.need(t.watts, cad), more = this.turn('Dokręć opór', t.watts, cad), less = this.turn('Zmniejsz opór', t.watts, cad);
       put(E.gSay, a?.type === 'zajac' ? (a.s - me.s > 22 ? 'Zając ucieka, przyspiesz' : low ? 'Trochę mocniej' : 'Świetnie, zbieraj dukaty')
-        : low ? (t.cad && me.cadence < t.cad - 7 ? 'Kręć szybciej' : 'Dokręć opór') : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 ? 'Kręć wolniej' : 'Zmniejsz opór') : 'Dobrze, trzymaj tak');
+        : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : 'Dobrze, trzymaj tak');
       const next = ride.steps?.[ride.stepIndex + 1];
-      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${next.label}, ${num(next.pct * ride.rider.ftp)} W` : t.cad ? `kadencja ok. ${t.cad}` : '');
+      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${this.knob ? '' : `${next.label}, `}${num(next.pct * ride.rider.ftp)} W${this.setting(next.pct * ride.rider.ftp, next.cad)}` : t.cad ? `kadencja ok. ${t.cad}` : '');
     } else if (kind === 'mlynek') {
       put(E.gHead, `Młynek: ${a.cad} obr./min`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
       needle(0.5 + (me.cadence - a.cad - 4) / 40);
@@ -256,5 +271,5 @@ export class Hud {
       tag.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`;
     });
   }
-  reset() { this.span = null; this.pw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
+  reset() { this.shown = null; this.span = null; this.pw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
 }
