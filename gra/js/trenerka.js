@@ -88,7 +88,11 @@ export function figure({ mood = 'spokoj', pose = 'spokoj', part = 'cala', solo =
     const H = halina();
     if (H) {
       box.classList.add('zywa'); H[still() ? 'still' : 'show'](box, { mood, pose, part, solo });
-      H.onLost = () => { const last = H.box ?? box; last.classList.remove('zywa'); sketch(last, { mood: H.mood, pose: H.pose, part: H.part ?? part }); };
+      H.onLost = () => {
+        const last = H.box ?? box, look = { mood: H.mood, pose: H.pose, part: H.part ?? part };
+        last.classList.remove('zywa'); sketch(last, look);
+        H.onBack = () => { if (!last.isConnected) return; last.replaceChildren(); last.classList.add('zywa'); H[still() ? 'still' : 'show'](last, { ...look, solo }); };
+      };
       if (solo && !still()) H.grab(box);
       return box;
     }

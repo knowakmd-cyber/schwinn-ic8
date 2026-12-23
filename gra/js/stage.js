@@ -68,7 +68,7 @@ export class Stage {
     this.#applyDetail(); this.resize();
   }
   #applyDetail() {
-    if (this.mode === 'auto' && this.avg) localStorage.setItem('szprycha.obraz', `${this.level},${this.detail}${this.heavy ? `,${this.heavy}` : ''}`);
+    if (this.mode === 'auto' && this.avg) try { localStorage.setItem('szprycha.obraz', `${this.level},${this.detail}${this.heavy ? `,${this.heavy}` : ''}`); } catch { /* pełna pamięć nie może zatrzymać obrazu */ }
     this.setDetail(this.detail);
   }
   setDetail(detail) {

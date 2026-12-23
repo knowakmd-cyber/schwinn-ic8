@@ -32,6 +32,14 @@
 <main id="screen"></main>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div id="veil"><p id="veilText">Wytyczam trasę…</p></div>
+<script>
+// Gdy gra nie wstanie, zasłona ma to powiedzieć, zamiast czekać bez końca.
+(function () {
+  var say = function (text) { if (!window.szprycha) document.getElementById('veilText').textContent = text; };
+  addEventListener('error', function () { say('Nie udało się wczytać gry. Sprawdź internet i odśwież stronę.'); });
+  setTimeout(function () { say('Wczytywanie trwa dłużej niż zwykle. Jeśli nic się nie zmieni, sprawdź internet i odśwież stronę.'); }, 20000);
+})();
+</script>
 <noscript>Ta gra potrzebuje JavaScriptu.</noscript>
 <script type="module" src="js/main.js" onerror="document.getElementById('veilText').textContent='Nie udało się wczytać gry. Sprawdź internet i odśwież stronę.'"></script>
 </body>

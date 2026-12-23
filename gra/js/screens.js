@@ -1,7 +1,7 @@
 // Ekrany poza jazdą. Każda funkcja dostaje app i zwraca element do pokazania.
 
 import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
-import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart } from './ui.js';
+import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { estimateTime } from './physics.js';
 import { SURFACES, highlights } from './plan.js';
@@ -31,11 +31,10 @@ export const options = (label, list, value, set) => h('div.pick', h('span', labe
   h('button.opt', { 'aria-pressed': String(o.id === value), disabled: Boolean(o.locked), onclick: () => set(o.id) }, o.name, o.note ? h('small', o.note) : null))));
 const fact = (label, value) => h('div', h('dt', label), h('dd', value));
 
-export function dialog(title, body, buttons) {
-  const box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
-  const close = () => box.remove();
+/** cancel: co zrobić, gdy okno zamknie przycisk wstecz na tablecie. */
+export function dialog(title, body, buttons, cancel = null) {
+  const box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title }), close = popup(box, cancel);
   box.append(h('div', h('h2', title), body, h('div.actions', buttons.map(([text, fn, cls = '']) => h(`button.btn${cls ? `.${cls}` : ''}`, { onclick: () => { close(); fn?.(); } }, text)))));
-  document.body.append(box);
   box.querySelector('.btn')?.focus({ preventScroll: true });
   return close;
 }
@@ -63,12 +62,13 @@ export function welcome(app, { more = false } = {}) {
   const drawGoals = () => goals.replaceChildren(options('Ile jazd w tygodniu?', [2, 3, 4, 5].map(n => ({ id: n, name: String(n) })), f.goal, v => { f.goal = v; drawGoals(); }));
   drawGoals();
   const go = () => { if (more && !f.name) { const box = document.getElementById('imie'); box.placeholder = 'Wpisz imię lub pseudonim'; box.focus(); return; } app.create(f); };
-  return h('section.home', h('div.top', h('div.brand', 'Szprycha')),
+  return h('section.home.start', h('div.top', h('div.brand', 'Szprycha')),
     h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
       more ? h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Nowa osoba'), h('p', { style: { marginTop: '.6rem' } }, 'Będzie mieć osobną historię, poziom, ligę i trasy. Kalibracja oporu jest wspólna, bo rower jest ten sam.'))
         : h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
-      h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
-      h('div.field', h('span', 'Ile ważysz?'), h('div.stepper', h('button.btn', { onclick: () => step(-1), 'aria-label': 'Mniej' }, '−'), kg, h('button.btn', { onclick: () => step(1), 'aria-label': 'Więcej' }, '+')), h('small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.')),
+      h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
+      h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
+      h('p.small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.'),
       h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals),
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
       h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz'), backupButton(app, 'Mam kopię postępu')]))));
@@ -127,7 +127,9 @@ export function route(app, spec) {
   if (spec) Object.assign(pick, { spec, kind: spec.kind, biome: spec.biome, minutes: null });
   else if (!pick.spec) { pick.biome ??= P.openBiomes(p)[Math.floor(Math.random() * P.openBiomes(p).length)]; pick.spec = P.makeSpec(p, pick); }
   const body = h('div.cols'), others = app.others();
-  const change = part => { Object.assign(pick, part); pick.minutes ??= 30; pick.spec = P.makeSpec(p, pick); draw(); };
+  // Przy trasie wziętej z listy albo dnia za punkt wyjścia służy jej własna długość.
+  const TIMES = [15, 20, 30, 45, 60, 90], about = () => { const m = estimate(p, getRoute(pick.spec)) / 60; return TIMES.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a)); };
+  const change = part => { pick.minutes ??= about(); Object.assign(pick, part); pick.spec = P.makeSpec(p, pick); draw(); };
   const lvl = P.levelOf(p.xp).level;
   function draw() {
     const r = getRoute(pick.spec), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
@@ -137,25 +139,25 @@ export function route(app, spec) {
     const row = (sp, note) => { const q = getRoute(sp); return h('button.row', { style: { gridTemplateColumns: 'auto 1fr auto' }, onclick: () => { Object.assign(pick, { spec: sp, kind: sp.kind, biome: sp.biome, minutes: null }); draw(); body.parentElement.scrollTop = 0; } }, blaze(q), h('span', h('b', q.name), h('small', `${BIOMES[q.biome].name}, ${routeLine(q)}`)), h('span.big', note)); };
     body.replaceChildren(
       h('div.stack',
-        options('Ile masz czasu?', [15, 20, 30, 45, 60, 90].map(n => ({ id: n, name: `${n} min` })), pick.minutes, v => change({ minutes: v })),
+        options('Ile masz czasu?', TIMES.map(n => ({ id: n, name: `${n} min` })), pick.minutes, v => change({ minutes: v })),
         options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: suits(pick.biome, id) ? k.hint : 'poza miastem', locked: !suits(pick.biome, id) })), pick.kind, v => change({ kind: v })),
         options('Gdzie?', Object.entries(BIOMES).filter(([id]) => !isCity(id)).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
         options('Albo w mieście', CITIES.map(id => { const { have, all } = P.cardsOf(p, id); return { id, name: BIOMES[id].name, note: have === all ? 'komplet pocztówek' : `${have} z ${all} pocztówek` }; }), pick.biome, v => change({ biome: v, kind: suits(v, pick.kind) ? pick.kind : 'pagorki' })),
-        h('div.actions', h('button.btn', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną trasę')),
         p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
         recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null,
         theirs.length ? h('div.sec', h('h2', 'Czasy do pobicia'), h('p', 'Trasy innych osób z tego urządzenia.'), h('div.list', theirs.map(t => row(specFromKey(t.key), `${t.name} ${clock(t.v.best)}`)))) : null),
       h('div.preview', map, prof, h('div.info',
         h('h2', blaze(r), r.name),
         h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
+        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
+        h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
+          h('button.btn.line', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną'),
+          h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Do ulubionych')),
         r.scenes.length ? h('p', `${capital(auraName(r.biome, r.aura))}. Po drodze: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
         toCollect(p, r),
-        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
         r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,
-        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null,
-        h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
-          h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych')))));
+        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null)));
     requestAnimationFrame(() => { const w = map.parentElement.clientWidth; map.style.height = `${w * 0.36}px`; drawMap(map, r, { width: w, height: w * 0.36 }); drawProfile(prof, r); });
   }
   draw();
@@ -318,13 +320,17 @@ function backupButton(app, text) {
 }
 export function settings(app) {
   const { p } = app, S = p.settings, redo = () => { app.save(); app.show('settings'); };
-  const stepper = (label, value, unit, change) => h('div.field', h('span', label), h('div.stepper', h('button.btn', { onclick: () => change(-1), 'aria-label': `${label}: mniej` }, '−'), h('output', `${value} ${unit}`), h('button.btn', { onclick: () => change(1), 'aria-label': `${label}: więcej` }, '+')));
+  let later = 0;
+  const number = (label, unit, read, change) => {
+    const out = h('output', `${read()} ${unit}`);
+    return h('div.field', h('span', label), stepper(out, d => { change(d); out.textContent = `${read()} ${unit}`; clearTimeout(later); later = setTimeout(() => { if (app.p === p) app.save(); }, 250); }, { less: `${label}: mniej`, more: `${label}: więcej` }));
+  };
   const yes = [{ id: true, name: 'Tak' }, { id: false, name: 'Nie' }];
   return sheet(app, 'Ustawienia', null, h('div.cols',
     h('div.stack',
       h('div.field', h('label', { for: 'imie' }, 'Podpis'), h('input', { id: 'imie', type: 'text', maxlength: '16', value: p.name, autocomplete: 'off', onchange: e => { p.name = e.target.value.trim(); app.save(); } })),
-      stepper('Waga', p.kg, 'kg', d => { p.kg = clamp(p.kg + d, 35, 180); redo(); }),
-      stepper('FTP', p.ftp, 'W', d => { P.setFtp(p, null, p.ftp + d * 5, 'reczne'); p.ftpHistory = dedupe(p.ftpHistory); redo(); }),
+      number('Waga', 'kg', () => p.kg, d => { p.kg = clamp(p.kg + d, 35, 180); }),
+      number('FTP', 'W', () => p.ftp, d => { P.setFtp(p, null, p.ftp + d * 5, 'reczne'); p.ftpHistory = dedupe(p.ftpHistory); }),
       options('Jazd w tygodniu', [2, 3, 4, 5, 6].map(n => ({ id: n, name: String(n) })), p.goal, v => { p.goal = v; redo(); })),
     h('div.stack',
       options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),

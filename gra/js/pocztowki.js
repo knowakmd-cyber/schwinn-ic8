@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { count } from './util.js';
-import { h, icon } from './ui.js';
+import { h, icon, popup } from './ui.js';
 import { BIOMES } from './route.js';
 import { bridge, structure } from './budowle.js';
 import { model } from './props.js';
@@ -108,7 +108,7 @@ const dated = day => { const [y, m, d] = day.split('-').map(Number); return `${d
 
 // ---------- ekran ----------
 function bigger(app, id) {
-  const q = LANDMARKS[id], box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': q.name }), close = () => box.remove();
+  const q = LANDMARKS[id], box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': q.name }), close = popup(box);
   box.append(h('div', h('h2', q.name), h('div.postcard', picture(app, id)), h('p', q.line), h('div.actions', h('button.btn.main', { onclick: close }, 'Zamknij'))));
   document.body.append(box); box.querySelector('.btn').focus({ preventScroll: true });
 }

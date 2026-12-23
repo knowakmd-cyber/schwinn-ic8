@@ -68,8 +68,8 @@ export const kindName = kind => LABEL[kind] ?? LADDERS[kind].name(LADDERS[kind].
 /** Rodzaj przejechanej jazdy w języku planu. */
 const kindOf = r => (r.workout ? kindOfId(r.workout) : r.mode === 'wolna' ? 'trasa' : r.mode);
 const wasHard = r => (r.eased ? false : HARD.has(kindOf(r)) || r.intensity >= 0.85);
-/** Trening przerwany przed 60% czasu nie zalicza jazdy z planu. */
-const cutShort = r => Boolean(r.workout) && r.accuracy === undefined && r.sec < workoutSeconds(workoutById(r.workout)) * (r.eased ? 0.4 : 0.6);
+/** Trening przerwany przed 60% czasu i test bez wyniku nie zaliczają jazdy z planu. */
+const cutShort = r => Boolean(r.cut) || Boolean(r.workout) && r.accuracy === undefined && r.sec < workoutSeconds(workoutById(r.workout)) * (r.eased ? 0.4 : 0.6);
 
 /** Najwyższy zdobyty stopień, który mieści się w czasie tej osoby. */
 export function workoutFor(p, kind, minutes = coach(p).minutes) {
@@ -120,7 +120,7 @@ export function sessions(p, plan = weekPlan(p)) {
   const out = plan.list.map(s => ({ ...s, ride: null }));
   const take = (r, test) => { const s = out.find(x => !x.ride && test(x)); if (s) s.ride = r; return Boolean(s); };
   const rides = P.ridesInWeek(p, plan.week).filter(r => P.countsForGoal(r) && !cutShort(r));
-  for (const r of rides.filter(q => !take(q, s => s.kind === kindOf(q)))) take(r, s => s.kind !== 'test' && HARD.has(s.kind) === wasHard(r));
+  for (const r of rides.filter(q => !take(q, s => s.kind === kindOf(q)))) take(r, s => s.kind === 'start' || (s.kind !== 'test' && HARD.has(s.kind) === wasHard(r))); // na poznanie roweru wystarcza dowolna jazda
   return out;
 }
 /** Zamienia jazdę z planu na lżejszą. */
@@ -355,7 +355,8 @@ export const skillLine = s => `${SKILLS[s.kind]}: stopień ${s.to} z 10`;
 
 function verdict(p, ride, out, now) {
   const r = rng(hash(`ocena/${ride.id}`)), res = out.coach, say = [], kind = kindOf(ride), acc = ride.accuracy === undefined ? null : Math.round(ride.accuracy * 100);
-  if (ride.mode === 'test' && out.ftp) say.push(out.ftp.first ? `Mamy punkt wyjścia: ${out.ftp.after} W. Od dziś plan jest naprawdę Twój.` : out.ftp.after > out.ftp.before ? `Z ${out.ftp.before} na ${out.ftp.after} W. To zasługa każdej spokojnej jazdy, nie tylko tych mocnych.` : 'Wynik nie wzrósł, i to też jest informacja. Najpierw trochę odpoczniemy, potem wrócimy do progów.');
+  if (ride.cut && !out.ftp) say.push('Test przerwany przed końcem, więc FTP zostaje bez zmian. Test kończy się sam, gdy brakuje Ci sił na kolejny stopień.');
+  else if (ride.mode === 'test' && out.ftp) say.push(out.ftp.first ? `Mamy punkt wyjścia: ${out.ftp.after} W. Od dziś plan jest naprawdę Twój.` : out.ftp.after > out.ftp.before ? `Z ${out.ftp.before} na ${out.ftp.after} W. To zasługa każdej spokojnej jazdy, nie tylko tych mocnych.` : 'Wynik nie wzrósł, i to też jest informacja. Najpierw trochę odpoczniemy, potem wrócimy do progów.');
   else if (ride.sec < 480) say.push('Krótko, ale lepiej tak niż wcale. Do planu liczą się jazdy od ośmiu minut.');
   else if (ride.workout && acc === null && !cutShort(ride)) say.push(`Zrobione ${Math.min(99, Math.round((ride.sec / workoutSeconds(workoutById(ride.workout))) * 100))}% treningu, więc do planu się liczy.`);
   else if (ride.workout && acc === null) say.push('Przerwany trening to nie porażka. Następnym razem zacznij od niższej mocy, a dokończysz.');

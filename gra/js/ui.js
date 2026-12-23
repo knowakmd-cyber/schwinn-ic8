@@ -80,6 +80,36 @@ export function medal(level) {
 const GRADES = [[0.015, '#8fa39b'], [0.03, '#ffc9a3'], [0.045, '#ff9f66'], [0.06, '#f2703a'], [0.08, '#cf4720'], [1, '#96270f']];
 export const gradeColor = g => GRADES.find(([max]) => g <= max)[1];
 
+// ---------- liczba z przyciskami − i + ----------
+/** Przytrzymany przycisk powtarza krok coraz szybciej, więc zmiana o dwadzieścia nie wymaga dwudziestu dotknięć. */
+function stepButton(sign, label, step, disabled) {
+  let timer = 0, held = false;
+  const stop = () => clearTimeout(timer);
+  const repeat = wait => { timer = setTimeout(() => { if (!b.isConnected || b.disabled) return; held = true; step(); repeat(Math.max(50, wait * 0.88)); }, wait); };
+  const b = h('button.btn', {
+    'aria-label': label, disabled, onpointerdown: () => { held = false; stop(); timer = setTimeout(() => repeat(130), 320); },
+    onpointerup: stop, onpointerleave: stop, onpointercancel: stop, oncontextmenu: e => e.preventDefault(),
+    onclick: () => { stop(); if (!held) step(); held = false; },
+  }, sign);
+  return b;
+}
+export const stepper = (value, change, { big = false, less = 'Mniej', more = 'Więcej', disabled = false } = {}) =>
+  h(`div.stepper${big ? '.big' : ''}`, stepButton('−', less, () => change(-1), disabled), value, stepButton('+', more, () => change(1), disabled));
+
+// ---------- okna nad ekranem ----------
+const windows = [];
+let onWindows = null;
+/** Kto chce wiedzieć, że okno się otworzyło albo zamknęło. */
+export const watchWindows = fn => { onWindows = fn; };
+export const topWindow = () => windows.at(-1) ?? null;
+/** Pokazuje okno. Zwraca funkcję, która je zamyka. cancel: co zrobić, gdy zamknie je przycisk wstecz albo Escape. */
+export function popup(box, cancel = null) {
+  const w = { cancel: () => { close(); cancel?.(); } };
+  const close = () => { const i = windows.indexOf(w); if (i < 0) return; windows.splice(i, 1); box.remove(); onWindows?.(); };
+  windows.push(w); document.body.append(box); onWindows?.();
+  return close;
+}
+
 export function drawProfile(canvas, route, { height, width } = {}) {
   const ratio = Math.min(devicePixelRatio || 1, 2), w = width ?? canvas.clientWidth, hgt = height ?? canvas.clientHeight;
   canvas.width = Math.max(1, Math.round(w * ratio)); canvas.height = Math.max(1, Math.round(hgt * ratio));

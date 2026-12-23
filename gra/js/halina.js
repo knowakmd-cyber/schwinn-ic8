@@ -184,6 +184,7 @@ class Halina {
     const canvas = this.canvas = document.createElement('canvas'), R = this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     R.setClearColor(0, 0); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; this.onLost?.(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.size = 0; this.onBack?.(); }); // po długim uśpieniu tabletu grafika wraca
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(20, 0.76, 2, 20);
     const key = new THREE.DirectionalLight(0xfff0d8, 2.5), rim = new THREE.DirectionalLight(0xbfe0ff, 1.7), warm = new THREE.DirectionalLight(0xffc890, 0.5);
     key.position.set(-2.6, 5.2, 5); rim.position.set(2.4, 3.6, -4); warm.position.set(4, 1.2, 2.5); key.target.position.set(0, 1.5, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 3; key.shadow.normalBias = 0.02; key.shadow.bias = -0.0008;

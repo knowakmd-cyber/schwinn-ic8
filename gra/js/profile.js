@@ -66,7 +66,12 @@ export function load(id = who) {
     return merged;
   } catch { return null; }
 }
-export function save(p) { localStorage.setItem(at(KEY, who), JSON.stringify(p)); if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor)); }
+/** Gdy brakuje miejsca, ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
+export function save(p) {
+  const put = () => localStorage.setItem(at(KEY, who), JSON.stringify(p));
+  try { put(); } catch { clearPending(); trimGhosts(p, 8); put(); }
+  if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
+}
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const p = load(id);
@@ -74,9 +79,16 @@ export function erase(id = who) {
   return p ? run('readwrite', s => { for (const r of p.rides) s.delete(r.id); }).catch(() => {}) : Promise.resolve();
 }
 
-/** Kopia trwającej jazdy, na wypadek zamknięcia przeglądarki. */
-export const keepPending = result => { try { localStorage.setItem(at(PENDING, who), JSON.stringify(result)); } catch { /* brak miejsca nie może przerwać jazdy */ } };
-export const clearPending = () => localStorage.removeItem(at(PENDING, who));
+/** Kopia trwającej jazdy, na wypadek zamknięcia przeglądarki. Pamięta porę, żeby odzyskana jazda trafiła do właściwego dnia. */
+export const keepPending = (result, now = Date.now()) => { try { const { samples, ...rest } = result; localStorage.setItem(at(PENDING, who), `${JSON.stringify({ ...rest, at: now }).slice(0, -1)},"samples":${asText(samples)}}`); } catch { /* brak miejsca nie może przerwać jazdy */ } };
+/** Próbki tej samej jazdy tylko się dopisują, więc zapis co pół minuty nie szarpie obrazem nawet po dwóch godzinach. */
+let memo = null;
+function asText(list) {
+  if (memo?.list !== list || memo.n > list.length) memo = { list, n: 0, text: '' };
+  for (; memo.n < list.length; memo.n++) memo.text += (memo.n ? ',' : '') + JSON.stringify(list[memo.n]);
+  return `[${memo.text}]`;
+}
+export function clearPending() { memo = null; localStorage.removeItem(at(PENDING, who)); }
 export function takePending() {
   try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
 }
@@ -187,9 +199,9 @@ const TASKS = [
   { id: 'sprinty', name: n => `Zdobądź ${n} medale za sprinty`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.sprint ?? 0), 0), target: () => 3 },
   { id: 'zajac', name: n => `Dogoń zająca ${n} razy`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.zajac ?? 0), 0), target: () => 3 },
   { id: 'nowe', name: n => `Odkryj ${n} nowe trasy`, unit: '', value: rs => rs.filter(r => r.newRoute).length, target: () => 2 },
-  { id: 'wyscig', name: () => 'Przejedź etap ligi', unit: '', value: rs => rs.filter(r => r.mode === 'wyscig').length, target: () => 1 },
+  { id: 'wyscig', name: () => 'Przejedź etap ligi', unit: '', value: rs => rs.filter(r => r.mode === 'wyscig' && r.place).length, target: () => 1 },
   { id: 'rytm', name: n => `Jedź ${n} minut w rytmie ×3`, unit: 'min', value: rs => rs.reduce((a, r) => a + (r.flow ?? 0) / 60, 0), target: p => p.goal * 5 },
-  { id: 'trening', name: () => 'Zrób jeden trening', unit: '', value: rs => rs.filter(r => r.mode === 'trening').length, target: () => 1 },
+  { id: 'trening', name: () => 'Zrób jeden trening', unit: '', value: rs => rs.filter(r => r.mode === 'trening' && r.accuracy !== undefined).length, target: () => 1 },
 ];
 const round = (v, to) => Math.max(to, Math.round(v / to) * to);
 export function weeklyTasks(p, week = weekKey()) {
@@ -233,7 +245,7 @@ export function badgeState(p, b) {
 /** Odznaki najbliżej zdobycia. */
 export const closestBadges = (p, n) => BADGES.map(b => badgeState(p, b)).filter(s => s.next !== null).sort((a, b) => b.share - a.share).slice(0, n);
 
-function awardBadges(p) {
+export function awardBadges(p, day = dayKey()) {
   const fresh = [];
   for (const b of BADGES) {
     const value = b.value(p) + 1e-6;
@@ -242,7 +254,7 @@ function awardBadges(p) {
       tier++;
       fresh.push({ badge: b, tier, title: b.names?.[tier - 1] ?? b.name });
     }
-    if (tier) p.badges[b.id] = { tier, day: p.badges[b.id]?.tier === tier ? p.badges[b.id].day : dayKey() };
+    if (tier) p.badges[b.id] = { tier, day: p.badges[b.id]?.tier === tier ? p.badges[b.id].day : day };
   }
   return fresh;
 }
@@ -412,8 +424,11 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   }
 
   // FTP: z testu albo z długiego mocnego odcinka
-  if (result.mode === 'test' && result.rampMinute > 60 && result.reason !== 'zapis') setFtp(p, out, ftpFromRamp(result.rampMinute), 'test', day);
+  // Test przerwany w połowie mógłby mocno zaniżyć FTP, dlatego liczy się tylko wtedy, gdy je podnosi.
+  const tested = result.mode === 'test' && result.rampMinute > 60 ? ftpFromRamp(result.rampMinute) : 0;
+  if (tested && (result.reason === 'test' || tested > p.ftp)) setFtp(p, out, tested, 'test', day);
   else {
+    if (result.mode === 'test') ride.cut = true;
     const hint = Math.round(Math.max(ride.p1200 * 0.93, ride.p300 * 0.8));
     if (hint > p.ftp * 1.01) setFtp(p, out, hint, p.ftpSource === 'szacunek' ? 'szacunek' : 'jazda', day);
   }
@@ -495,9 +510,9 @@ function ghostOf(samples) {
   for (const s of samples) if (s.t >= next) { out.push(Math.round(s.s)); next += 5; }
   return out;
 }
-function trimGhosts(p) {
+function trimGhosts(p, keep = 60) {
   const list = Object.values(p.routes).filter(r => r.ghost).sort((a, b) => (a.last < b.last ? 1 : -1));
-  for (const r of list.slice(60)) delete r.ghost;
+  for (const r of list.slice(keep)) delete r.ghost;
 }
 
 export const routeFor = spec => getRoute(spec);
@@ -523,8 +538,9 @@ export const loadSamples = id => run('readonly', s => s.get(id));
 
 // ---------- kopia postępu: wszystkie osoby naraz, na nowy tablet albo do przyszłej aplikacji ----------
 /** Połączeń z zegarkami celowo tu nie ma, bo zawierają kod dostępu. */
-export async function backup() {
-  const all = people(), rows = {};
+/** now: bieżąca osoba prosto z gry, bo przy braku miejsca zapis w przeglądarce może być starszy. */
+export async function backup(now = null) {
+  const all = people().map(x => (now && x.id === who ? { ...x, p: now } : x)), rows = {};
   for (const { p } of all) for (const r of p.rides) { const s = await loadSamples(r.id).catch(() => null); if (s) rows[r.id] = s; }
   return { v: 2, app: 'szprycha', made: new Date().toISOString(), brake: brake(), people: all.map(x => x.p), rows };
 }

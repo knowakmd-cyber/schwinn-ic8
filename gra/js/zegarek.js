@@ -1,7 +1,7 @@
 // Zegarek Garmin: pobranie danych przez pośrednika, ekran przed treningiem i ekran połączenia.
 
 import { clamp, dayKey, num } from './util.js';
-import { h, meter } from './ui.js';
+import { h, meter, stepper } from './ui.js';
 import { workoutById, workoutSeconds } from './training.js';
 import { HRV, current, fit, judge, mayAdd } from './gotowosc.js';
 import { dialog, options, sheet, stepBars } from './screens.js';
@@ -64,10 +64,12 @@ export function before(app, cfg) {
   }
   function manual() {
     const value = h('output', r?.battery === null || !r ? '?' : String(r.battery));
-    const set = part => { r = { battery: null, hrv: null, sleep: null, ...(r?.source === 'reczne' ? r : {}), at: Date.now(), source: 'reczne', ...part }; draw(); };
-    const step = d => set({ battery: clamp((r?.battery ?? 50 - d) + d, 5, 100) });
+    const put = part => { r = { battery: null, hrv: null, sleep: null, ...(r?.source === 'reczne' ? r : {}), at: Date.now(), source: 'reczne', ...part }; };
+    const set = part => { put(part); draw(); };
+    // Przy samej liczbie lewa strona zostaje na miejscu, żeby działało przytrzymanie przycisku.
+    const step = d => { put({ battery: clamp((r?.battery ?? 50 - d) + d, 5, 100) }); value.textContent = String(r.battery); right.replaceChildren(...plan().filter(Boolean)); };
     return [
-      h('div.pick', h('span', 'Body Battery z zegarka'), h('div.stepper.big', h('button.btn', { 'aria-label': 'Mniej', onclick: () => step(-5) }, '−'), value, h('button.btn', { 'aria-label': 'Więcej', onclick: () => step(5) }, '+'))),
+      h('div.pick', h('span', 'Body Battery z zegarka'), stepper(value, d => step(d * 5), { big: true })),
       options('Stan HRV', [{ id: null, name: 'Nie wiem' }, { id: 'BALANCED', name: 'Zrównoważony' }, { id: 'UNBALANCED', name: 'Niezrównoważony' }, { id: 'LOW', name: 'Niski lub słaby' }], r?.hrv?.status ?? null, v => set({ hrv: v ? { status: v } : null })),
       h('div.actions', link ? h('button.btn', { onclick: load }, 'Pobierz z zegarka') : h('button.btn', { onclick: () => app.show('watch') }, 'Połącz zegarek Garmin'), h('button.btn', { onclick: () => { p.settings.check = false; app.save(); app.startRide({ ...cfg, level: 2 }); } }, 'Nie pytaj więcej')),
     ];

@@ -13,7 +13,7 @@ import { Resistance } from './opor.js';
 import { current, fit, mayAdd } from './gotowosc.js';
 import { fetchShape } from './zegarek.js';
 import { clamp, count, dayKey } from './util.js';
-import { h, icon } from './ui.js';
+import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
 import { halina } from './halina.js';
@@ -23,6 +23,7 @@ import * as S from './screens.js';
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const bike = new Bike();
+const OFF = { state: 'off', text: 'Połącz rower' };
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
 function veil(on) {
@@ -33,9 +34,18 @@ function veil(on) {
 
 const app = {
   p: null, stage: null, ride: null, demo: null, audio,
-  link: { state: 'off', text: 'Połącz rower' }, held: false, covered: false, last: null,
+  link: OFF, bikeLink: OFF, held: false, covered: false, inner: false, last: null, movedAt: Date.now(), day: dayKey(),
 
-  save() { if (!this.demo) P.save(this.p); this.applySettings(); },
+  save() {
+    this.applySettings();
+    if (this.demo) return;
+    try { P.save(this.p); this.full = false; } catch (e) {
+      console.error(e);
+      if (this.full) return;
+      this.full = true; // jedno ostrzeżenie wystarczy
+      S.dialog('Brakuje miejsca na zapis', h('p', 'Przeglądarka nie może zapisać postępu. Zapisz kopię do pliku, zanim zamkniesz grę, i zwolnij trochę pamięci na urządzeniu.'), [['Zapisz kopię', () => this.exportBackup(), 'main'], ['Zamknij']]);
+    }
+  },
   applySettings() { audio.on = this.p.settings.sound; audio.voice = this.p.settings.voice; },
 
   // ---------- osoby ----------
@@ -44,29 +54,63 @@ const app = {
     P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; S.forget();
     if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
     this.applySettings();
-    const news = P.rollLeague(this.p), lost = P.takePending();
+    // Odzyskana jazda należy do dnia i tygodnia ligi, w którym się odbyła, więc wchodzi przed rozliczeniem tygodnia.
+    const lost = P.takePending(); let out = null;
+    if (lost) try { out = this.close(lost); } catch (e) { console.error(e); }
+    const news = P.rollLeague(this.p);
     this.backdrop();
     this.sync(true); // zegarek należy do osoby, więc jego dane pobierają się razem z jej wyborem
-    if (lost) {
-      const out = this.close(lost); this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
+    if (out) {
+      this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
       this.show('summary', out, { recovered: true });
     } else this.show('home');
+    this.leagueNews(news);
+  },
+  leagueNews(news) {
     if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => this.show('league'), 'main'], ['Zamknij']]);
   },
   /** Zapisuje jazdę w profilu razem z oceną trenerki. */
-  close(result) { const now = new Date(); return P.finishRide(this.p, result, now, (ride, out, xp) => debrief(this.p, ride, out, xp, now, this.others())); },
+  close(result) {
+    const now = new Date(result.at ?? Date.now());
+    return P.finishRide(this.p, result, now, (ride, out, xp) => {
+      // Błąd w ocenie nie może zabrać jazdy.
+      try { debrief(this.p, ride, out, xp, now, this.others()); } catch (e) { console.error(e); out.coach = null; }
+    });
+  },
   /** Pozostałe osoby z tego urządzenia. W pokazie nikogo nie pokazujemy. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
   /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. */
   back() { this.show(this.p ? 'home' : P.people().length ? 'people' : 'welcome'); },
 
+  // ---------- powrót ----------
+  // Wszystko poza ekranem głównym to jeden wpis w historii przeglądarki. Dzięki temu przycisk wstecz na tablecie
+  // zamyka okno, zatrzymuje jazdę albo wraca do domu, a na ekranie głównym po prostu wychodzi z gry.
+  away() { return Boolean(this.ride || topWindow() || this.inner); },
+  track() {
+    clearTimeout(this.tracking);
+    this.tracking = setTimeout(() => {
+      const marked = Boolean(history.state?.szprycha);
+      if (this.leaving || this.away() === marked) return;
+      if (!marked) return history.pushState({ szprycha: true }, '');
+      this.leaving = true; history.back();
+      setTimeout(() => { if (this.leaving) { this.leaving = false; this.track(); } }, 800);
+    }, 60);
+  },
+  /** Przycisk wstecz. */
+  retreat() {
+    const own = this.leaving; // to gra sama sprząta wpis, a nie palec na przycisku
+    this.leaving = false;
+    if (!own && !history.state?.szprycha && this.away()) { const top = topWindow(); if (top) top.cancel(); else if (this.ride) this.pause(); else this.back(); }
+    this.track();
+  },
+
   // ---------- ekrany ----------
   show(name, ...args) {
     this.onInput = null; if (this.demo) this.demo.knob = null;
-    if (name === 'home') this.sync();
+    if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
-    if (name !== 'home' && (name !== 'welcome' || args.length) && (name !== 'people' || this.p) && this.screen !== name) history.pushState({ name }, '');
-    this.screen = name;
+    this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
+    this.screen = name; this.track();
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
@@ -98,9 +142,16 @@ const app = {
     this.link = link;
     $('link')?.replaceWith(this.linkChip());
     if (!this.ride) return;
-    this.held = link.state !== 'on' || Boolean(this.pauseBox);
-    this.hud.setLink(link.state === 'on' ? null : link.state === 'busy' ? `${link.text} Czas stoi.` : 'Brak połączenia z rowerem. Czas stoi.');
-    if (link.state === 'off' && this.ride.phase !== 'meta') this.pause();
+    const on = link.state === 'on';
+    // Okno o rozłączeniu znika samo, gdy rower wróci. Pauza włączona ręcznie zostaje.
+    if (on && this.pauseBox?.lost) { const { mine } = this.pauseBox; this.unpause(); if (mine) this.pause(); }
+    this.held = !on || Boolean(this.pauseBox);
+    this.hud.setLink(on ? null : link.state === 'busy' ? `${link.text} Czas stoi.` : 'Brak połączenia z rowerem. Czas stoi.');
+    if (link.state !== 'off' || this.connecting) return;
+    const mine = Boolean(this.pauseBox && (this.pauseBox.mine || !this.pauseBox.lost));
+    if (mine) this.unpause();
+    this.pause();
+    if (this.pauseBox) this.pauseBox.mine = mine;
   },
 
   // ---------- rower ----------
@@ -109,18 +160,24 @@ const app = {
     if (!Bike.supported) {
       return S.dialog('Tu nie połączysz roweru', h('p', 'Ta przeglądarka nie obsługuje Bluetooth na stronach. Na tablecie otwórz grę w Chrome i sprawdź, czy adres zaczyna się od https.'), [['Rozumiem', null, 'main'], ['Zobacz pokaz', () => this.startDemo()]]);
     }
-    try {
-      await bike.connect(options);
+    if (this.connecting) return;
+    this.connecting = true;
+    let error = null;
+    try { await bike.connect(options); } catch (e) { error = e; }
+    this.connecting = false;
+    if (!error) {
       audio.step();
       const next = this.afterLink; this.afterLink = null;
       if (next) next();
-      else if (!this.p?.opor && !this.asked) this.askResistance();
-    } catch (error) {
-      const chose = error.name !== 'NotFoundError';
-      S.dialog(chose ? 'Nie udało się połączyć' : 'Nie widać roweru?', h('div.stack', chose ? h('p', error.message) : null, h('ol',
+      else if (!this.ride && !this.p?.opor && !this.asked) this.askResistance();
+    } else {
+      // W jeździe po zamknięciu tego okna wraca pauza, a poza nią odkładamy to, co miało się zacząć po połączeniu.
+      const chose = error.name !== 'NotFoundError', leave = () => { this.pauseBox = this.afterLink = null; if (this.ride) this.pause(); }, again = o => () => { this.pauseBox = null; this.connect(o); };
+      const shut = S.dialog(chose ? 'Nie udało się połączyć' : 'Nie widać roweru?', h('div.stack', chose ? h('p', error.message) : null, h('ol',
         h('li', 'Pokręć korbą, żeby obudzić konsolę roweru.'), h('li', 'Zamknij inne aplikacje połączone z rowerem, na przykład Zwift. Rower zwykle rozmawia tylko z jedną naraz.'),
         h('li', 'Włącz Bluetooth i pozwól Chrome na dostęp do urządzeń w pobliżu.'))),
-      [['Spróbuj ponownie', () => this.connect(), 'main'], ['Pokaż wszystkie urządzenia', () => this.connect({ showAll: true })], ['Zamknij']]);
+      [['Spróbuj ponownie', again(), 'main'], ['Pokaż wszystkie urządzenia', again({ showAll: true })], ['Zamknij', leave]], leave);
+      if (this.ride) this.pauseBox = { shut, lost: true };
     }
   },
   /** Raz na uruchomienie: bez kalibracji gra nie zna liczby z pokrętła. */
@@ -147,13 +204,14 @@ const app = {
   },
   stopDemo() {
     this.demo.disconnect(); this.demo = null; this.p = this.real; this.last = null;
-    this.link = { state: 'off', text: 'Połącz rower' };
+    this.link = this.bikeLink; // prawdziwy rower mógł być połączony przez cały pokaz
     if (this.p) { this.applySettings(); this.backdrop(); } this.back();
   },
 
   // ---------- jazda ----------
   feed(data) {
     this.input = data;
+    if (data.cadence > 0 || data.power > 0) this.movedAt = Date.now();
     this.onInput?.(data);
     if (!this.ride) return;
     this.ride.setInput(data);
@@ -174,13 +232,23 @@ const app = {
 
   async startRide(cfg) {
     audio.unlock();
+    if (this.starting || this.ride) return;
     if (this.link.state !== 'on') {
       this.afterLink = () => this.startRide(cfg);
-      return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Zobacz pokaz', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]]);
+      return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Zobacz pokaz', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]], () => { this.afterLink = null; });
     }
     const { p } = this, rider = { ftp: p.ftp, mass: P.massOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
     if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check) return this.show('before', cfg);
+    this.starting = true;
+    try { await this.launch(cfg, p, rider, opts, extra); } catch (e) {
+      console.error(e);
+      if (this.ride) this.endRide();
+      this.backdrop(); this.show('home'); veil(false);
+      S.dialog('Nie udało się przygotować trasy', h('p', 'Spróbuj jeszcze raz. Jeśli to wróci, odśwież stronę, postęp jest zapisany.'), [['Spróbuj ponownie', () => this.startRide(cfg), 'main'], ['Zamknij']]);
+    } finally { this.starting = false; }
+  },
+  async launch(cfg, p, rider, opts, extra) {
     let spec = cfg.spec;
     if (cfg.mode === 'wyscig') {
       const L = p.league;
@@ -215,12 +283,11 @@ const app = {
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
     ride.on('meta', result => this.finish(result));
     this.hud.open(ride, { demo: Boolean(this.demo), album: p.postcards, knob: Resistance.from(p.opor?.points) });
-    $('screen').replaceChildren(); this.screen = 'ride'; this.covered = false; this.onInput = null;
-    history.pushState({ name: 'ride' }, '');
-    this.ride = ride;
+    $('screen').replaceChildren(); this.screen = 'ride'; this.covered = this.inner = false; this.onInput = null;
+    this.ride = ride; this.track();
     if (this.input) ride.setInput(this.input);
     this.stage.update(ride, P.kitColors(p), 0.016); this.stage.warm(); prepareHeads();
-    this.wake();
+    this.movedAt = Date.now(); this.awake();
     await pause(120);
     veil(false);
   },
@@ -228,19 +295,29 @@ const app = {
 
   pause() {
     if (!this.ride || this.pauseBox) return;
-    const { ride } = this;
+    const { ride } = this, lost = this.link.state !== 'on', long = ride.samples.length >= 60;
     if (ride.phase === 'meta') return;
     this.held = true;
-    const back = () => { this.pauseBox = null; this.held = this.link.state !== 'on'; if (this.held) this.pause(); };
-    const buttons = [['Jedź dalej', back, 'main'], ['Zakończ i zapisz', () => { this.pauseBox = null; ride.samples.length >= 60 ? ride.stop() : this.leave(); }], ['Odrzuć jazdę', () => { this.pauseBox = null; this.leave(); }, 'warn']];
-    if (this.link.state !== 'on') buttons[0] = ['Połącz rower', () => { this.pauseBox = null; this.afterLink = () => { this.held = false; this.hud.setLink(null); }; this.connect(); }, 'main'];
-    this.pauseBox = S.dialog(this.link.state === 'on' ? 'Pauza' : 'Rower się rozłączył', h('p', ride.samples.length >= 60 ? 'Twój wynik czeka. Możesz wrócić na trasę albo zapisać to, co już jest.' : 'Jazda krótsza niż minuta się nie zapisze.'), buttons);
+    const then = fn => () => { this.pauseBox = null; fn(); };
+    const back = then(() => { this.held = this.link.state !== 'on'; if (this.held) this.pause(); });
+    // Dłuższej jazdy nie da się odrzucić jednym przypadkowym dotknięciem.
+    const drop = then(() => {
+      if (ride.samples.length < 300) return this.leave();
+      const keep = then(() => this.pause());
+      this.pauseBox = { lost: false, shut: S.dialog('Na pewno odrzucić?', h('p', `Przepadnie ${count(Math.round(ride.samples.length / 60), 'minuta', 'minuty', 'minut')} jazdy razem z punktami.`), [['Zostaw jazdę', keep, 'main'], ['Odrzuć', then(() => this.leave()), 'warn']], keep) };
+    });
+    this.pauseBox = { lost, shut: S.dialog(lost ? 'Rower się rozłączył' : 'Pauza', h('p', long ? 'Twój wynik czeka. Możesz wrócić na trasę albo zapisać to, co już jest.' : 'Jazda krótsza niż minuta się nie zapisze.'),
+      [lost ? ['Połącz rower', then(() => this.connect()), 'main'] : ['Jedź dalej', back, 'main'], ['Zakończ i zapisz', then(() => (long ? ride.stop() : this.leave()))], ['Odrzuć jazdę', drop, 'warn']], back) };
   },
+  /** Zamyka okno pauzy bez wybierania czegokolwiek. */
+  unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
   leave() { P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
-  endRide() { this.ride = this.guide = null; this.held = false; this.hud.close(); this.lock?.release(); this.lock = null; audio.setWind(0); },
+  endRide() { this.unpause(); this.ride = this.guide = null; this.held = false; this.hud.close(); audio.setWind(0); this.track(); },
 
   async finish(result) {
     const { ride } = this, quick = result.reason === 'przerwana';
+    // Na mecie jest chwila fajerwerków. Gdyby ktoś wtedy zamknął grę, wynik już czeka zapisany.
+    if (!this.demo) P.keepPending({ ...result, ...this.extra });
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(5200); }
     if (this.ride !== ride) return;
     const { samples } = result, out = this.close({ ...result, ...this.extra });
@@ -255,7 +332,7 @@ const app = {
   },
   async exportBackup() {
     if (this.p) this.save();
-    const all = await P.backup();
+    const all = await P.backup(this.demo ? null : this.p);
     if (!all.people.length) return S.dialog('Nie ma jeszcze czego zapisać', h('p', 'Kopia obejmuje osoby zapisane na tym urządzeniu, a pokaz się nie zapisuje.'), [['Zamknij']]);
     download(`szprycha-kopia-${dayKey()}.json`, JSON.stringify(all), 'application/json');
   },
@@ -288,7 +365,26 @@ const app = {
       await screen.orientation.lock?.('landscape');
     } catch { /* nie każda przeglądarka na to pozwala, gra działa i bez tego */ }
   },
-  async wake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* np. oszczędzanie baterii */ } },
+  /** Ekran nie gaśnie w jeździe i przy połączonym rowerze. Po dziesięciu minutach bez kręcenia i dotyku może odpocząć. */
+  async awake() {
+    if (!(this.ride || this.link.state === 'on') || Date.now() - this.movedAt > 600e3) { this.lock?.release(); this.lock = null; return; }
+    if ((this.lock && !this.lock.released) || this.locking || document.hidden) return;
+    this.locking = true;
+    try { this.lock = (await navigator.wakeLock?.request('screen')) ?? null; } catch { this.lock = null; /* np. oszczędzanie baterii */ }
+    this.locking = false;
+  },
+  /** Co kilka sekund: podtrzymanie ekranu, a po północy świeży ekran główny. */
+  tick() {
+    this.awake();
+    if (this.screen !== 'home' || this.day === dayKey() || topWindow() || document.hidden) return;
+    this.leagueNews(P.rollLeague(this.p)); this.backdrop(); this.show('home');
+  },
+  /** Powrót do karty. Gra otwarta od wczoraj wczytuje się od nowa, żeby zabrać poprawki. */
+  wake() {
+    audio.hush(false);
+    if (LOADED !== dayKey() && !this.ride && !this.demo && !this.inner && !topWindow() && this.link.state === 'off') return location.reload();
+    this.tick();
+  },
   /** Trasa dnia jako ruchome tło menu. */
   backdrop() {
     const route = getRoute(P.routeOfDay(this.p ?? P.newProfile()));
@@ -299,6 +395,7 @@ const app = {
   },
 };
 globalThis.szprycha = app;
+const LOADED = app.day;
 
 function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type })), a = h('a', { href: url, download: name });
@@ -329,6 +426,7 @@ function frame(now) {
 
 // ---------- start ----------
 function begin() {
+  $('veilText').textContent = 'Wytyczam trasę…';
   try { app.stage = new Stage($('scene')); } catch (e) {
     console.error(e);
     $('veilText').textContent = 'Nie udało się uruchomić grafiki 3D. Zamknij inne karty i odśwież stronę.';
@@ -338,21 +436,30 @@ function begin() {
     audio, camera: () => app.hud.toast('Kamera', app.stage.nextCamera(), { sec: 1.6 }), pause: () => app.pause(), celebrate: () => app.stage.celebrate(app.ride.me.s + 9),
     effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg w pokazie', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
   });
-  bike.addEventListener('status', e => { if (!app.demo) app.setLink(e.detail); });
+  bike.addEventListener('status', e => { app.bikeLink = e.detail; if (!app.demo) app.setLink(e.detail); });
   bike.addEventListener('data', e => { if (!app.demo) app.feed(e.detail); });
 
   // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
   const all = P.people();
-  if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); }
+  if (history.state?.szprycha) history.replaceState(null, ''); // odświeżenie strony zaczyna od domu
+  watchWindows(() => app.track());
+  try { if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); } } catch (e) {
+    console.error(e);
+    $('veilText').textContent = 'Coś poszło nie tak przy starcie gry. Odśwież stronę, postęp jest nadal zapisany.';
+    return;
+  }
   app.stage.warm(); halina(); // model trenerki też powstaje za zasłoną
   requestAnimationFrame(t => { last = t; frame(t); veil(false); });
 
-  addEventListener('popstate', () => {
-    if (app.ride) { history.pushState({ name: 'ride' }, ''); app.pause(); } else if (app.screen !== 'home' && app.screen !== 'welcome') app.back();
+  addEventListener('popstate', () => app.retreat());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { app.keep(); audio.hush(true); } else app.wake(); });
+  addEventListener('pointerdown', () => { app.movedAt = Date.now(); audio.unlock(); });
+  setInterval(() => app.tick(), 5000);
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && topWindow()) return topWindow().cancel();
+    if (!app.ride || e.repeat || topWindow()) return;
+    if (e.key === 'c') app.hud.actions.camera(); else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'Escape') app.pause();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) app.keep(); else if (app.ride) app.wake(); });
-  addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  addEventListener('keydown', e => { if (!app.ride || e.repeat) return; if (e.key === 'c') app.hud.actions.camera(); else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'Escape') app.pause(); });
   if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 begin();

@@ -2,7 +2,7 @@
 // ale reaguje na trasę i zadania, żeby demo pokazywało prawdziwą rozgrywkę.
 
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
-import { newProfile } from './profile.js';
+import { awardBadges, newProfile } from './profile.js';
 import { enough } from './gotowosc.js';
 import { coach } from './trener.js';
 
@@ -93,10 +93,8 @@ export function sampleProfile(now = new Date()) {
     const key = shiftWeek(week, w), list = p.rides.filter(q => q.day >= key && q.day < shiftWeek(key, 1));
     c.log.push({ week: key, planned: 3, done: Math.min(3, list.length), rides: list.length, min: Math.round(list.reduce((a, q) => a + q.sec / 60, 0)), load: Math.round(list.reduce((a, q) => a + q.load, 0)), ftp: p.ftpHistory.filter(f => f.day <= key).at(-1).ftp });
   }
-  const tiers = { dystans: 3, wspinacz: 3, jazdy: 3, seria: 3, dluga: 2, krainy: 2, rytm: 3, wyscigi: 2, podium: 1, sprinter: 2, zajac: 2, moc: 3 };
-  for (const [id, tier] of Object.entries(tiers)) p.badges[id] = { tier, day: week };
   for (const [i, id] of ['ratusz', 'grunwaldzki', 'krasnale', 'eiffel', 'triumf', 'pagoda'].entries()) p.postcards[id] = shiftWeek(week, i - 6);
-  p.badges.pocztowki = { tier: 2, day: week };
+  awardBadges(p, week); // odznaki za tę historię są już zdobyte, więc po pierwszej jeździe w pokazie wpadają tylko nowe
   p.owned.push('j-blekit'); p.kit.jersey = 'j-blekit';
   // Trochę mniej sił niż zwykle, żeby było widać, jak gra przycina trening.
   p.shape = { at: now.getTime(), source: 'zegarek', battery: enough(now) - 8, wake: 74, rest: 54, usual: 52, sync: now.getTime() - 9 * 60e3, hrv: { status: 'BALANCED', night: 47, week: 49, low: 44, high: 58 }, sleep: { sec: 23400, score: 71 } };

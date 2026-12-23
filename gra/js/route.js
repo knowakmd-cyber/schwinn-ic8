@@ -358,13 +358,12 @@ export class Route {
 }
 
 const cache = new Map();
+/** Trasy zostają w pamięci od najdawniej do ostatnio używanej. Ekran z trasami pokazuje ich naraz ponad trzydzieści. */
 export function getRoute(spec) {
-  const key = routeKey(spec);
-  if (!cache.has(key)) {
-    if (cache.size > 24) cache.delete(cache.keys().next().value);
-    cache.set(key, new Route(spec));
-  }
-  return cache.get(key);
+  const key = routeKey(spec), route = cache.get(key) ?? new Route(spec);
+  cache.delete(key); cache.set(key, route);
+  if (cache.size > 48) cache.delete(cache.keys().next().value);
+  return route;
 }
 
 /** Stromość dobrana do siły: początkujący dostaje łagodniejsze góry. */

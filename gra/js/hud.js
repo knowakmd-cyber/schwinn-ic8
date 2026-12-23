@@ -59,7 +59,7 @@ export class Hud {
     this.#wire(ride);
     this.update(0, null, true);
   }
-  close() { this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
+  close() { this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
 
   #profile() {
     const { profile } = this.E, { ride } = this;
@@ -73,7 +73,13 @@ export class Hud {
       canvas.remove();
       profile.prepend(h('div', { style: { position: 'absolute', inset: '0', display: 'flex', alignItems: 'flex-end', gap: '2px' } }, steps.map(s => h('i', { style: { display: 'block', width: `${(s.sec / total) * 100}%`, height: `${clamp(pct(s) / top, 0.12, 1) * 100}%`, background: ZONES[zoneOf(pct(s))].color } }))));
       this.total = total;
-    } else requestAnimationFrame(() => drawProfile(canvas, ride.route));
+    }
+    // Pełny ekran i obrót tabletu przychodzą już po starcie jazdy, więc szerokości śledzi obserwator.
+    this.watcher = new ResizeObserver(() => {
+      this.pw = profile.clientWidth; this.gw = this.E.goal.clientWidth;
+      if (!ride.steps) drawProfile(canvas, ride.route);
+    });
+    this.watcher.observe(profile); this.watcher.observe(this.E.goal);
   }
 
   #wire(ride) {
@@ -105,7 +111,7 @@ export class Hud {
     });
     ride.on('odcinek', s => {
       if (s.type === 'podjazd') { A.step(); A.say(`Podjazd, średnio ${Math.round(s.grade * 100)} procent`); this.toast(`Podjazd: ${s.name}`, `${num(s.s1 - s.s0)} m, średnio ${num(s.grade * 100, 1)}%. ${this.turn('Dokręć opór', ride.rider.ftp * 0.92, 76)}.`, { sec: 6 }); }
-      else if (s.type === 'bruk') { A.start(); this.toast(s.name, `${this.turn('Trzymaj opór', ride.rider.ftp * 1.02, 82)} i nie zwalniaj aż do asfaltu`, { sec: 4 }); }
+      else if (s.type === 'bruk') { A.start(); this.toast(s.name, `Trzymaj opór${this.knob ? ` ok. ${this.knob.need(ride.rider.ftp * 1.02, 82)}` : ''} i nie zwalniaj aż do asfaltu`, { sec: 4 }); }
       else { A.start(); this.toast('Sprint!', 'Do niebieskiej bramy'); }
     });
     ride.on('zadanie', t => {
@@ -204,7 +210,7 @@ export class Hud {
       E.needle = h('i'); E.gBar = h('i');
       E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? h('div.gauge', E.needle) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
     }
-    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * (E.goal.clientWidth - 42)).toFixed(0)}px)`; };
+    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * ((this.gw ||= E.goal.clientWidth) - 42)).toFixed(0)}px)`; };
     const { me } = ride;
     if (kind === 'moc') {
       put(E.gHead, `${t.label}: ${num(t.watts)} W`); put(E.gRight, clock(Math.max(0, t.left)));
@@ -268,8 +274,9 @@ export class Hud {
       show(li, Boolean(it));
       if (!it) return;
       const { r, place } = it, [a, b, c] = li.children;
-      li.className = r.me ? 'me' : r.ghost ? 'duch' : '';
-      put(a, place ? `${place}.` : ''); a.style.background = place || r.me ? '' : `#${r.color.toString(16).padStart(6, '0')}`; put(b, r.me ? 'Ty' : r.name);
+      const look = `${r.me ? 'me' : r.ghost ? 'duch' : ''}|${place || r.me ? '' : `#${r.color.toString(16).padStart(6, '0')}`}`;
+      if (li.dataset.look !== look) { li.dataset.look = look; [li.className, a.style.background] = look.split('|'); }
+      put(a, place ? `${place}.` : ''); put(b, r.me ? 'Ty' : r.name);
       const d = r.s - me.s, t = Math.abs(d) / Math.max(me.v, 3);
       put(c, r.me ? '' : r.done ? 'meta' : t < 0.5 ? 'obok' : `${d >= 0 ? '+' : '−'}${t < 60 ? `${num(t)} s` : clock(t)}`);
     });
@@ -282,7 +289,7 @@ export class Hud {
   #marks() {
     const { ride } = this, L = ride.route.length;
     scale(this.done, ride.me.s / L);
-    if (!this.span) { let lo = Infinity, hi = -Infinity; for (let s = 0; s < L; s += 40) { const y = ride.route.heightAt(s); lo = Math.min(lo, y); hi = Math.max(hi, y); } this.span = [lo, Math.max(hi - lo, 28)]; this.pw = this.E.profile.clientWidth; }
+    if (!this.span) { let lo = Infinity, hi = -Infinity; for (let s = 0; s < L; s += 40) { const y = ride.route.heightAt(s); lo = Math.min(lo, y); hi = Math.max(hi, y); } this.span = [lo, Math.max(hi - lo, 28)]; }
     const top = s => clamp(0.9 - ((ride.route.heightAt(clamp(s, 0, L)) - this.span[0]) / this.span[1]) * 0.85 - 0.1, 0, 0.9);
     this.#mark(0, ride.me.s / L, top(ride.me.s));
     const others = ride.mode === 'wyscig' ? ride.riders.filter(r => !r.me) : ride.ghostRider ? [ride.ghostRider] : [];
@@ -307,5 +314,5 @@ export class Hud {
       tag.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`;
     });
   }
-  reset() { this.shown = null; this.span = null; this.pw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
+  reset() { this.shown = null; this.span = null; this.pw = this.gw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
 }

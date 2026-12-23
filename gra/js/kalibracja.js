@@ -1,7 +1,7 @@
 // Ekran kalibracji oporu: pomiary przy znanych ustawieniach pokrętła, a potem porównanie odczytu z konsolą.
 
 import { clamp, count, dayKey, num } from './util.js';
-import { h, lineChart, meter } from './ui.js';
+import { h, lineChart, meter, stepper } from './ui.js';
 import { PLAN, Resistance, Steady, addPoint, conflict } from './opor.js';
 import { dialog, sheet, shortDay } from './screens.js';
 
@@ -16,7 +16,7 @@ export function resistance(app) {
   const saved = () => Resistance.from(points);
   const keep = () => { if (saved()) { p.opor = { points, day: dayKey() }; app.save(); } };
   const live = () => h('dl.facts', h('div', h('dt', 'waty'), power), h('div', h('dt', 'obr./min'), cadence));
-  const stepper = (value, change) => h('div.stepper.big', h('button.btn', { 'aria-label': 'Mniejsza liczba', disabled: Boolean(steady), onclick: () => change(-1) }, '−'), value, h('button.btn', { 'aria-label': 'Większa liczba', disabled: Boolean(steady), onclick: () => change(1) }, '+'));
+  const number = (value, change) => stepper(value, change, { big: true, less: 'Mniejsza liczba', more: 'Większa liczba', disabled: Boolean(steady) });
   const progress = () => h('div.measure', bar, hint);
   const knob = (r, c = 80) => { if (app.demo) app.demo.knob = { r, c }; };
   const measure = () => { steady = new Steady(); hint.textContent = 'Kręć równo'; bar.firstChild.style.transform = 'scaleX(0)'; };
@@ -37,7 +37,7 @@ export function resistance(app) {
     knob(level, fast ? 96 : 80); onRead = null;
     put(
       h('div.sec', h('h2', `Pomiar ${step + 1} z ${Math.max(plan.length, step + 1)}`), h('p', fast ? 'Zostaw ten sam opór i kręć szybciej, około 95 obrotów na minutę.' : 'Kręć pokrętłem, aż konsola roweru pokaże tę liczbę. Potem jedź równo, około 80 obrotów na minutę.')),
-      h('div.pick', h('span', 'Opór na konsoli'), stepper(value, d => { level = clamp(level + d, 1, 100); value.textContent = String(level); knob(level, fast ? 96 : 80); })),
+      h('div.pick', h('span', 'Opór na konsoli'), number(value, d => { level = clamp(level + d, 1, 100); value.textContent = String(level); knob(level, fast ? 96 : 80); })),
       live(),
       note ? h('p.note.bad', note) : null,
       steady ? progress() : h('div.actions', h('button.btn.main', { onclick: () => { note = ''; measure(); ask(); } }, 'Ustawione, mierz'), h('button.btn', { onclick: () => { note = ''; clash = null; next(); } }, 'Pomiń'), saved() ? h('button.btn', { onclick: () => { keep(); check('Zapisane.'); } }, 'Wystarczy') : null),
@@ -73,7 +73,7 @@ export function resistance(app) {
     put(
       text ? h('p.note', text) : null,
       h('div.sec', h('h2', 'Porównaj z konsolą'), h('p', 'Kręć równo i ustaw dowolny opór. Obie liczby powinny być prawie takie same.')),
-      h('div.compare', h('div', h('span', 'Gra odczytuje'), seen), h('div', h('span', 'Na konsoli widzisz'), stepper(value, d => { mine = clamp((mine ?? Math.round(smooth ?? 30)) + d, 1, 100); value.textContent = String(mine); }))),
+      h('div.compare', h('div', h('span', 'Gra odczytuje'), seen), h('div', h('span', 'Na konsoli widzisz'), number(value, d => { mine = clamp((mine ?? Math.round(smooth ?? 30)) + d, 1, 100); value.textContent = String(mine); }))),
       live(),
       h('div.actions', h('button.btn.main', { onclick: () => app.show('home') }, 'Zgadza się'), h('button.btn', { onclick: () => (mine === null ? dialog('Najpierw wpisz liczbę z konsoli', h('p', 'Użyj przycisków − i + obok napisu „Na konsoli widzisz”.'), [['Rozumiem', null, 'main']]) : correct()) }, 'Popraw w tym miejscu')));
     const marks = [10, 20, 30, 40, 50, 60, 70, 80].filter(r => r <= top + 10);

@@ -13,6 +13,12 @@ export const audio = {
     out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
   },
 
+  /** W tle gra milknie, żeby szum wiatru nie leciał z wygaszonego tabletu. */
+  hush(on) {
+    if (on) window.speechSynthesis?.cancel();
+    if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {});
+  },
+
   tone(freq, { at = 0, len = 0.16, type = 'triangle', gain = 0.35, to } = {}) {
     if (!ctx || !this.on) return;
     const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();

@@ -54,6 +54,7 @@ export class Ride {
     this.under = 0;
     this.told = new Set();
     this.seen = [];          // zabytki minięte na tej trasie
+    this.segments = route.segments; // układane raz, bo sprawdzamy je w każdym kroku
 
     if (mode === 'wyscig') this.#placeRace(rivals);
     else if (mode === 'wolna') this.#placeCompanions();
@@ -385,10 +386,10 @@ export class Ride {
     const { me, route } = this;
     if (this.active) this.#runTask(dt);
     // Sprinty i podjazdy są przypisane do miejsca.
-    for (const seg of route.segments) {
+    for (const seg of this.segments) {
       if (seg.type !== 'podjazd' && !this.told.has(seg) && me.s > seg.s0 - 220 && me.s < seg.s0) { this.told.add(seg); this.#emit('zapowiedz', seg); }
     }
-    const seg = route.segments.find(g => me.s >= g.s0 && me.s < g.s1);
+    const seg = this.segments.find(g => me.s >= g.s0 && me.s < g.s1);
     if (seg && this.segment?.seg !== seg) {
       // Sprint na podjeździe się nie zdarza, ale zając może: wtedy podjazd liczy się w tle.
       this.segment = { seg, time: 0, work: 0 };
