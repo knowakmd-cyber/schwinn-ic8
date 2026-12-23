@@ -21,15 +21,18 @@ export const current = () => who;
 export function choose(id) { who = id; localStorage.setItem(WHO, id); }
 export const brake = () => { try { return JSON.parse(localStorage.getItem(BRAKE)); } catch { return null; } };
 /** Połączenie z zegarkiem tej osoby: { url, code }. Sam kod bez adresu to połączenie dopiero zakładane. */
-export function watch(draft = false) { try { const link = JSON.parse(localStorage.getItem(at(WATCH, who))); return link?.url || draft ? link : null; } catch { return null; } }
-export function setWatch(link) { link ? localStorage.setItem(at(WATCH, who), JSON.stringify(link)) : localStorage.removeItem(at(WATCH, who)); }
+export function watch(draft = false, id = who) { try { const link = JSON.parse(localStorage.getItem(at(WATCH, id))); return link?.url || draft ? link : null; } catch { return null; } }
+export function setWatch(link, id = who) { link ? localStorage.setItem(at(WATCH, id), JSON.stringify(link)) : localStorage.removeItem(at(WATCH, id)); }
+/** Imię innej osoby, która ma już przypisany ten sam zegarek. */
+export function watchTwin(url, id = who) { const all = people(), i = all.findIndex(x => x.id !== id && watch(false, x.id)?.url === url); return i < 0 ? null : nameOf(all[i].p, i); }
 /** Wszystkie osoby z tego urządzenia, w kolejności dodania: [{ id, p }]. */
 export function people() {
   const ids = Object.keys(localStorage).filter(k => k === KEY || k.startsWith(`${KEY}.`)).map(k => k.slice(KEY.length + 1) || '1');
   return ids.map(id => ({ id, p: load(id) })).filter(x => x.p).sort((a, b) => (a.p.created < b.p.created ? -1 : a.p.created > b.p.created ? 1 : a.id < b.id ? -1 : 1));
 }
 /** Zapisuje nową osobę i przełącza na nią. */
-export function addPerson(p) { choose(people().length ? Date.now().toString(36) : '1'); save(p); }
+export function addPerson(p) { choose(freeId()); save(p); }
+function freeId() { if (!people().length) return '1'; let t = Date.now(); while (localStorage.getItem(at(KEY, t.toString(36)))) t++; return t.toString(36); }
 export const nameOf = (p, i = 0) => p.name || `Kolarz ${i + 1}`;
 /** Najlepsze czasy innych osób na tej trasie, od najszybszego. */
 export const othersOn = (key, others) => others.filter(o => o.p.routes[key]?.best).map(o => ({ name: o.name, best: o.p.routes[key].best, ghost: o.p.routes[key].ghost })).sort((a, b) => a.best - b.best);
@@ -480,6 +483,35 @@ const run = async (mode, fn) => {
 };
 export const saveSamples = (id, samples) => run('readwrite', s => s.put(samples.map(x => [x.t, Math.round(x.s), x.p, x.c, x.h, Math.round(x.v * 100) / 100, Math.round(x.y * 10) / 10]), id));
 export const loadSamples = id => run('readonly', s => s.get(id));
+
+// ---------- kopia postępu: wszystkie osoby naraz, na nowy tablet albo do przyszłej aplikacji ----------
+/** Połączeń z zegarkami celowo tu nie ma, bo zawierają kod dostępu. */
+export async function backup() {
+  const all = people(), rows = {};
+  for (const { p } of all) for (const r of p.rides) { const s = await loadSamples(r.id).catch(() => null); if (s) rows[r.id] = s; }
+  return { v: 2, app: 'szprycha', made: new Date().toISOString(), brake: brake(), people: all.map(x => x.p), rows };
+}
+/** Czyta kopię wszystkich osób albo starszą, z jedną osobą. id: kto z tego urządzenia to ta sama osoba. Null, gdy to nie kopia. */
+export function readBackup(data) {
+  const fine = p => p?.v === 1 && Array.isArray(p.rides), full = data?.v === 2, list = full ? data.people : [data];
+  if (!Array.isArray(list) || !list.length || !list.every(fine)) return null;
+  const here = people(), twin = p => here.find(x => (p.name && x.p.name === p.name && x.p.created === p.created) || x.p.rides.some(r => p.rides.some(q => q.id === r.id)));
+  return { brake: (full ? data.brake : data.opor) ?? null, rows: (full && data.rows) || {}, people: list.map((p, i) => { const t = twin(p); return { p, name: nameOf(p, i), id: t?.id ?? null, here: t?.p.rides.length ?? 0 }; }) };
+}
+/** Wczytuje osoby z kopii. over: zastąp też te, które już tu są. Zwraca pierwszą wczytaną osobę i próbki jazd do dopisania. */
+export function restore(b, over = false) {
+  const was = who, rows = []; let first = null;
+  try {
+    for (const { p, id } of b.people) {
+      if (id && !over) continue;
+      choose(id ?? freeId()); save({ ...p, opor: brake() ?? b.brake ?? p.opor ?? null }); first ??= who;
+      for (const r of p.rides) if (Array.isArray(b.rows[r.id])) rows.push([r.id, b.rows[r.id]]);
+    }
+  } catch (e) { choose(was); throw e; }
+  choose(first ?? was);
+  return { first, rows };
+}
+export async function putRows(rows) { for (const [id, list] of rows) await run('readwrite', s => s.put(list, id)).catch(() => {}); }
 
 /** Plik TCX: przyjmują go m.in. Strava i Garmin Connect. */
 export function toTcx(ride, rows) {

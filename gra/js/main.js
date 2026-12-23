@@ -12,7 +12,7 @@ import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
 import { current, fit, mayAdd } from './gotowosc.js';
 import { fetchShape } from './zegarek.js';
-import { clamp, dayKey } from './util.js';
+import { clamp, count, dayKey } from './util.js';
 import { h, icon } from './ui.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
@@ -38,11 +38,12 @@ const app = {
   // ---------- osoby ----------
   /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
   enter(id) {
-    P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; S.forget();
+    P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; S.forget();
     if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
     this.applySettings();
     const news = P.rollLeague(this.p), lost = P.takePending();
     this.backdrop();
+    this.sync(true); // zegarek należy do osoby, więc jego dane pobierają się razem z jej wyborem
     if (lost) {
       const out = P.finishRide(this.p, lost); this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
       this.show('summary', out, { recovered: true });
@@ -57,25 +58,31 @@ const app = {
   // ---------- ekrany ----------
   show(name, ...args) {
     this.onInput = null; if (this.demo) this.demo.knob = null;
+    if (name === 'home') this.sync();
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     if (name !== 'home' && (name !== 'welcome' || args.length) && (name !== 'people' || this.p) && this.screen !== name) history.pushState({ name }, '');
     this.screen = name;
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
-    if (name === 'home') this.sync();
   },
-  /** Świeże dane z zegarka na ekran główny, najwyżej raz na kwadrans. */
-  async sync() {
-    const { p } = this, link = this.demo ? null : P.watch();
-    if (!link || Date.now() - Math.max(this.syncAt ?? 0, p.shape?.source === 'zegarek' ? p.shape.at : 0) < 15 * 60e3) return;
+  /** Dane z zegarka wybranej osoby. Naraz trwa jedno pobieranie, a ekran przed treningiem czeka na to samo. */
+  readWatch() {
+    const { p } = this;
+    if (this.reading?.p === p) return this.reading.job;
+    this.trouble = '';
+    const job = fetchShape(P.watch()).then(r => { if (this.p === p) { p.shape = r; this.save(); } return r; }, e => { if (this.p === p) this.trouble = e.message; throw e; })
+      .finally(() => { if (this.reading?.p === p) this.reading = null; });
+    this.reading = { p, job };
+    return job;
+  },
+  /** Po wyborze osoby od razu, a potem na ekranie głównym najwyżej raz na kwadrans. */
+  async sync(chosen = false) {
+    const { p } = this;
+    if (this.demo || !P.watch() || this.reading?.p === p || Date.now() - Math.max(this.syncAt ?? 0, p.shape?.source === 'zegarek' ? p.shape.at : 0) < (chosen ? 1 : 15) * 60e3) return;
     this.syncAt = Date.now();
-    try {
-      const r = await fetchShape(link);
-      if (this.p !== p) return;
-      p.shape = r; this.save();
-      if (this.screen === 'home') this.show('home');
-    } catch { /* przed treningiem gra spróbuje jeszcze raz i powie, co się stało */ }
+    try { await this.readWatch(); } catch { /* ekran główny pokaże, co się stało */ }
+    if (this.p === p && this.screen === 'home') this.show('home');
   },
   linkChip() {
     const { state } = this.link, on = state === 'on' ? '.on' : state === 'busy' ? '.busy' : '';
@@ -235,14 +242,28 @@ const app = {
   exportRide(r) {
     P.loadSamples(r.id).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
   },
-  exportBackup() { download(`szprycha-kopia-${dayKey()}.json`, JSON.stringify(this.p), 'application/json'); },
+  async exportBackup() {
+    if (this.p) this.save();
+    const all = await P.backup();
+    if (!all.people.length) return S.dialog('Nie ma jeszcze czego zapisać', h('p', 'Kopia obejmuje osoby zapisane na tym urządzeniu, a pokaz się nie zapisuje.'), [['Zamknij']]);
+    download(`szprycha-kopia-${dayKey()}.json`, JSON.stringify(all), 'application/json');
+  },
   async importBackup(file) {
     if (!file) return;
-    let data = null;
-    try { data = JSON.parse(await file.text()); } catch { /* komunikat niżej */ }
-    if (data?.v !== 1 || !Array.isArray(data.rides)) return S.dialog('To nie jest kopia Szprychy', h('p', 'Wybierz plik zapisany wcześniej w ustawieniach.'), [['Zamknij']]);
-    data.opor = P.brake() ?? data.opor;
-    S.dialog('Wczytać kopię?', h('p', `W kopii ${data.name ? `(${data.name}) ` : ''}jest jazd: ${data.rides.length}. Możesz dodać ją jako nową osobę albo zastąpić nią obecny postęp.`), [['Dodaj jako osobę', () => { P.addPerson(data); this.enter(P.current()); }, 'main'], ['Zastąp obecny postęp', () => { P.save(data); this.enter(P.current()); }, 'warn'], ['Anuluj']]);
+    let b = null;
+    try { b = P.readBackup(JSON.parse(await file.text())); } catch { /* komunikat niżej */ }
+    if (!b) return S.dialog('To nie jest kopia Szprychy', h('p', 'Wybierz plik zapisany wcześniej w ustawieniach.'), [['Zamknij']]);
+    const known = b.people.filter(x => x.id), fresh = b.people.filter(x => !x.id), rides = n => count(n, 'jazda', 'jazdy', 'jazd');
+    const load = over => () => {
+      if (this.demo) this.stopDemo();
+      try {
+        const { first, rows } = P.restore(b, over);
+        this.enter(first); P.putRows(rows);
+      } catch { S.dialog('Nie udało się wczytać całej kopii', h('p', 'Przeglądarce brakuje miejsca. Zwolnij trochę pamięci na urządzeniu i spróbuj ponownie.'), [['Zamknij']]); }
+    };
+    S.dialog('Wczytać kopię?', h('div.stack', h('ul', b.people.map(x => h('li', `${x.name}: ${rides(x.p.rides.length)}${x.id ? `, na tym urządzeniu ${rides(x.here)}` : ', nowa osoba'}`))),
+      known.length ? h('p', 'Osoby, które już tu są, możesz zostawić albo zastąpić wersją z kopii.') : null, fresh.length ? h('p', 'Nowym osobom zegarek trzeba przypisać jeszcze raz, bo kopia nie zawiera kodu dostępu.') : null),
+    [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
   async erase() { await P.erase(); location.reload(); },

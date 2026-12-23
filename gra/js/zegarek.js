@@ -59,7 +59,7 @@ export function before(app, cfg) {
   const go = level => { if (r) { p.shape = r; app.save(); } app.startRide({ ...cfg, level }); };
   async function load() {
     busy = true; problem = ''; draw();
-    try { r = await fetchShape(link); p.shape = r; app.save(); hand = false; } catch (e) { problem = e.message; if (!r) hand = true; }
+    try { r = await app.readWatch(); hand = false; } catch (e) { problem = e.message; if (!r) hand = true; }
     busy = false; if (left.isConnected) draw();
   }
   function manual() {
@@ -104,33 +104,38 @@ export function before(app, cfg) {
 
 // ---------- połączenie ----------
 export function watch(app) {
-  const { p } = app, saved = app.demo ? null : P.watch(), f = { url: saved?.url ?? '', code: P.watch(true)?.code ?? newCode() };
+  const { p } = app, id = P.current(), saved = app.demo ? null : P.watch(), f = { url: saved?.url ?? '', code: P.watch(true)?.code ?? newCode() };
   const state = h('div.stack'), web = (href, text) => h('a.btn.line', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
   const copy = (text, button) => navigator.clipboard.writeText(text).then(() => { button.textContent = 'Skopiowane'; }, () => dialog('Nie udało się skopiować', h('p', 'Przytrzymaj tekst palcem i skopiuj go z menu.'), [['Rozumiem', null, 'main']]));
   // Kod musi przetrwać zamknięcie gry w trakcie zakładania pośrednika.
-  if (!saved && !app.demo) P.setWatch({ url: '', code: f.code });
+  if (!saved && !app.demo) P.setWatch({ url: '', code: f.code }, id);
   const say = (...kids) => state.replaceChildren(...kids.filter(Boolean));
-  const shown = r => say(h('p.note', `Połączone. Dane pobrane o ${time(r.at)}.`), readings(r));
+  const shown = (r, url = saved?.url) => { const twin = P.watchTwin(url, id); say(h('p.note', `Zegarek przypisany${p.name ? `: ${p.name}` : ' do tego profilu'}. Dane pobrane o ${time(r.at)}.`), twin ? h('p.note.bad', `Ten sam zegarek ma też ${twin}, więc obie osoby zobaczą te same dane. Odłącz go w profilu, do którego nie należy.`) : null, readings(r)); };
   async function check() {
     const url = cleanUrl(f.url);
     if (!url || !f.code.trim()) return say(h('p.note.bad', 'Wklej adres pośrednika. Kończy się na workers.dev.'));
     say(h('p.say', 'Sprawdzam połączenie…'));
-    try { const r = await fetchShape({ url, code: f.code.trim() }); P.setWatch({ url, code: f.code.trim() }); p.shape = r; p.settings.check = true; app.save(); app.audio.step(); shown(r); } catch (e) { say(h('p.note.bad', e.message)); }
+    try {
+      const r = await fetchShape({ url, code: f.code.trim() });
+      if (app.p !== p) return; // w tym czasie wybrano inną osobę
+      P.setWatch({ url, code: f.code.trim() }, id); p.shape = r; p.settings.check = true; app.trouble = ''; app.save(); app.audio.step(); shown(r, url);
+    } catch (e) { say(h('p.note.bad', e.message)); }
   }
   const input = (id, label, key, extra) => h('div.field', h('label', { for: id }, label), h('div.inline', h('input', { id, type: 'text', value: f[key], autocomplete: 'off', autocapitalize: 'off', spellcheck: false, oninput: e => { f[key] = e.target.value; } }), extra));
-  if (saved) { const r = current(p); r?.source === 'zegarek' ? shown(r) : say(h('p.note', 'Zegarek jest połączony. Dane pobiorą się tuż przed treningiem.')); }
-  return sheet(app, 'Zegarek Garmin', null, h('div.cols',
+  if (saved) { const r = current(p); r?.source === 'zegarek' ? shown(r) : say(h('p.note', 'Zegarek jest przypisany do tego profilu. Dane pobiorą się, gdy go wybierzesz, i jeszcze raz tuż przed treningiem.')); }
+  const drop = () => { P.setWatch(null, id); if (p.shape?.source === 'zegarek') p.shape = null; app.trouble = ''; app.save(); app.show('watch'); };
+  return sheet(app, p.name ? `Zegarek Garmin: ${p.name}` : 'Zegarek Garmin', null, h('div.cols',
     h('div.stack',
-      h('div.sec', h('h2', 'Połącz raz, potem dzieje się samo'), h('p', 'Garmin nie pozwala stronom czytać danych wprost, więc pomaga mały pośrednik na Twoim darmowym koncie Cloudflare. Klucz do Garmina wklejasz tylko tam.')),
+      h('div.sec', h('h2', 'Połącz raz, potem dzieje się samo'), h('p', 'Garmin nie pozwala stronom czytać danych wprost, więc pomaga mały pośrednik na Twoim darmowym koncie Cloudflare. Klucz do Garmina wklejasz tylko tam. Zegarek należy do profilu, w którym go połączysz, a jego dane pobierają się po wybraniu tego profilu.')),
       h('ol.steps.guide',
         h('li', h('b', 'Klucz Garmina.'), ' Zaloguj się do Garmin Connect, wybierz Create Key i ważność na rok. Skopiuj klucz, bo zobaczysz go tylko raz.', h('div.actions', web(KEY_PAGE, 'Otwórz Garmin Connect'))),
         h('li', h('b', 'Pośrednik.'), ' Załóż darmowe konto Cloudflare i połącz je z GitHubem. W pole GARMIN wklej klucz, w pole KOD kod dostępu obok, a potem naciśnij Deploy.', h('div.actions', web(CLOUD, 'Otwórz Cloudflare'))),
         h('li', h('b', 'Adres.'), ' Gdy pośrednik będzie gotowy, skopiuj jego adres z końcówką workers.dev, wklej go obok i naciśnij „Sprawdź i zapisz”.')),
-      h('p.note', 'Najwygodniej zrobić to na komputerze. Na tablecie wystarczy potem wpisać ten sam adres i kod.')),
+      h('p.note', 'Najwygodniej zrobić to na komputerze. Na tablecie wybierz potem ten sam profil i wpisz w tym miejscu ten sam adres i kod.')),
     h('div.stack',
       input('adres', 'Adres pośrednika', 'url'),
       input('kod', 'Kod dostępu (sekret KOD)', 'code', h('button.btn', { onclick: e => copy(f.code, e.currentTarget) }, 'Kopiuj')),
-      h('div.actions', h('button.btn.main', { onclick: check, disabled: Boolean(app.demo) }, 'Sprawdź i zapisz'), saved ? h('button.btn.warn', { onclick: () => { P.setWatch(null); app.show('watch'); } }, 'Odłącz zegarek') : null),
+      h('div.actions', h('button.btn.main', { onclick: check, disabled: Boolean(app.demo) }, 'Sprawdź i zapisz'), saved ? h('button.btn.warn', { onclick: drop }, 'Odłącz zegarek') : null),
       state,
       options('Pytaj o siły przed treningiem', [{ id: true, name: 'Tak' }, { id: false, name: 'Nie' }], p.settings.check, v => { p.settings.check = v; app.save(); app.show('watch'); }),
       h('p', { style: { color: 'var(--ink-2)' } }, 'Bez połączenia też się da: przed treningiem wpiszesz Body Battery ręcznie. Odczyty zostają tylko na tym urządzeniu.'))));
