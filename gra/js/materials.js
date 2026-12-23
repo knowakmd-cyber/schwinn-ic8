@@ -338,17 +338,23 @@ export function leafTexture() {
     }
     g.restore();
   });
-  const TRI = [[0.03, 0.03], [0.97, 0.03], [0.5, 0.97]];
+  const TRI = [[0.03, 0.03], [0.97, 0.03], [0.5, 0.97]], inside = (x, y) => y > 0.045 && Math.abs(x - 0.5) < (0.955 - y) * 0.5;
   const cluster = (count, L0, wide) => () => {
     for (let i = 0; i < count; i++) {
       // Od ciemnych liści pod spodem do jasnych na wierzchu.
       const t = i / count, y = 0.1 + 0.74 * r() ** 1.25, half = (0.97 - y) * 0.5 * 0.86, x = 0.5 + (r() * 2 - 1) * half, L = L0 * H * r.range(0.8, 1.15), out = Math.atan2(y - 0.3, x - 0.5) + r.range(-0.8, 0.8);
-      leaf(x * H - Math.cos(out) * L * 0.55, y * H - Math.sin(out) * L * 0.55, out, L, L * wide, 74 + 74 * t + r.range(-10, 14), r.range(-4, 12));
+      // Liść, który wystawałby za kępkę, przesuwa się do środka, więc żaden nie ma uciętego brzegu.
+      const c = Math.cos(out) * L / H, s = Math.sin(out) * L / H, w = wide * 0.5, fits = (X, Y) => [[-0.55, 0], [0.45, 0], [0, w], [0, -w]].every(([u, v]) => inside(X + c * u - s * v, Y + s * u + c * v));
+      let X = x, Y = y; for (let k = 0; k < 30 && !fits(X, Y); k++) { X = lerpN(X, 0.5, 0.08); Y = lerpN(Y, 0.36, 0.08); }
+      leaf((X - c * 0.55) * H, (Y - s * 0.55) * H, out, L, L * wide, 74 + 74 * t + r.range(-10, 14), r.range(-4, 12));
     }
   };
   cell(0, TRI, cluster(38, 0.3, 0.54)); cell(3, TRI, cluster(92, 0.185, 0.6));
-  const needles = (x, y, turn, L, n, spread, v, w) => both((g, color) => { g.lineWidth = w; g.lineCap = 'round'; for (let i = 0; i < n; i++) { const q = turn + r.range(-spread, spread), l = L * r.range(0.65, 1.05); g.strokeStyle = color ? grey(v + r.range(-26, 26), 4) : '#fff'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(q) * l, y + Math.sin(q) * l); g.stroke(); } });
-  cell(1, TRI, () => { for (let i = 0; i < 46; i++) { const t = i / 46, y = 0.08 + 0.72 * r() ** 1.2, x = 0.5 + (r() * 2 - 1) * (0.97 - y) * 0.42; needles(x * H, y * H, Math.atan2(y - 0.3, x - 0.5), H * 0.16, 15, 1.3, 78 + 68 * t, 3.2); } });
+  const needles = (x, y, turn, L, n, spread, v, w, keep = () => true) => {
+    const list = Array.from({ length: n }, () => { const q = turn + r.range(-spread, spread), l = L * r.range(0.65, 1.05); return [x + Math.cos(q) * l, y + Math.sin(q) * l, v + r.range(-26, 26)]; }).filter(([a, b]) => keep(a / H, b / H));
+    both((g, color) => { g.lineWidth = w; g.lineCap = 'round'; for (const [a, b, k] of list) { g.strokeStyle = color ? grey(k, 4) : '#fff'; g.beginPath(); g.moveTo(x, y); g.lineTo(a, b); g.stroke(); } });
+  };
+  cell(1, TRI, () => { for (let i = 0; i < 46; i++) { const t = i / 46, y = 0.08 + 0.72 * r() ** 1.2, x = 0.5 + (r() * 2 - 1) * (0.97 - y) * 0.42; needles(x * H, y * H, Math.atan2(y - 0.3, x - 0.5), H * 0.16, 17, 1.3, 78 + 68 * t, 3.2, inside); } });
   // Gałąź świerka: wierzchołek kępki u góry piętra, frędzle z igieł na dole. Trzy zachodzące na siebie rzędy.
   cell(2, [[0.5, 0], [1, 1], [0, 1]], () => {
     both((g, color) => { g.fillStyle = color ? grey(88) : '#fff'; g.fillRect(0, 0, H, H * 0.8); });
