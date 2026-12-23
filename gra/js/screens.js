@@ -1,0 +1,321 @@
+// Ekrany poza jazdą. Każda funkcja dostaje app i zwraca element do pokazania.
+
+import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
+import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart } from './ui.js';
+import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
+import { estimateTime } from './physics.js';
+import { DIVISIONS, POINTS, TYPES, leagueRivals } from './rivals.js';
+import { WORKOUTS, ZONES, zoneOf, workoutById, workoutSeconds, suggest, fitnessLevel, rampTest } from './training.js';
+import { MEDALS } from './ride.js';
+import * as P from './profile.js';
+
+const css = c => `#${c.toString(16).padStart(6, '0')}`;
+const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
+const estimate = (p, route) => estimateTime(route, p.ftp * 0.72, P.massOf(p));
+const routeLine = route => `${num(route.length / 1000, 1)} km, ${num(route.ascent)} m w górę`;
+const randomSeed = () => Math.random().toString(36).slice(2, 7);
+
+const sheet = (app, title, extra, ...body) => h('section.sheet',
+  h('header', h('button.btn', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć'), h('h1', title), extra), h('div.body', ...body));
+const options = (label, list, value, set) => h('div.pick', h('span', label), h('div.opts', list.map(o =>
+  h('button.opt', { 'aria-pressed': String(o.id === value), disabled: Boolean(o.locked), onclick: () => set(o.id) }, o.name, o.note ? h('small', o.note) : null))));
+const fact = (label, value) => h('div', h('dt', label), h('dd', value));
+
+export function dialog(title, body, buttons) {
+  const box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+  const close = () => box.remove();
+  box.append(h('div', h('h2', title), body, h('div.actions', buttons.map(([text, fn, cls = '']) => h(`button.btn${cls ? `.${cls}` : ''}`, { onclick: () => { close(); fn?.(); } }, text)))));
+  document.body.append(box);
+  box.querySelector('.btn')?.focus({ preventScroll: true });
+  return close;
+}
+
+// ---------- pierwsze uruchomienie ----------
+export function welcome(app) {
+  const f = { name: '', kg: 80, goal: 3 };
+  const kg = h('output', '80 kg'), goals = h('div');
+  const step = d => { f.kg = clamp(f.kg + d, 35, 180); kg.textContent = `${f.kg} kg`; };
+  const drawGoals = () => goals.replaceChildren(options('Ile jazd w tygodniu?', [2, 3, 4, 5].map(n => ({ id: n, name: String(n) })), f.goal, v => { f.goal = v; drawGoals(); }));
+  drawGoals();
+  return h('section.home', h('div.top', h('div.brand', 'Szprycha')),
+    h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
+      h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
+      h('div.field', h('label', { for: 'imie' }, 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
+      h('div.field', h('span', 'Ile ważysz?'), h('div.stepper', h('button.btn', { onclick: () => step(-1), 'aria-label': 'Mniej' }, '−'), kg, h('button.btn', { onclick: () => step(1), 'aria-label': 'Więcej' }, '+')), h('small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.')),
+      goals,
+      h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
+      h('div.actions', h('button.btn.main', { onclick: () => app.create(f) }, 'Zaczynamy'), h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz')))));
+}
+
+// ---------- ekran główny ----------
+export function home(app) {
+  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = suggest(p, now);
+  const daily = getRoute(P.routeOfDay(p, now)), week = weekKey(now);
+  const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now), near = P.closestBadges(p, 1)[0];
+  const stage = nextStage(p), table = P.leagueTable(p), raced = Object.keys(p.league.stages).length;
+  const minutes = tip.type === 'trening' ? workoutSeconds(workoutById(tip.workout)) / 60 : tip.type === 'test' ? 15 : tip.type === 'wyscig' ? P.STAGES[stage].minutes : tip.minutes;
+  const board = (cls, left, title, note, time, go) => h(`button.board${cls}`, { onclick: go }, left ?? h('span'), h('span', h('h2', title), h('small', note)), h('span.time', time));
+  const min = v => [String(Math.round(v)), h('span', ' min')];
+  return h('section.home',
+    h('div.top', h('div.brand', 'Szprycha'),
+      h('div.chip', `Poziom ${lvl.level}`, h('span', { style: { width: '6rem' } }, meter(lvl.into / lvl.need, 'xp'))),
+      h('div.chip', icon('moneta'), num(p.coins)),
+      app.linkChip(),
+      h('button.chip', { onclick: () => app.fullscreen(true), 'aria-label': 'Pełny ekran' }, icon('pelny')),
+      h('button.chip', { onclick: () => app.show('settings'), 'aria-label': 'Ustawienia' }, icon('ustawienia'))),
+    h('nav.post', { 'aria-label': 'Dokąd jedziemy' },
+      board('.today', null, tip.title, tip.why, min(minutes), () => app.startSuggested(tip)),
+      board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
+      board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
+      board('', icon('mapa'), 'Nowa trasa', 'Powiedz, ile masz czasu, a gra ją wymyśli', '', () => app.show('route')),
+      h('div.links', h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
+    h('aside.aside',
+      h('div.plate', h('h3', 'Ten tydzień', h('span', `${doneRides} z ${count(p.goal, 'jazdy', 'jazd', 'jazd')}${weeks ? `, seria: ${count(weeks, 'tydzień', 'tygodnie', 'tygodni')}` : ''}`)),
+        weekStrip(app, week, now),
+        h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target))))),
+      near ? h('div.plate', h('div.badge', pin(near.badge.icon, near.tier), h('b', near.badge.name), h('small', near.badge.note(near.next)), meter(near.share, 'ok'))) : null));
+}
+/** Siedem dni bieżącego tygodnia. Dotknięcie otwiera kalendarz. */
+function weekStrip(app, week, now) {
+  const { days } = P.calendarMonth(app.p, week.slice(0, 7)).weeks.find(w => w.key === week), today = dayKey(now);
+  return h('button.strip', { onclick: () => app.show('progress', 'kalendarz'), 'aria-label': 'Otwórz kalendarz jazd' },
+    days.map((d, i) => h(`span${d.n ? `.l${heat(d.sec)}` : ''}${d.day === today ? '.today' : ''}`, h('i', DOW[i]), h('b', d.n ? num(d.sec / 60) : ''))), h('em', icon('kalendarz'), 'Kalendarz'));
+}
+export const nextStage = p => { const i = P.STAGES.findIndex((_, k) => !p.league.stages[k]); return i < 0 ? 0 : i; };
+
+// ---------- generator tras ----------
+const pick = { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null };
+export function route(app, spec) {
+  const { p } = app;
+  if (spec) Object.assign(pick, { spec, kind: spec.kind, biome: spec.biome, minutes: null });
+  else if (!pick.spec) { pick.biome ??= P.openBiomes(p)[Math.floor(Math.random() * P.openBiomes(p).length)]; pick.spec = P.makeSpec(p, pick); }
+  const body = h('div.cols');
+  const change = part => { Object.assign(pick, part); pick.minutes ??= 30; pick.spec = P.makeSpec(p, pick); draw(); };
+  const lvl = P.levelOf(p.xp).level;
+  function draw() {
+    const r = getRoute(pick.spec), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
+    const map = h('canvas'), prof = h('canvas', { style: { height: '6.5rem', background: '#fff' } });
+    const recent = Object.entries(p.routes).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, 8);
+    const row = (sp, note) => { const q = getRoute(sp); return h('button.row', { style: { gridTemplateColumns: 'auto 1fr auto' }, onclick: () => { Object.assign(pick, { spec: sp, kind: sp.kind, biome: sp.biome, minutes: null }); draw(); body.parentElement.scrollTop = 0; } }, blaze(q), h('span', h('b', q.name), h('small', `${BIOMES[q.biome].name}, ${routeLine(q)}`)), h('span.big', note)); };
+    body.replaceChildren(
+      h('div.stack',
+        options('Ile masz czasu?', [15, 20, 30, 45, 60, 90].map(n => ({ id: n, name: `${n} min` })), pick.minutes, v => change({ minutes: v })),
+        options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: k.hint })), pick.kind, v => change({ kind: v })),
+        options('Gdzie?', Object.entries(BIOMES).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
+        h('div.actions', h('button.btn', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną trasę')),
+        p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
+        recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null),
+      h('div.preview', map, prof, h('div.info',
+        h('h2', blaze(r), r.name),
+        h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
+        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null),
+        r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
+        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : null,
+        h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
+          h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Dodaj do ulubionych')))));
+    requestAnimationFrame(() => { const w = map.parentElement.clientWidth; map.style.height = `${w * 0.36}px`; drawMap(map, r, { width: w, height: w * 0.36 }); drawProfile(prof, r); });
+  }
+  draw();
+  return sheet(app, 'Nowa trasa', null, body);
+}
+
+// ---------- treningi ----------
+const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h('span.wsteps', { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
+export function training(app) {
+  const { p } = app, ramp = rampTest(p.ftp);
+  return sheet(app, 'Treningi', null,
+    h('div.stack', { style: { maxWidth: '66rem' } },
+      h('div.sec', h('h2', 'Test poziomu'), h('p', `Ok. 15 minut. Zaczynasz lekko od ${ramp[1].watts} W, a co minutę robi się o ${ramp[2].watts - ramp[1].watts} W ciężej. Wynik ustawia trasy, rywali i treningi.`), h('div.actions', { style: { marginTop: '.8rem' } }, h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test'))),
+      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. Opór ustawiasz pokrętłem, gra podpowiada, w którą stronę.`),
+        h('div.list', WORKOUTS.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', w.why)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start')))))));
+}
+export function askTest(app) {
+  const ramp = rampTest(app.p.ftp);
+  dialog('Test poziomu', h('div.stack', h('ol',
+    h('li', 'Cztery minuty spokojnej rozgrzewki.'), h('li', `Potem co minutę o ${ramp[2].watts - ramp[1].watts} W więcej. Dokręcaj opór i trzymaj około 85 obrotów.`), h('li', 'Jedź, aż nie dasz rady utrzymać mocy. Test skończy się sam.')),
+  h('p.note', 'Ostatnie dwie minuty są naprawdę ciężkie. Przerwij od razu przy bólu w klatce, zawrotach głowy lub duszności.')),
+  [['Zaczynam test', () => app.startRide({ mode: 'test' }), 'main'], ['Jeszcze nie']]);
+}
+
+// ---------- liga ----------
+export function league(app) {
+  const { p } = app, L = p.league, table = P.leagueTable(p), next = nextStage(p), left = 7 - ((new Date().getDay() + 6) % 7);
+  const top = L.division < DIVISIONS.length - 1, low = L.division > 0;
+  return sheet(app, DIVISIONS[L.division], null, h('div.cols.wide',
+    h('div.stack',
+      h('div.sec', h('h2', 'Etapy tygodnia'), h('p', `Trzy etapy, liczy się najlepszy wynik z każdego. Koniec za ${count(left, 'dzień', 'dni', 'dni')}.`),
+        h('div.list', P.STAGES.map((s, i) => {
+          const r = getRoute(P.stageSpec(p, i)), done = L.stages[i], place = done && done.indexOf('ja') + 1;
+          return h('div.row', blaze(r), h('span', h('b', s.name), h('small', `${r.name}, ${routeLine(r)}`)), h('span.big', place ? `${place}. miejsce` : ''), h(`button.btn.${i === next && !place ? 'main' : 'dark'}`, { onclick: () => app.startRide({ mode: 'wyscig', stage: i }) }, place ? 'Popraw' : 'Startuj'));
+        }))),
+      h('div.sec', h('h2', 'Z kim jedziesz'), h('p', 'Rywale są komputerowi. Ich siła dopasowuje się do Twojego FTP i ostatnich wyników.'),
+        h('div.list', leagueRivals(L.division, L.season).map(r => { const v = p.h2h[r.id]; return h('div.row', { style: { gridTemplateColumns: 'auto 1fr auto' } }, h('span', { style: { width: '1.1rem', height: '2.2rem', background: css(r.color) } }), h('span', h('b', r.name), h('small', `${TYPES[r.type].name}: ${TYPES[r.type].note}`)), h('span.big', v ? `${v[0]} : ${v[1]}` : '')); })))),
+    h('div.sec', h('h2', 'Tabela'), h('p', top ? `Pierwsza trójka awansuje do ligi wyżej${low ? ', dwa ostatnie miejsca spadają' : ''}.` : 'To najwyższa liga. Trzymaj się w niej.'),
+      h('table', h('thead', h('tr', h('th', ''), h('th', 'Kolarz'), h('th.r', 'Punkty'))), h('tbody', table.map((r, i) => h(`tr${r.me ? '.me' : ''}${top && i < 3 ? '.up' : low && i > 7 ? '.down' : ''}`, h('td', `${i + 1}.`), h('td', r.me ? p.name || 'Ty' : r.name), h('td.r', num(r.points)))))),
+      h('p', { style: { marginTop: '.8rem' } }, `Punkty za miejsca: ${POINTS.join(', ')}.`))));
+}
+
+// ---------- postęp ----------
+let tab = 'kalendarz';
+export function progress(app, open) {
+  if (open) tab = open;
+  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['jazdy', 'Jazdy']];
+  const { p } = app;
+  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : rides(app);
+  return sheet(app, 'Postęp', h('div.opts', tabs.map(([id, name]) => h(`button.btn${id === tab ? '.main' : ''}`, { 'aria-pressed': String(id === tab), onclick: () => app.show('progress', id) }, name))), body);
+}
+const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', reczne: 'Wpisane ręcznie' };
+function fitness(app) {
+  const { p } = app, wkg = P.wkgOf(p), lv = fitnessLevel(wkg), now = new Date(), week = weekKey(now);
+  const recent = p.rides.filter(r => (now - new Date(`${r.day}T12:00`)) / 864e5 < 28);
+  const weeks = Array.from({ length: 12 }, (_, i) => shiftWeek(week, i - 11)).map(w => ({ label: shortDay(w), value: P.ridesInWeek(p, w).reduce((a, r) => a + r.sec / 60, 0), done: p.weeksDone[w] }));
+  const windows = [5, 60, 300, 1200], heart = p.rides.filter(r => r.eff && r.sec >= 900).slice(-20);
+  const growth = p.firstFtp && p.ftp !== p.firstFtp ? `${p.ftp > p.firstFtp ? '+' : '−'}${num(Math.abs(p.ftp / p.firstFtp - 1) * 100, 1)}% od pierwszego testu` : '';
+  const box = (title, note, node) => h('div.sec', h('h2', title), note ? h('p', note) : null, node);
+  return h('div.stack', { style: { gap: '2.2rem' } },
+    h('div.hero-ftp', h('div.num', num(p.ftp), h('small', ' W')), h('div.stack', { style: { gap: '.5rem', maxWidth: '44rem' } },
+      h('h2', { style: { fontSize: '2.2rem' } }, lv.name), h('p', `FTP to moc, którą da się utrzymać mniej więcej przez godzinę. U Ciebie ${num(wkg, 2)} W na kilogram. ${SOURCE[p.ftpSource]}${p.ftpSource === 'szacunek' ? '' : `, ${shortDay(p.ftpDate)}`}${growth ? `. ${growth}` : ''}${p.ftpSource === 'szacunek' ? '' : '.'}`),
+      lv.next ? h('div', meter((wkg - lv.from) / (lv.next[0] - lv.from), 'ok'), h('p', { style: { marginTop: '.3rem' } }, `Do poziomu „${lv.next[1]}” brakuje ${num(Math.max(1, Math.ceil(lv.next[0] * p.kg - p.ftp)))} W.`)) : null,
+      h('div.actions', h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test')))),
+    h('dl.stats', [['łącznie', num(p.totals.km), 'km'], ['w górę', num(p.totals.up), 'm'], ['na rowerze', num(p.totals.sec / 3600, 1), 'h'], ['jazd', num(p.rides.length), ''], ['seria', num(P.streak(p, now)), 'tyg.'], ['wygrane wyścigi', num(p.totals.wins), '']].map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
+    h('div.cols',
+      box('FTP w czasie', null, p.ftpHistory.length ? lineChart(p.ftpHistory.slice(-24).map(f => ({ label: shortDay(f.day), value: f.ftp })), { unit: 'W', label: 'FTP w czasie' }) : h('p.empty', 'Pierwszy punkt pojawi się po teście poziomu.')),
+      box('Minuty w tygodniu', 'Ptaszek oznacza osiągnięty cel tygodnia.', barChart(weeks, { unit: 'min', label: 'Minuty jazdy w kolejnych tygodniach' })),
+      box('Najlepsza moc', 'Ile watów udało się utrzymać przez dany czas.', p.rides.length ? pairChart(['5 s', '1 min', '5 min', '20 min'], windows.map(w => p.bests[w]?.v ?? 0), windows.map(w => Math.max(0, ...recent.map(r => r[`p${w}`] ?? 0))), { unit: 'W', names: ['Rekord', 'Ostatnie 28 dni'], label: 'Najlepsza moc dla różnych czasów' }) : h('p.empty', 'Wykres powstanie po pierwszej jeździe.')),
+      box('Waty na uderzenie serca', 'Gdy linia rośnie, ta sama moc kosztuje Cię mniej wysiłku.', heart.length > 2 ? lineChart(heart.map(r => ({ label: shortDay(r.day), value: r.eff })), { unit: 'W/ud.', digits: 2, label: 'Waty na uderzenie serca' }) : h('p.empty', 'Potrzebne są co najmniej trzy jazdy po 15 minut z czujnikiem tętna. Podłączysz go w ustawieniach.'))),
+    h('p.note', 'Rower sam szacuje moc, więc porównuj się przede wszystkim ze sobą, a nie z wynikami z innych rowerów.'));
+}
+function badges(p) {
+  const list = P.BADGES.map(b => P.badgeState(p, b)).sort((a, b) => b.tier - a.tier || b.share - a.share);
+  return h('div.badges', list.map(s => h('div.badge', pin(s.badge.icon, s.tier), h('b', `${s.title}${s.tier ? ` ${P.TIERS[s.tier - 1]}` : ''}`),
+    h('small', s.next === null ? 'Wszystkie stopnie zdobyte' : `${s.badge.note(s.next)}. ${s.value > 0 ? `Masz ${num(Math.floor(s.value))}.` : ''}`), s.next === null ? null : meter(s.share, 'ok'))));
+}
+const MODE = { wolna: 'Trasa', wyscig: 'Wyścig', trening: 'Trening', test: 'Test' };
+
+// ---------- kalendarz ----------
+const DOW = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'], MODE_ICON = { wyscig: 'flaga', trening: 'tarcza', test: 'strzalka' };
+/** Im dłużej w danym dniu, tym ciemniejsza zieleń. */
+const heat = sec => (sec < 1200 ? 1 : sec < 2400 ? 2 : 3);
+const dateOf = day => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const capital = t => t[0].toUpperCase() + t.slice(1);
+const longDay = day => capital(dateOf(day).toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }));
+const hours = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+function calendar(app) {
+  const { p } = app, today = dayKey(), box = h('div.cal'), first = [p.created, p.rides[0]?.day ?? today].sort()[0].slice(0, 7);
+  let month = today.slice(0, 7), chosen = null;
+  function draw() {
+    const { weeks, total } = P.calendarMonth(p, month), before = P.calendarMonth(p, shiftMonth(month, -1)).total, days = weeks.flatMap(w => w.days);
+    // Bez wyboru pokazujemy dziś, a gdy dziś nic nie było, ostatnią jazdę miesiąca.
+    const picked = days.find(d => d.day === chosen) ?? days.find(d => d.day === today && d.inMonth && d.n) ?? days.filter(d => d.inMonth && d.n).at(-1) ?? days.find(d => d.day === today) ?? null;
+    const turn = n => { month = shiftMonth(month, n); chosen = null; draw(); };
+    const cell = d => {
+      const mark = d.rides.map(r => MODE_ICON[r.mode]).find(Boolean);
+      return h(`button.day${d.n ? `.l${heat(d.sec)}` : ''}${d.inMonth ? '' : '.out'}${d.day === today ? '.today' : ''}`, { 'aria-pressed': String(d === picked), 'aria-label': `${longDay(d.day)}: ${d.n ? `${count(d.n, 'jazda', 'jazdy', 'jazd')}, ${hours(d.sec)}, ${num(d.km, 1)} km` : 'bez jazdy'}`, onclick: () => { chosen = d.day; draw(); } },
+        h('span', String(Number(d.day.slice(8)))), mark ? icon(mark) : null, d.n ? h('b', num(d.sec / 60), h('small', ' min')) : null, d.n ? h('em', `${num(d.km, 1)} km`) : null);
+    };
+    const sum = w => h(`div.wk${w.done ? '.done' : ''}`, w.key > today || (!w.n && w.key !== weekKey()) ? null : [h('b', w.n ? hours(w.sec) : '0 min'), h('small', w.done ? '✓ cel' : w.key === weekKey() ? `${w.toward} z ${p.goal} jazd` : count(w.n, 'jazda', 'jazdy', 'jazd'))]);
+    box.replaceChildren(
+      h('div', h('div.calhead', h('button.btn', { 'aria-label': 'Poprzedni miesiąc', disabled: month <= first, onclick: () => turn(-1) }, icon('wstecz')), h('h2', capital(dateOf(`${month}-01`).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }))), h('button.btn.next', { 'aria-label': 'Następny miesiąc', disabled: month >= today.slice(0, 7), onclick: () => turn(1) }, icon('wstecz'))),
+        h('div.calgrid', [...DOW, 'tydzień'].map(t => h('span.dow', t)), weeks.map(w => [w.days.map(cell), sum(w)])),
+        h('div.callegend', [['1', 'do 20 min'], ['2', '20 do 40 min'], ['3', 'ponad 40 min']].map(([l, t]) => h('span', h(`i.l${l}`), t)), Object.entries(MODE_ICON).map(([m, i]) => h('span', icon(i), MODE[m].toLowerCase())))),
+      h('div.stack', picked ? dayPanel(app, picked, today) : null, monthSum(total, before, weeks.filter(w => w.done).length)));
+  }
+  draw();
+  return box;
+}
+function monthSum(t, before, goals) {
+  const line = (label, key, text) => h('div', h('dt', label), h('dd', text(t[key])), before.n ? h('small', `poprzednio ${text(before[key])}`) : null);
+  return h('div.sec', h('h2', 'Cały miesiąc'), h('dl.monthsum', line('jazdy', 'n', v => num(v)), line('czas', 'sec', hours), line('dystans', 'km', v => `${num(v)} km`), line('w górę', 'up', v => `${num(v)} m`)), goals ? h('p', `Cel tygodnia osiągnięty ${count(goals, 'raz', 'razy', 'razy')}.`) : null);
+}
+function dayPanel(app, d, today) {
+  const tip = d.day === today && !d.n ? suggest(app.p, new Date()) : null;
+  const ride = r => {
+    const medals = Object.values(r.medals ?? {}).reduce((a, n) => a + n, 0);
+    const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : ''].filter(Boolean).join(', ');
+    return h('div.dayride', h('h3', r.name), h('p', notes), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', num(r.km, 1)), fact('metrów w górę', num(r.up)), fact('średnia moc', `${num(r.avg)} W`), r.hr ? fact('tętno', num(r.hr)) : null));
+  };
+  return h('aside.daypanel', h('h2', longDay(d.day)), d.n ? d.rides.map(ride) : h('p', d.day > today ? 'Ten dzień jest jeszcze przed Tobą.' : tip ? `Dziś jeszcze bez jazdy. Propozycja: ${tip.title}.` : 'Dzień bez jazdy.'), tip ? h('div.actions', h('button.btn.main', { onclick: () => app.startSuggested(tip) }, 'Jedź teraz')) : null);
+}
+function rides(app) {
+  const list = [...app.p.rides].reverse().slice(0, 60);
+  if (!list.length) return h('p.empty', 'Tu pojawią się Twoje jazdy. Każdą można pobrać jako plik TCX i wgrać na przykład do Stravy.');
+  return h('div', h('p', 'Plik TCX można wgrać na przykład do Stravy albo Garmin Connect.'), h('div.list', { style: { maxWidth: '66rem' } }, list.map(r => h('div.row', h('span.num', { style: { width: '4rem', fontSize: '1.4rem' } }, shortDay(r.day)),
+    h('span', h('b', r.name), h('small', `${MODE[r.mode]}${r.place ? `, ${r.place}. miejsce` : ''}, ${num(r.km, 1)} km, ${num(r.up)} m w górę, średnio ${num(r.avg)} W${r.hr ? `, tętno ${r.hr}` : ''}`)), h('span.big', clock(r.sec)), h('button.btn', { onclick: () => app.exportRide(r) }, 'TCX')))));
+}
+
+// ---------- garaż ----------
+export function garage(app) {
+  const { p } = app, lvl = P.levelOf(p.xp).level;
+  const slot = (id, title) => h('div.sec', h('h2', title), h('div.shop', P.SHOP.filter(i => i.slot === id).map(i => {
+    const own = p.owned.includes(i.id), on = p.kit[id] === i.id, locked = !own && i.level > lvl, poor = !own && p.coins < i.price;
+    return h('button.item', { 'aria-pressed': String(on), disabled: locked || poor, onclick: () => { if (P.buyOrWear(p, i.id)) { if (!own) app.audio.medal(2); app.save(); app.show('garage'); } } },
+      h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', on ? 'na sobie' : own ? 'załóż' : locked ? `od poziomu ${i.level}` : poor ? `${i.price} dukatów, masz ${p.coins}` : `kup za ${i.price} dukatów`));
+  })));
+  return sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), num(p.coins)), h('div.stack', { style: { gap: '2rem' } }, slot('jersey', 'Koszulka'), slot('bike', 'Rama'), slot('helmet', 'Kask')));
+}
+
+// ---------- ustawienia ----------
+export function settings(app) {
+  const { p } = app, S = p.settings, redo = () => { app.save(); app.show('settings'); };
+  const stepper = (label, value, unit, change) => h('div.field', h('span', label), h('div.stepper', h('button.btn', { onclick: () => change(-1), 'aria-label': `${label}: mniej` }, '−'), h('output', `${value} ${unit}`), h('button.btn', { onclick: () => change(1), 'aria-label': `${label}: więcej` }, '+')));
+  const yes = [{ id: true, name: 'Tak' }, { id: false, name: 'Nie' }];
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: e => app.importBackup(e.target.files[0]) });
+  return sheet(app, 'Ustawienia', null, h('div.cols',
+    h('div.stack',
+      h('div.field', h('label', { for: 'imie' }, 'Podpis'), h('input', { id: 'imie', type: 'text', maxlength: '16', value: p.name, autocomplete: 'off', onchange: e => { p.name = e.target.value.trim(); app.save(); } })),
+      stepper('Waga', p.kg, 'kg', d => { p.kg = clamp(p.kg + d, 35, 180); redo(); }),
+      stepper('FTP', p.ftp, 'W', d => { P.setFtp(p, null, p.ftp + d * 5, 'reczne'); p.ftpHistory = dedupe(p.ftpHistory); redo(); }),
+      options('Jazd w tygodniu', [2, 3, 4, 5, 6].map(n => ({ id: n, name: String(n) })), p.goal, v => { p.goal = v; redo(); })),
+    h('div.stack',
+      options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),
+      options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
+      options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
+      h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
+      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), h('button.btn', { onclick: () => file.click() }, 'Wczytaj z pliku'), file), h('small', 'Postęp jest tylko w tej przeglądarce. Wyczyszczenie jej danych go usunie.')),
+      h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
+        app.demo ? null : h('button.btn.warn', { onclick: () => dialog('Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, 'Usuń postęp')))));
+}
+/** Kilka poprawek FTP jednego dnia zostawia tylko ostatnią. */
+const dedupe = list => list.filter((x, i) => !(x.source === 'reczne' && list[i + 1]?.source === 'reczne' && list[i + 1].day === x.day));
+
+// ---------- podsumowanie jazdy ----------
+const WINDOW = { 5: '5 sekund', 60: '1 minutę', 300: '5 minut', 1200: '20 minut' };
+export function summary(app, out, { recovered = false } = {}) {
+  const { p } = app, { ride, result } = out, wins = [], win = (art, title, note) => wins.push(h('div.win', art, h('div', h('b', title), h('small', note))));
+  if (out.ftp) win(pin('strzalka', out.ftp.after > out.ftp.before ? 3 : 1), `FTP: ${num(out.ftp.after)} W`, out.ftp.first && out.ftp.source === 'test' ? 'To Twój punkt wyjścia. Rywale i treningi już się dopasowały.' : out.ftp.after === out.ftp.before ? 'Tyle samo co poprzednio' : `${out.ftp.after > out.ftp.before ? '+' : '−'}${num(Math.abs(out.ftp.after - out.ftp.before))} W względem poprzedniej wartości`);
+  for (const b of out.badges) win(pin(b.badge.icon, b.tier), `${b.title} ${P.TIERS[b.tier - 1]}`, 'Nowa odznaka');
+  for (const r of out.records) win(pin('zegar', 3), r.kind === 'moc' ? `Rekord mocy: ${num(r.value)} W` : `Rekord: ${r.name}`, r.kind === 'moc' ? `Przez ${WINDOW[r.window]}, poprzednio ${num(r.before)} W` : `${clock(r.value)}, poprzednio ${clock(r.before)}`);
+  for (const n of out.news) n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
+  for (const id of out.unlocked) win(pin('kompas', 5), `Nowa kraina: ${BIOMES[id].name}`, 'Czeka w generatorze tras');
+  if (out.newItems.length) win(pin('kolo', 5), 'Nowości w garażu', out.newItems.map(i => i.name).join(', '));
+  const groups = new Map();
+  for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
+  for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.watts && m.times === 1 ? `, ${num(m.watts)} W` : ''}`);
+
+  const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? 'Meta!' : 'Jazda zapisana';
+  const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });
+  setTimeout(() => { bar.style.transform = `scaleX(${next.into / next.need})`; }, 350);
+  const trace = powerTrace(result.samples);
+  const again = () => app.startRide(app.last);
+  return h('section.sum',
+    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
+    app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
+    h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
+    h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
+    wins.length ? h('div.wins', wins) : null,
+    h('div.cols',
+      result.order?.length ? h('div.sec', h('h2', 'Kolejność na mecie'), h('table', h('tbody', result.order.map((o, i) => h(`tr${o.id === 'ja' ? '.me' : ''}`, h('td', `${i + 1}.`), h('td', o.id === 'ja' ? p.name || 'Ty' : o.name), h('td.r', i ? `+${clock(o.time - result.order[0].time)}` : clock(o.time))))))) : null,
+      trace ? h('div.sec', h('h2', 'Moc podczas jazdy'), trace) : null));
+}
+function lead(p, out) {
+  const near = P.closestBadges(p, 1)[0], left = p.goal - P.ridesInWeek(p).filter(P.countsForGoal).length;
+  if (out.level.level > out.levelBefore) return `Awans na poziom ${out.level.level}!`;
+  if (left > 0) return `Do celu tygodnia ${left === 1 ? 'brakuje jednej jazdy' : `brakuje ${count(left, 'jazdy', 'jazd', 'jazd')}`}.`;
+  return near ? `Najbliższa odznaka: ${near.badge.name}, masz już ${Math.round(near.share * 100)}%.` : 'Cel tygodnia zrobiony.';
+}
+function powerTrace(samples) {
+  if (samples.length < 60) return null;
+  const size = Math.max(10, Math.ceil(samples.length / 60)), pts = [];
+  for (let i = 0; i + size / 2 < samples.length; i += size) { const part = samples.slice(i, i + size); pts.push({ label: clock(samples[i].t), value: part.reduce((a, s) => a + s.p, 0) / part.length }); }
+  return lineChart(pts, { unit: 'W', label: 'Moc podczas jazdy' });
+}

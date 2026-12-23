@@ -1,0 +1,57 @@
+// Dźwięki tworzone w locie, bez plików. Głos korzysta z polskiej mowy w systemie, jeśli tablet ją ma.
+
+let ctx = null, out = null, wind = null;
+export const audio = {
+  on: true, voice: false,
+
+  /** Wywołaj po dotknięciu ekranu: przeglądarka nie pozwala grać wcześniej. */
+  unlock() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext ?? window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
+  },
+
+  tone(freq, { at = 0, len = 0.16, type = 'triangle', gain = 0.35, to } = {}) {
+    if (!ctx || !this.on) return;
+    const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.03);
+  },
+  coin() { this.tone(988, { len: 0.07, gain: 0.2 }); this.tone(1319, { at: 0.06, len: 0.2, gain: 0.22 }); },
+  beep(last) { this.tone(last ? 880 : 440, { len: last ? 0.5 : 0.16, type: 'square', gain: 0.12 }); },
+  step() { this.tone(523, { len: 0.12 }); this.tone(784, { at: 0.12, len: 0.22 }); },
+  start() { [392, 523, 659].forEach((f, i) => this.tone(f, { at: i * 0.09, len: 0.2 })); },
+  medal(level) { [523, 659, 784, 1047].slice(0, level + 1).forEach((f, i) => this.tone(f, { at: i * 0.1, len: 0.28 })); },
+  fanfare() { [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42], [659, 0.72], [698, 0.88], [784, 1.04]].forEach(([f, at]) => { this.tone(f, { at, len: 0.3 }); this.tone(f / 2, { at, len: 0.3, gain: 0.18 }); }); },
+  boost() { this.tone(220, { len: 0.5, to: 880, type: 'sawtooth', gain: 0.12 }); },
+  soft() { this.tone(330, { len: 0.1, gain: 0.16 }); },
+
+  /** Szum powietrza zależny od prędkości (m/s). */
+  setWind(v) {
+    if (!ctx) return;
+    if (!wind) {
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+      let b = 0;
+      for (let i = 0; i < d.length; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = b * 6; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.Q.value = 0.5;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      src.connect(filter).connect(gain).connect(out); src.start();
+      wind = { filter, gain };
+    }
+    const t = ctx.currentTime;
+    wind.gain.gain.setTargetAtTime(this.on ? Math.min(0.32, (v / 16) ** 2 * 0.3) : 0, t, 0.4);
+    wind.filter.frequency.setTargetAtTime(260 + v * 55, t, 0.4);
+  },
+
+  say(text) {
+    if (!this.voice || !window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'pl-PL'; u.rate = 1.05;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  },
+};

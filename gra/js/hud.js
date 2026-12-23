@@ -1,0 +1,260 @@
+// Ekran jazdy: liczby, cel, profil trasy, kolejność i komunikaty.
+// Teksty zmieniają się najwyżej kilka razy na sekundę i tylko wtedy, gdy wartość jest inna.
+
+import { clamp, clock, num, rng } from './util.js';
+import { h, icon, medal, drawProfile, meter } from './ui.js';
+import { ZONES, zoneOf } from './training.js';
+import { BOOSTS, MEDALS } from './ride.js';
+
+const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const scale = (el, v) => { const t = `scaleX(${clamp(v, 0, 1).toFixed(3)})`; if (el.style.transform !== t) el.style.transform = t; };
+const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
+
+export class Hud {
+  constructor(root, labels, toasts, actions) {
+    Object.assign(this, { root, labels, toasts, actions });
+    this.tags = [0, 1, 2].map(() => { const d = h('div', { hidden: true }); labels.append(d); return d; });
+  }
+
+  open(ride, { demo = false } = {}) {
+    this.reset();
+    this.ride = ride; this.wait = 0;
+    this.random = rng(Date.now() & 0xffff);
+    this.quipAt = 25;
+    const E = this.E = {};
+    const el = (name, node) => (E[name] = node);
+    this.root.replaceChildren(
+      h('section.pl.effort',
+        h('div.watts', el('power', h('b', '0')), h('span', 'W')),
+        el('zones', h('div.zone', ZONES.map(() => h('i')))),
+        el('zone', h('p.zonename', '')),
+        h('div.pair', h('div', el('cadence', h('b', '0')), h('span', 'obr./min')), h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
+      el('goal', h('section.pl.goal', { hidden: true })),
+      h('section.pl.trip',
+        h('div.speed', el('speed', h('b', '0')), h('span', ' km/h')),
+        h('div.pair', h('div', el('time', h('b', '0:00')), h('span', 'czas')), h('div', el('left', h('b', '0')), el('leftNote', h('span', 'km do mety'))))),
+      el('rank', h('ol.pl.board-live')),
+      h('section.pl.points',
+        el('mult', h('div.mult', '×1')), h('span', 'Rytm'), h('div.coins', icon('moneta'), el('coins', h('span', '0'))),
+        h('div', el('flow', meter(0)), el('xp', h('div.xp', '0 pkt')))),
+      h('div.tools',
+        demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+')) : null,
+        el('boost', h('button.boost', { hidden: true, onclick: () => ride.useBoost() })),
+        h('button', { onclick: () => this.actions.camera(), 'aria-label': 'Zmień kamerę' }, icon('kamera')),
+        h('button', { onclick: () => this.actions.pause(), 'aria-label': 'Pauza' }, icon('pauza'))),
+      h('section.pl.hill', h('div.grade', el('grade', h('b', '0%')), el('gradeNote', h('span', 'płasko'))), el('profile', h('div.profile'))),
+      el('count', h('div.bigcount', { hidden: true })),
+      el('link', h('div.linkbar', { hidden: true })),
+    );
+    E.flowBar = E.flow.firstChild;
+    this.#profile();
+    this.rows = Array.from({ length: 7 }, () => { const li = h('li', { hidden: true }, h('span'), h('span'), h('span.gap')); E.rank.append(li); return li; });
+    show(E.rank, !ride.steps);
+    this.root.hidden = false;
+    this.toasts.replaceChildren();
+    this.#wire(ride);
+    this.update(0, null, true);
+  }
+  close() { this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
+
+  #profile() {
+    const { profile } = this.E, { ride } = this;
+    const canvas = h('canvas');
+    this.done = h('div.done'); this.dots = Array.from({ length: 10 }, (_, i) => h(i ? 'div.mark' : 'div.mark.me', { hidden: true }, h('i')));
+    profile.append(canvas, this.done, ...this.dots.slice(1), this.dots[0]);
+    if (ride.steps) {
+      // W treningu na dole są kroki, a nie góry. Test pokazuje czternaście pierwszych stopni.
+      const pct = s => s.pct ?? s.watts / ride.rider.ftp, steps = ride.mode === 'test' ? ride.steps.slice(0, 15) : ride.steps;
+      const total = steps.reduce((a, s) => a + s.sec, 0), top = Math.max(1.25, ...steps.map(pct).filter(p => p < 1.6));
+      canvas.remove();
+      profile.prepend(h('div', { style: { position: 'absolute', inset: '0', display: 'flex', alignItems: 'flex-end', gap: '2px' } }, steps.map(s => h('i', { style: { display: 'block', width: `${(s.sec / total) * 100}%`, height: `${clamp(pct(s) / top, 0.12, 1) * 100}%`, background: ZONES[zoneOf(pct(s))].color } }))));
+      this.total = total;
+    } else requestAnimationFrame(() => drawProfile(canvas, ride.route));
+  }
+
+  #wire(ride) {
+    const A = this.actions.audio;
+    ride.on('meta', () => this.toasts.replaceChildren());
+    ride.on('odliczanie', n => { if (n <= 5) A.beep(n === 0); });
+    ride.on('faza', f => { if (f === 'jazda') { A.start(); if (ride.mode === 'wyscig') this.toast('Start!', 'Powodzenia na trasie'); } });
+    ride.on('medal', m => {
+      if (m.medal) A.medal(m.medal); else A.soft();
+      const what = m.type === 'sprint' ? `${m.name}, ${num(m.time, 1)} s, ${num(m.watts)} W` : m.type === 'podjazd' ? `${m.name}, ${clock(m.time)}, ${num(m.watts)} W` : `Wynik ${Math.round(m.share * 100)}%`;
+      const head = { sprint: 'Sprint', podjazd: 'Podjazd', zajac: 'Pogoń za zającem', mlynek: 'Młynek', kontra: 'Trzymaj koło' }[m.type];
+      this.toast(m.medal ? `${head}: ${MEDALS[m.medal]}` : `${head} zaliczony`, `${what}, +${m.xp} pkt`, { art: medal(m.medal), sec: 5 });
+      if (m.medal === 3) this.actions.celebrate();
+    });
+    ride.on('dukat', () => A.coin());
+    ride.on('rytm', ({ multiplier, up }) => { if (up) { A.step(); this.toast(`Rytm ×${multiplier}`, 'Kręć równo, punkty rosną szybciej'); } });
+    ride.on('kieszen', b => this.toast(BOOSTS[b].name, `Dopalacz: ${BOOSTS[b].note}. Użyj żółtym przyciskiem.`, { art: icon(b), sec: 5 }));
+    ride.on('dopalacz', b => { if (b) A.boost(); });
+    ride.on('zapowiedz', s => { A.step(); A.say('Zaraz sprint'); this.toast('Za chwilę sprint', `${s.name}, 200 metrów na pełny gaz`, { sec: 5 }); });
+    ride.on('odcinek', s => {
+      if (s.type === 'podjazd') { A.step(); A.say(`Podjazd, średnio ${Math.round(s.grade * 100)} procent`); this.toast(`Podjazd: ${s.name}`, `${num(s.s1 - s.s0)} m, średnio ${num(s.grade * 100, 1)}%. Dokręć opór.`, { sec: 6 }); }
+      else { A.start(); this.toast('Sprint!', 'Do niebieskiej bramy'); }
+    });
+    ride.on('zadanie', t => {
+      A.step();
+      const text = { zajac: ['Goń zająca', `Trzymaj ok. ${t.watts} W i zbieraj dukaty`], mlynek: ['Młynek', `Zmniejsz opór i kręć ${t.cad} lub szybciej`], kontra: [`Atakuje ${t.rider?.name}`, 'Siądź na kole i nie odpuszczaj'] }[t.type];
+      A.say(text[0]); this.toast(text[0], text[1], { sec: 5 });
+    });
+    ride.on('krok', ({ step, index, watts }) => { A.step(); if (index) this.toast(step.label, `${watts} W, ${clock(step.sec)}`); A.say(`${step.label}, ${watts} watów`); });
+    ride.on('wyprzedzenie', ({ rider, up }) => {
+      if (ride.time < 12) return;
+      if (up) { A.soft(); if (ride.mode === 'wyscig') this.toast('Wyprzedzasz', rider.name, { sec: 2.2 }); }
+      if (ride.time > this.quipAt && Math.abs(rider.s - ride.me.s) < 12) { this.quipAt = ride.time + 45; this.quip(rider); }
+    });
+  }
+
+  toast(title, text, { art = null, sec = 3.4 } = {}) {
+    while (this.toasts.children.length > 1) this.toasts.firstChild.remove();
+    const t = h('div.toast', art, h('div', h('b', title), text));
+    this.toasts.append(t);
+    setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
+  }
+  quip(r) {
+    if (this.toasts.children.length > 1) return;
+    const t = h('div.toast.quip', h('div', h('b', r.name), `„${this.random.pick(r.quips)}”`));
+    this.toasts.append(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+  setLink(text) { put(this.E.link, text ?? ''); show(this.E.link, Boolean(text)); }
+
+  update(dt, stage, force = false) {
+    if (stage) this.#names(stage);
+    this.wait -= dt;
+    if (this.wait > 0 && !force) return;
+    this.wait = 0.2;
+    const { ride, E } = this, { me } = ride, ftp = ride.rider.ftp;
+    put(E.power, num(Math.round(me.power))); put(E.cadence, num(Math.round(me.cadence)));
+    put(E.heart, ride.input.heartRate ? String(ride.input.heartRate) : '–');
+    const z = me.power < 5 ? -1 : zoneOf(me.power / ftp);
+    if (z !== this.zone) { this.zone = z; [...E.zones.children].forEach((c, i) => { c.style.background = i <= z ? ZONES[z].color : ''; }); put(E.zone, z < 0 ? 'Zacznij kręcić' : ZONES[z].name); }
+    put(E.speed, num(me.v * 3.6)); put(E.time, clock(ride.time));
+    if (ride.steps && ride.mode === 'trening') { put(E.left, clock(Math.max(0, this.total - ride.time))); put(E.leftNote, 'do końca'); }
+    else if (ride.mode === 'test') { put(E.left, `${num(ride.minute.best)} W`); put(E.leftNote, 'najlepsza minuta'); }
+    else put(E.left, num(Math.max(0, ride.route.length - me.s) / 1000, 1));
+    const grade = (me.grade ?? 0) * 100;
+    put(E.grade, `${num(Math.abs(grade) < 0.05 ? 0 : grade, 1)}%`);
+    put(E.gradeNote, grade > 6 ? 'stromo' : grade > 2.5 ? 'pod górę' : grade > 1 ? 'lekko w górę' : grade < -1.5 ? 'w dół' : 'płasko');
+    put(E.mult, `×${ride.multiplier}`); E.mult.classList.toggle('x3', ride.multiplier === 3);
+    scale(E.flowBar, ride.flow / 100); put(E.xp, `${num(Math.round(ride.xp))} pkt`); put(E.coins, num(ride.coins));
+    this.#boost(); this.#goal(); this.#count();
+    if (!ride.steps) { this.#rank(); this.#marks(); }
+    else { const p = clamp(ride.time / this.total, 0, 1); scale(this.done, p); this.#mark(0, p, 0.05); }
+  }
+
+  #boost() {
+    const { ride, E } = this, key = ride.boost ? `!${ride.boost.type}` : ride.pocket ?? '';
+    show(E.boost, Boolean(key));
+    if (key && key !== this.boostKey) { E.boost.replaceChildren(icon(key.replace('!', '')), h('span', BOOSTS[key.replace('!', '')].name)); E.boost.classList.toggle('live', key[0] === '!'); }
+    this.boostKey = key;
+    if (ride.boost) put(E.boost.lastChild, `${BOOSTS[ride.boost.type].name} ${Math.ceil(ride.boost.left)} s`);
+  }
+
+  /** Panel u góry: cel mocy, młynek, trzymanie koła albo sprint. */
+  #goal() {
+    const { ride, E } = this, t = ride.target, a = ride.active, seg = ride.segment?.seg.type === 'sprint' ? ride.segment : null;
+    const kind = t ? 'moc' : a ? a.type : seg ? 'sprint' : '';
+    show(E.goal, Boolean(kind) && ride.phase !== 'meta');
+    if (!kind) { this.goalKind = ''; return; }
+    if (kind !== this.goalKind) {
+      this.goalKind = kind;
+      E.gHead = h('h2'); E.gRight = h('b'); E.gSay = h('p.say'); E.gNext = h('span.next');
+      E.needle = h('i'); E.gBar = h('i');
+      E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? h('div.gauge', E.needle) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
+    }
+    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * (E.goal.clientWidth - 42)).toFixed(0)}px)`; };
+    const { me } = ride;
+    if (kind === 'moc') {
+      put(E.gHead, `${t.label}: ${num(t.watts)} W`); put(E.gRight, clock(Math.max(0, t.left)));
+      const r = me.power / t.watts;
+      needle(0.5 + (r - 1) * 1.2);
+      const low = r < 0.9, high = r > 1.12;
+      put(E.gSay, a?.type === 'zajac' ? (a.s - me.s > 22 ? 'Zając ucieka, przyspiesz' : low ? 'Trochę mocniej' : 'Świetnie, zbieraj dukaty')
+        : low ? (t.cad && me.cadence < t.cad - 7 ? 'Kręć szybciej' : 'Dokręć opór') : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 ? 'Kręć wolniej' : 'Zmniejsz opór') : 'Dobrze, trzymaj tak');
+      const next = ride.steps?.[ride.stepIndex + 1];
+      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${next.label}, ${num(next.pct * ride.rider.ftp)} W` : t.cad ? `kadencja ok. ${t.cad}` : '');
+    } else if (kind === 'mlynek') {
+      put(E.gHead, `Młynek: ${a.cad} obr./min`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
+      needle(0.5 + (me.cadence - a.cad - 4) / 40);
+      put(E.gSay, me.cadence >= a.cad ? 'Dobrze, trzymaj tak' : 'Mniejszy opór, szybsze nogi');
+    } else if (kind === 'kontra') {
+      const gap = a.rider.s - me.s;
+      put(E.gHead, `Trzymaj koło: ${a.rider.name}`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
+      scale(E.gBar, a.ok / a.sec); put(E.gSay, gap > 11 ? `${num(gap)} m straty, goń` : gap < 0 ? 'Prowadzisz' : 'Siedzisz na kole');
+    } else {
+      put(E.gHead, 'Sprint'); put(E.gRight, `${num(seg.time, 1)} s`);
+      scale(E.gBar, (me.s - seg.seg.s0) / (seg.seg.s1 - seg.seg.s0));
+      const r = seg.time > 1 ? seg.work / seg.time / ride.rider.ftp : 0;
+      put(E.gSay, r >= 1.85 ? 'Na złoto!' : r >= 1.45 ? 'Na srebro' : r >= 1.1 ? 'Na brąz' : 'Pełny gaz');
+    }
+  }
+
+  #count() {
+    const { ride, E } = this;
+    let big = '', small = '';
+    if (ride.phase === 'gotowosc') { big = ''; small = ride.mode === 'wyscig' ? 'Zacznij kręcić, a ruszy odliczanie' : 'Zacznij kręcić, żeby ruszyć'; }
+    else if (ride.phase === 'odliczanie') big = String(Math.max(1, Math.ceil(ride.countdown)));
+    else if (ride.paused) small = 'Postój. Kręć, żeby jechać dalej';
+    else if (ride.phase === 'meta') { big = ride.place ? `${ride.place}.` : ''; small = ride.place ? 'miejsce na mecie' : ride.reason === 'test' ? 'Koniec testu' : ride.reason === 'trening' ? 'Trening zrobiony' : ride.reason === 'przerwana' ? 'Koniec jazdy' : `Meta! ${clock(ride.time)}`; }
+    const key = `${big}|${small}`;
+    if (key !== this.countKey) { this.countKey = key; E.count.replaceChildren(big, h('small', small)); show(E.count, Boolean(big || small)); }
+  }
+
+  #rank() {
+    const { ride } = this, { me } = ride;
+    let list;
+    if (ride.mode === 'wyscig') {
+      const all = ride.ranking(), i = all.indexOf(me), from = clamp(i - 3, 0, Math.max(0, all.length - 7));
+      list = all.slice(from, from + 7).map((r, k) => ({ r, place: from + k + 1 }));
+    } else {
+      const near = [...ride.riders, ...(ride.ghostRider ? [ride.ghostRider] : [])].filter(r => Math.abs(r.s - me.s) < 700 || r.ghost).sort((a, b) => b.s - a.s), i = near.indexOf(me);
+      list = near.slice(Math.max(0, i - 3), i + 3).map(r => ({ r, place: '' }));
+    }
+    this.rows.forEach((li, k) => {
+      const it = list[k];
+      show(li, Boolean(it));
+      if (!it) return;
+      const { r, place } = it, [a, b, c] = li.children;
+      li.className = r.me ? 'me' : r.ghost ? 'duch' : '';
+      put(a, place ? `${place}.` : ''); a.style.background = place || r.me ? '' : `#${r.color.toString(16).padStart(6, '0')}`; put(b, r.me ? 'Ty' : r.name);
+      const d = r.s - me.s, t = Math.abs(d) / Math.max(me.v, 3);
+      put(c, r.me ? '' : r.done ? 'meta' : t < 0.5 ? 'obok' : `${d >= 0 ? '+' : '−'}${t < 60 ? `${num(t)} s` : clock(t)}`);
+    });
+  }
+
+  #mark(i, share, y) {
+    const d = this.dots[i], box = this.E.profile, w = (this.pw ??= box.clientWidth);
+    show(d, true); d.style.transform = `translateX(${(clamp(share, 0, 1) * w).toFixed(1)}px)`; d.firstChild.style.top = `${y * 100}%`;
+  }
+  #marks() {
+    const { ride } = this, L = ride.route.length;
+    scale(this.done, ride.me.s / L);
+    if (!this.span) { let lo = Infinity, hi = -Infinity; for (let s = 0; s < L; s += 40) { const y = ride.route.heightAt(s); lo = Math.min(lo, y); hi = Math.max(hi, y); } this.span = [lo, Math.max(hi - lo, 28)]; this.pw = this.E.profile.clientWidth; }
+    const top = s => clamp(0.9 - ((ride.route.heightAt(clamp(s, 0, L)) - this.span[0]) / this.span[1]) * 0.85 - 0.1, 0, 0.9);
+    this.#mark(0, ride.me.s / L, top(ride.me.s));
+    const others = ride.mode === 'wyscig' ? ride.riders.filter(r => !r.me) : ride.ghostRider ? [ride.ghostRider] : [];
+    for (let i = 1; i < this.dots.length; i++) {
+      const r = others[i - 1];
+      if (r) { this.#mark(i, r.s / L, top(r.s)); if (this.dots[i].dataset.c !== String(r.color)) { this.dots[i].dataset.c = r.color; this.dots[i].firstChild.style.background = `#${r.color.toString(16).padStart(6, '0')}`; } } else show(this.dots[i], false);
+    }
+  }
+
+  #names(stage) {
+    const { ride } = this, { me } = ride, p = {};
+    const taken = [];
+    const near = ride.phase !== 'jazda' ? [] : [...ride.riders, ...(ride.ghostRider ? [ride.ghostRider] : [])].filter(r => !r.me && r.s > me.s - 2 && r.s < me.s + 75).sort((a, b) => a.s - b.s).slice(0, 3);
+    this.tags.forEach((tag, i) => {
+      const r = near[i];
+      if (!r || !stage.labelAt(r, p)) return show(tag, false);
+      show(tag, true); put(tag, r.name);
+      // W grupie etykiety układają się jedna nad drugą.
+      let y = p.y;
+      for (const [x0, y0] of taken) if (Math.abs(x0 - p.x) < 170 && Math.abs(y0 - y) < 30) y = y0 - 30;
+      taken.push([p.x, y]);
+      tag.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`;
+    });
+  }
+  reset() { this.span = null; this.pw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
+}

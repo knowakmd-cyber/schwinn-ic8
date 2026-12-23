@@ -1,0 +1,457 @@
+// Profil gracza: historia jazd, poziom, FTP, odznaki, zadania tygodnia, liga i garaż.
+// Wszystko zostaje w pamięci przeglądarki na tym urządzeniu.
+
+import { clamp, count, dayKey, hash, rng, shiftWeek, weekKey } from './util.js';
+import { BIOMES, specForTime, routeKey, getRoute } from './route.js';
+import { bestAverage, normalizedPower } from './ride.js';
+import { ftpFromRamp, guessFtp } from './training.js';
+import { DIVISIONS, leagueRivals, POINTS } from './rivals.js';
+import { BIKE_KG } from './physics.js';
+
+const KEY = 'szprycha.profil.v1';
+const PENDING = 'szprycha.wtrakcie.v1';
+
+export function newProfile({ name = '', kg = 80, goal = 3 } = {}) {
+  const today = dayKey();
+  return {
+    v: 1, name, kg, goal, created: today,
+    ftp: guessFtp(kg), ftpSource: 'szacunek', ftpDate: today, ftpHistory: [], firstFtp: null,
+    xp: 0, coins: 0, rides: [], bests: {}, routes: {}, segments: {},
+    totals: { km: 0, up: 0, sec: 0, flow: 0, races: 0, wins: 0, podiums: 0, perfect: 0, gold: { sprint: 0, podjazd: 0, zajac: 0, mlynek: 0, kontra: 0 } },
+    badges: {}, weeksDone: {}, tasksDone: {}, biomes: {}, favorites: [],
+    league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
+    owned: ['j-czerwona', 'r-czarny', 'k-bialy'], kit: { jersey: 'j-czerwona', bike: 'r-czarny', helmet: 'k-bialy' },
+    settings: { sound: true, voice: false, quality: 'auto' },
+  };
+}
+
+export function load() {
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY));
+    if (p?.v !== 1) return null;
+    // Pola dodane w nowszej wersji gry dostają wartości domyślne.
+    const fresh = newProfile(p);
+    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals } };
+    return merged;
+  } catch { return null; }
+}
+export function save(p) { localStorage.setItem(KEY, JSON.stringify(p)); }
+export function erase() { localStorage.removeItem(KEY); localStorage.removeItem(PENDING); }
+
+/** Kopia trwającej jazdy, na wypadek zamknięcia przeglądarki. */
+export const keepPending = result => { try { localStorage.setItem(PENDING, JSON.stringify(result)); } catch { /* brak miejsca nie może przerwać jazdy */ } };
+export const clearPending = () => localStorage.removeItem(PENDING);
+export function takePending() {
+  try { const r = JSON.parse(localStorage.getItem(PENDING)); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
+}
+
+export const massOf = p => p.kg + BIKE_KG;
+export const wkgOf = p => p.ftp / p.kg;
+
+// ---------- poziom gracza ----------
+export const xpForLevel = level => 200 + 300 * level;
+export function levelOf(xp) {
+  let level = 1, left = xp;
+  while (left >= xpForLevel(level)) { left -= xpForLevel(level); level++; }
+  return { level, into: Math.floor(left), need: xpForLevel(level) };
+}
+export const biomeOpen = (p, id) => levelOf(p.xp).level >= BIOMES[id].level;
+export const openBiomes = p => Object.keys(BIOMES).filter(id => biomeOpen(p, id));
+
+// ---------- garaż ----------
+export const SHOP = [
+  { id: 'j-czerwona', slot: 'jersey', name: 'Czerwona', color: 0xe02f3c, price: 0, level: 1 },
+  { id: 'j-zolta', slot: 'jersey', name: 'Żółta', color: 0xffc21a, price: 60, level: 1 },
+  { id: 'j-blekit', slot: 'jersey', name: 'Błękitna', color: 0x2e9be6, price: 60, level: 1 },
+  { id: 'j-zielen', slot: 'jersey', name: 'Leśna', color: 0x1f8a4c, price: 90, level: 2 },
+  { id: 'j-fiolet', slot: 'jersey', name: 'Fioletowa', color: 0x7d4be0, price: 140, level: 4 },
+  { id: 'j-biala', slot: 'jersey', name: 'Śnieżna', color: 0xf5f5f0, price: 200, level: 6 },
+  { id: 'j-czarna', slot: 'jersey', name: 'Nocna', color: 0x23272b, price: 280, level: 8 },
+  { id: 'j-zloto', slot: 'jersey', name: 'Złota', color: 0xe0a100, price: 600, level: 12 },
+  { id: 'r-czarny', slot: 'bike', name: 'Węgiel', color: 0x2a2d30, price: 0, level: 1 },
+  { id: 'r-czerwony', slot: 'bike', name: 'Iskra', color: 0xc8202f, price: 120, level: 2 },
+  { id: 'r-turkus', slot: 'bike', name: 'Zimorodek', color: 0x12b5a6, price: 180, level: 3 },
+  { id: 'r-zolty', slot: 'bike', name: 'Szerszeń', color: 0xffb800, price: 240, level: 5 },
+  { id: 'r-bialy', slot: 'bike', name: 'Biały kruk', color: 0xf2f2ee, price: 360, level: 9 },
+  { id: 'r-roz', slot: 'bike', name: 'Malina', color: 0xff4f8b, price: 500, level: 11 },
+  { id: 'k-bialy', slot: 'helmet', name: 'Biały', color: 0xf4f4f0, price: 0, level: 1 },
+  { id: 'k-czarny', slot: 'helmet', name: 'Czarny', color: 0x222528, price: 50, level: 1 },
+  { id: 'k-zolty', slot: 'helmet', name: 'Żółty', color: 0xffc21a, price: 80, level: 3 },
+  { id: 'k-turkus', slot: 'helmet', name: 'Turkusowy', color: 0x12b5a6, price: 120, level: 5 },
+  { id: 'k-zloty', slot: 'helmet', name: 'Złoty', color: 0xd99a00, price: 400, level: 10 },
+];
+export const shopItem = id => SHOP.find(i => i.id === id);
+export function kitColors(p) {
+  return { color: shopItem(p.kit.jersey).color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color };
+}
+export function buyOrWear(p, id) {
+  const item = shopItem(id);
+  if (!p.owned.includes(id)) {
+    if (levelOf(p.xp).level < item.level || p.coins < item.price) return false;
+    p.coins -= item.price;
+    p.owned.push(id);
+  }
+  p.kit[item.slot] = id;
+  return true;
+}
+
+// ---------- seria tygodni ----------
+/** Tygodnie z rzędu z osiągniętym celem. Jeden słabszy tydzień na sześć nie przerywa serii. */
+export function streak(p, now = new Date()) {
+  const current = weekKey(now);
+  let n = p.weeksDone[current] ? 1 : 0, sinceGap = 99;
+  let week = shiftWeek(current, -1);
+  for (let i = 0; i < 520; i++) {
+    if (p.weeksDone[week]) { n++; sinceGap++; }
+    else {
+      if (sinceGap < 5 || !p.weeksDone[shiftWeek(week, -1)]) break;
+      sinceGap = 0;
+    }
+    week = shiftWeek(week, -1);
+  }
+  return n;
+}
+export const ridesInWeek = (p, week = weekKey()) => p.rides.filter(r => weekKey(new Date(`${r.day}T12:00`)) === week);
+/** Do celu tygodnia liczą się jazdy od 8 minut. */
+export const countsForGoal = r => r.sec >= 480;
+
+// ---------- kalendarz ----------
+const sumUp = rides => ({ n: rides.length, sec: rides.reduce((a, r) => a + r.sec, 0), km: rides.reduce((a, r) => a + r.km, 0), up: rides.reduce((a, r) => a + r.up, 0) });
+/** Pełne tygodnie, które obejmują miesiąc RRRR-MM, z jazdami każdego dnia i sumami. */
+export function calendarMonth(p, month) {
+  const [y, m] = month.split('-').map(Number), byDay = new Map(), weeks = [];
+  for (const r of p.rides) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
+  let key = weekKey(new Date(y, m - 1, 1, 12));
+  do {
+    const [a, b, c] = key.split('-').map(Number);
+    const days = Array.from({ length: 7 }, (_, i) => { const day = dayKey(new Date(a, b - 1, c + i, 12)), rides = byDay.get(day) ?? []; return { day, inMonth: day.startsWith(month), rides, ...sumUp(rides) }; });
+    const all = days.flatMap(d => d.rides);
+    weeks.push({ key, days, ...sumUp(all), toward: all.filter(countsForGoal).length, done: Boolean(p.weeksDone[key]) });
+    key = shiftWeek(key, 1);
+  } while (key.slice(0, 7) <= month);
+  return { month, weeks, total: sumUp(p.rides.filter(r => r.day.startsWith(month))) };
+}
+
+// ---------- zadania tygodnia ----------
+const TASKS = [
+  { id: 'czas', name: n => `Jedź łącznie ${n} minut`, unit: 'min', value: rs => rs.reduce((a, r) => a + r.sec / 60, 0), target: p => round(p.goal * 28, 10) },
+  { id: 'gory', name: n => `Zbierz ${n} metrów w górę`, unit: 'm', value: rs => rs.reduce((a, r) => a + r.up, 0), target: p => round(p.goal * 65 * clamp(p.ftp / p.kg / 2, 0.7, 1.6), 25) },
+  { id: 'sprinty', name: n => `Zdobądź ${n} medale za sprinty`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.sprint ?? 0), 0), target: () => 3 },
+  { id: 'zajac', name: n => `Dogoń zająca ${n} razy`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.zajac ?? 0), 0), target: () => 3 },
+  { id: 'nowe', name: n => `Odkryj ${n} nowe trasy`, unit: '', value: rs => rs.filter(r => r.newRoute).length, target: () => 2 },
+  { id: 'wyscig', name: () => 'Przejedź etap ligi', unit: '', value: rs => rs.filter(r => r.mode === 'wyscig').length, target: () => 1 },
+  { id: 'rytm', name: n => `Jedź ${n} minut w rytmie ×3`, unit: 'min', value: rs => rs.reduce((a, r) => a + (r.flow ?? 0) / 60, 0), target: p => p.goal * 5 },
+  { id: 'trening', name: () => 'Zrób jeden trening', unit: '', value: rs => rs.filter(r => r.mode === 'trening').length, target: () => 1 },
+];
+const round = (v, to) => Math.max(to, Math.round(v / to) * to);
+export function weeklyTasks(p, week = weekKey()) {
+  const rides = ridesInWeek(p, week);
+  return rng(hash(`zadania/${week}`)).shuffle(TASKS).slice(0, 3).map(t => {
+    const target = t.target(p), value = Math.min(target, t.value(rides));
+    return { id: t.id, name: t.name(target), unit: t.unit, target, value, done: value >= target };
+  });
+}
+
+// ---------- odznaki ----------
+export const TIERS = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+export const BADGES = [
+  { id: 'dystans', icon: 'droga', name: 'Kilometry', unit: 'km', note: n => `Przejedź łącznie ${n} km`, tiers: [25, 100, 300, 1000, 2500, 5000], value: p => p.totals.km },
+  { id: 'wspinacz', icon: 'gora', name: 'Zdobywca szczytów', unit: 'm', note: n => `Zbierz ${n} m w górę`, tiers: [200, 1000, 2499, 4806, 8849, 20000], names: ['Górka', 'Pasmo', 'Rysy', 'Mont Blanc', 'Everest', 'Stratosfera'], value: p => p.totals.up },
+  { id: 'jazdy', icon: 'kolo', name: 'Stały bywalec', unit: '', note: n => `Ukończ ${count(n, 'jazdę', 'jazdy', 'jazd')} po co najmniej 8 minut`, tiers: [1, 5, 15, 40, 100, 250], value: p => p.rides.filter(countsForGoal).length },
+  { id: 'seria', icon: 'plomien', name: 'Seria tygodni', unit: 'tyg.', note: n => `Osiągnij cel tygodnia przez ${count(n, 'tydzień', 'tygodnie', 'tygodni')} z rzędu`, tiers: [1, 2, 4, 8, 16, 32], value: p => Math.max(streak(p), p.totals.bestStreak ?? 0) },
+  { id: 'dluga', icon: 'zegar', name: 'Długa jazda', unit: 'min', note: n => `Jedź ${n} minut bez kończenia`, tiers: [20, 30, 45, 60, 90, 120], value: p => Math.max(0, ...p.rides.map(r => r.sec / 60)) },
+  { id: 'odkrywca', icon: 'mapa', name: 'Odkrywca', unit: '', note: n => `Ukończ ${count(n, 'trasę', 'różne trasy', 'różnych tras')}`, tiers: [1, 5, 15, 40, 80, 150], value: p => Object.values(p.routes).filter(r => r.count > 0).length },
+  { id: 'krainy', icon: 'kompas', name: 'Przez krainy', unit: '', note: n => `Ukończ trasę w ${n} krainach`, tiers: [2, 3, 5, 8], value: p => Object.keys(p.biomes).length },
+  { id: 'sprinter', icon: 'blyskawica', name: 'Szybka noga', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za sprint`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.sprint },
+  { id: 'goral', icon: 'szczyt', name: 'Złoto na szczycie', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za podjazd`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.podjazd },
+  { id: 'zajac', icon: 'zajac', name: 'Szybciej niż zając', unit: '', note: n => `Zdobądź złoto w pogoni za zającem ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.zajac },
+  { id: 'mlynek', icon: 'obrot', name: 'Młynek', unit: '', note: n => `Zdobądź złoto w młynku ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.mlynek },
+  { id: 'rytm', icon: 'fala', name: 'W rytmie', unit: 'min', note: n => `Jedź łącznie ${n} minut z mnożnikiem ×3`, tiers: [5, 30, 120, 400, 1000], value: p => p.totals.flow / 60 },
+  { id: 'wyscigi', icon: 'flaga', name: 'Numer startowy', unit: '', note: n => `Ukończ ${count(n, 'wyścig', 'wyścigi', 'wyścigów')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.races },
+  { id: 'podium', icon: 'podium', name: 'Podium', unit: '', note: n => `Stań na podium ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 3, 10, 25, 60], value: p => p.totals.podiums },
+  { id: 'wygrane', icon: 'puchar', name: 'Zwycięstwa', unit: '', note: n => `Wygraj ${count(n, 'wyścig', 'wyścigi', 'wyścigów')}`, tiers: [1, 3, 10, 25, 60], value: p => p.totals.wins },
+  { id: 'liga', icon: 'schody', name: 'Coraz wyżej', unit: '', note: n => `Awansuj do ${DIVISIONS[n].replace('Liga', 'Ligi').replace(/a$/, 'ej')}`, tiers: [1, 2, 3, 4, 5], value: p => p.league.best },
+  { id: 'moc', icon: 'strzalka', name: 'Mocniej niż na starcie', unit: '%', note: n => `Podnieś FTP o ${n}% od pierwszego testu`, tiers: [3, 7, 12, 20, 35], value: p => (p.firstFtp ? (p.ftp / p.firstFtp - 1) * 100 : 0) },
+  { id: 'celnie', icon: 'tarcza', name: 'W punkt', unit: '', note: n => `Zrób ${count(n, 'trening', 'treningi', 'treningów')} z trafieniem 90% lub lepszym`, tiers: [1, 5, 15, 40], value: p => p.totals.perfect },
+];
+export function badgeState(p, b) {
+  const have = p.badges[b.id]?.tier ?? 0, value = b.value(p);
+  const next = b.tiers[have], prev = have ? b.tiers[have - 1] : 0;
+  return { badge: b, tier: have, value, next: next ?? null, share: next ? clamp((value - prev) / (next - prev), 0, 1) : 1, title: b.names?.[Math.max(0, have - 1)] ?? b.name };
+}
+/** Odznaki najbliżej zdobycia. */
+export const closestBadges = (p, n) => BADGES.map(b => badgeState(p, b)).filter(s => s.next !== null).sort((a, b) => b.share - a.share).slice(0, n);
+
+function awardBadges(p) {
+  const fresh = [];
+  for (const b of BADGES) {
+    const value = b.value(p) + 1e-6;
+    let tier = p.badges[b.id]?.tier ?? 0;
+    while (tier < b.tiers.length && value >= b.tiers[tier]) {
+      tier++;
+      fresh.push({ badge: b, tier, title: b.names?.[tier - 1] ?? b.name });
+    }
+    if (tier) p.badges[b.id] = { tier, day: p.badges[b.id]?.tier === tier ? p.badges[b.id].day : dayKey() };
+  }
+  return fresh;
+}
+
+// ---------- trasy ----------
+export function makeSpec(p, { seed, kind, biome, minutes }) {
+  return specForTime({ seed, kind, biome, minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p) });
+}
+/** Codziennie inna trasa, ta sama przez cały dzień. */
+export function routeOfDay(p, now = new Date()) {
+  const day = dayKey(now), r = rng(hash(`dzien/${day}`));
+  const key = p.daily?.day === day ? p.daily.spec : null;
+  if (key) return key;
+  const spec = makeSpec(p, { seed: `d${day.replaceAll('-', '')}`, kind: r.pick(['plaska', 'pagorki', 'pagorki', 'gory']), biome: r.pick(openBiomes(p)), minutes: r.pick([20, 25, 30]) });
+  p.daily = { day, spec };
+  return spec;
+}
+
+// ---------- liga ----------
+export const STAGES = [
+  { name: 'Etap płaski', kind: 'plaska', minutes: 10 },
+  { name: 'Etap pagórkowaty', kind: 'pagorki', minutes: 14 },
+  { name: 'Etap królewski', kind: 'gory', minutes: 18 },
+];
+export function stageSpec(p, i) {
+  const { week, division } = p.league;
+  const saved = p.league.specs?.[i];
+  if (saved) return saved;
+  const r = rng(hash(`etap/${week}/${division}/${i}`));
+  const spec = specForTime({ seed: `l${week.replaceAll('-', '')}${i}`, kind: STAGES[i].kind, biome: r.pick(openBiomes(p)), minutes: STAGES[i].minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p), effort: 0.98 });
+  (p.league.specs ??= {})[i] = spec;
+  return spec;
+}
+export function leagueTable(p) {
+  const rows = [{ id: 'ja', name: p.name || 'Ty', points: 0, me: true }, ...leagueRivals(p.league.division, p.league.season).map(r => ({ id: r.id, name: r.name, color: r.color, points: 0 }))];
+  for (const order of Object.values(p.league.stages)) {
+    order.forEach((id, i) => { const row = rows.find(x => x.id === id); if (row) row.points += POINTS[i] ?? 0; });
+  }
+  return rows.sort((a, b) => b.points - a.points || (a.me ? -1 : b.me ? 1 : a.name.localeCompare(b.name, 'pl')));
+}
+/** Zamyka zakończony tydzień ligi: awans, spadek albo przerwa bez konsekwencji. */
+export function rollLeague(p, now = new Date()) {
+  const week = weekKey(now), L = p.league;
+  if (L.week === week) return null;
+  let news = null;
+  if (Object.keys(L.stages).length) {
+    // Nieprzejechane etapy rozgrywają się bez Ciebie.
+    for (let i = 0; i < STAGES.length; i++) {
+      if (!L.stages[i]) L.stages[i] = [...rng(hash(`wynik/${L.week}/${i}`)).shuffle(leagueRivals(L.division, L.season).map(r => r.id)), 'ja'];
+    }
+    const table = leagueTable(p), place = table.findIndex(r => r.me) + 1;
+    let move = 0;
+    if (place <= 3 && L.division < DIVISIONS.length - 1) move = 1;
+    else if (place >= 9 && L.division > 0) move = -1;
+    news = { place, move, from: L.division, to: L.division + move };
+    L.division += move;
+    L.best = Math.max(L.best, L.division);
+    L.season++;
+    L.last = news;
+    if (place <= 3) p.coins += [60, 40, 25][place - 1];
+  }
+  Object.assign(L, { week, stages: {}, specs: {} });
+  return news;
+}
+
+// ---------- zakończenie jazdy ----------
+const BEST_WINDOWS = [5, 60, 300, 1200];
+
+/** Dopisuje jazdę do profilu i zwraca wszystko, co warto świętować. */
+export function finishRide(p, result, now = new Date()) {
+  const day = dayKey(now), week = weekKey(now);
+  const levelBefore = levelOf(p.xp).level, openBefore = openBiomes(p);
+  const xp = [{ label: 'Jazda', value: result.xp }];
+  const out = { result, records: [], news: [], xp };
+  const { samples } = result;
+
+  const avg = samples.length ? samples.reduce((a, s) => a + s.p, 0) / samples.length : 0;
+  const np = normalizedPower(samples);
+  const intensity = np / p.ftp;
+  const load = (samples.length / 3600) * intensity * intensity * 100;
+  const beats = samples.filter(s => s.h > 40);
+  const hr = beats.length > samples.length * 0.5 ? beats.reduce((a, s) => a + s.h, 0) / beats.length : null;
+
+  const known = p.routes[result.routeKey];
+  const newRoute = result.complete && !known?.count;
+  const medals = {};
+  for (const m of result.medals) {
+    if (m.medal > 0) medals[m.type] = (medals[m.type] ?? 0) + 1;
+    if (m.medal === 3) p.totals.gold[m.type] = (p.totals.gold[m.type] ?? 0) + 1;
+  }
+  const ride = {
+    id: now.getTime(), day, mode: result.mode, route: result.routeKey, name: result.title ?? result.routeName, biome: result.biome,
+    sec: samples.length, km: result.meters / 1000, up: result.climbed, kj: Math.round(result.kj), avg: Math.round(avg), np: Math.round(np), max: result.maxPower,
+    hr: hr && Math.round(hr), eff: hr ? np / hr : null, intensity, load, flow: result.flowBest, place: result.place, medals, newRoute, complete: result.complete,
+  };
+  out.ride = ride;
+
+  // Rekordy mocy
+  for (const w of BEST_WINDOWS) {
+    const v = Math.round(bestAverage(samples, w));
+    ride[`p${w}`] = v;
+    if (v > (p.bests[w]?.v ?? 0)) {
+      if (p.bests[w]) out.records.push({ kind: 'moc', window: w, value: v, before: p.bests[w].v });
+      p.bests[w] = { v, day };
+    }
+  }
+
+  // Rekordy trasy i podjazdów
+  if (result.complete) {
+    const time = result.seconds;
+    const entry = known ?? { name: result.routeName, count: 0, best: null };
+    if (entry.best === null || time < entry.best) {
+      if (entry.best !== null) out.records.push({ kind: 'trasa', name: result.routeName, value: time, before: entry.best });
+      entry.best = time; entry.day = day;
+      entry.ghost = ghostOf(samples);
+    }
+    entry.count++; entry.last = day;
+    p.routes[result.routeKey] = entry;
+    p.biomes[result.biome] = (p.biomes[result.biome] ?? 0) + 1;
+    trimGhosts(p);
+    xp.push({ label: 'Trasa ukończona', value: 80 });
+    if (newRoute) xp.push({ label: 'Nowa trasa', value: 100 });
+  }
+  for (const m of result.medals) {
+    if (m.type !== 'podjazd' && m.type !== 'sprint') continue;
+    const key = `${result.routeKey}#${m.s0}`, before = p.segments[key];
+    if (before && m.time < before) out.records.push({ kind: 'odcinek', name: m.name, value: m.time, before });
+    if (!before || m.time < before) p.segments[key] = Math.round(m.time * 10) / 10;
+  }
+
+  // Sumy
+  const t = p.totals;
+  t.km += ride.km; t.up += ride.up; t.sec += ride.sec; t.flow += result.flowBest;
+  p.coins += result.coins;
+
+  // Trening
+  if (result.accuracy !== null && result.reason === 'trening') {
+    ride.accuracy = result.accuracy;
+    out.stars = result.accuracy >= 0.9 ? 3 : result.accuracy >= 0.75 ? 2 : 1;
+    if (out.stars === 3) t.perfect++;
+    xp.push({ label: `Trening ukończony, trafienie ${Math.round(result.accuracy * 100)}%`, value: 60 * out.stars });
+  }
+
+  // FTP: z testu albo z długiego mocnego odcinka
+  if (result.mode === 'test' && result.rampMinute > 60 && result.reason !== 'zapis') setFtp(p, out, ftpFromRamp(result.rampMinute), 'test', day);
+  else {
+    const hint = Math.round(Math.max(ride.p1200 * 0.93, ride.p300 * 0.8));
+    if (hint > p.ftp * 1.01) setFtp(p, out, hint, p.ftpSource === 'szacunek' ? 'szacunek' : 'jazda', day);
+  }
+
+  // Wyścig
+  if (result.mode === 'wyscig' && result.place) {
+    t.races++;
+    if (result.place === 1) t.wins++;
+    if (result.place <= 3) t.podiums++;
+    xp.push({ label: `Wyścig, ${result.place}. miejsce`, value: [200, 160, 130][result.place - 1] ?? 90 });
+    p.coins += [30, 20, 12][result.place - 1] ?? 5;
+    const mine = result.order.findIndex(o => o.id === 'ja');
+    result.order.forEach((o, i) => {
+      if (o.id === 'ja') return;
+      const h = (p.h2h[o.id] ??= [0, 0]);
+      h[i > mine ? 0 : 1]++;
+    });
+    // Stawka lekko dopasowuje się do wyników, żeby wyścigi zostały wyrównane.
+    const middle = (result.order.length + 1) / 2;
+    p.raceScale = clamp(p.raceScale + clamp((middle - 1 - result.place) * 0.008, -0.03, 0.025), 0.75, 1.25);
+    if (result.stage !== undefined && p.league.week === result.week) {
+      const ids = result.order.map(o => o.id), old = p.league.stages[result.stage];
+      if (!old || ids.indexOf('ja') < old.indexOf('ja')) p.league.stages[result.stage] = ids;
+      out.league = leagueTable(p);
+    }
+  }
+
+  // Zadania tygodnia porównujemy przed dopisaniem jazdy i po nim.
+  p.rides.push(ride);
+  const done = (p.tasksDone[week] ??= []);
+  for (const task of weeklyTasks(p, week)) {
+    if (task.done && !done.includes(task.id)) {
+      done.push(task.id);
+      xp.push({ label: `Zadanie: ${task.name}`, value: 120 });
+      p.coins += 25;
+      out.news.push({ kind: 'zadanie', name: task.name });
+    }
+  }
+  const inWeek = ridesInWeek(p, week).filter(countsForGoal).length;
+  if (inWeek >= p.goal && !p.weeksDone[week]) {
+    p.weeksDone[week] = true;
+    const n = streak(p, now);
+    t.bestStreak = Math.max(t.bestStreak ?? 0, n);
+    xp.push({ label: 'Cel tygodnia', value: 150 });
+    p.coins += 40;
+    out.news.push({ kind: 'cel', weeks: n });
+  }
+
+  p.xp += xp.reduce((a, x) => a + x.value, 0);
+  out.badges = awardBadges(p);
+  p.xp += out.badges.length * 50;
+  if (out.badges.length) xp.push({ label: out.badges.length > 1 ? 'Nowe odznaki' : 'Nowa odznaka', value: out.badges.length * 50 });
+  p.coins += out.badges.length * 10;
+  out.levelBefore = levelBefore;
+  out.level = levelOf(p.xp);
+  out.unlocked = openBiomes(p).filter(id => !openBefore.includes(id));
+  out.newItems = SHOP.filter(i => i.level > levelBefore && i.level <= out.level.level);
+  return out;
+}
+
+export function setFtp(p, out, ftp, source, day = dayKey()) {
+  const before = p.ftp, first = p.ftpSource === 'szacunek';
+  p.ftp = clamp(Math.round(ftp), 40, 600);
+  p.ftpDate = day;
+  p.ftpSource = source;
+  if (source !== 'szacunek') {
+    p.firstFtp ??= p.ftp;
+    p.ftpHistory.push({ day, ftp: p.ftp, source });
+  }
+  if (out) out.ftp = { before, after: p.ftp, source, first };
+}
+
+/** Pozycja co 5 sekund: tyle wystarczy, żeby ścigać się z własnym rekordem. */
+function ghostOf(samples) {
+  const out = [0];
+  let next = 5;
+  for (const s of samples) if (s.t >= next) { out.push(Math.round(s.s)); next += 5; }
+  return out;
+}
+function trimGhosts(p) {
+  const list = Object.values(p.routes).filter(r => r.ghost).sort((a, b) => (a.last < b.last ? 1 : -1));
+  for (const r of list.slice(60)) delete r.ghost;
+}
+
+export const routeFor = spec => getRoute(spec);
+export { routeKey };
+
+// ---------- próbki jazd (IndexedDB), do eksportu ----------
+const db = () => new Promise((ok, fail) => {
+  const q = indexedDB.open('szprycha', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('jazdy');
+  q.onsuccess = () => ok(q.result);
+  q.onerror = () => fail(q.error);
+});
+const run = async (mode, fn) => {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const tx = d.transaction('jazdy', mode), q = fn(tx.objectStore('jazdy'));
+    tx.oncomplete = () => { d.close(); ok(q?.result); };
+    tx.onerror = () => { d.close(); fail(tx.error); };
+  });
+};
+export const saveSamples = (id, samples) => run('readwrite', s => s.put(samples.map(x => [x.t, Math.round(x.s), x.p, x.c, x.h, Math.round(x.v * 100) / 100, Math.round(x.y * 10) / 10]), id));
+export const loadSamples = id => run('readonly', s => s.get(id));
+
+/** Plik TCX: przyjmują go m.in. Strava i Garmin Connect. */
+export function toTcx(ride, rows) {
+  const start = ride.id - ride.sec * 1000;
+  const iso = t => new Date(start + t * 1000).toISOString();
+  const points = rows.map(([t, s, p, c, h, v, y]) =>
+    `<Trackpoint><Time>${iso(t)}</Time><AltitudeMeters>${y}</AltitudeMeters><DistanceMeters>${s}</DistanceMeters>` +
+    (h ? `<HeartRateBpm><Value>${h}</Value></HeartRateBpm>` : '') +
+    `<Cadence>${Math.min(c, 254)}</Cadence><Extensions><ns3:TPX><ns3:Speed>${v}</ns3:Speed><ns3:Watts>${p}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">` +
+    `<Activities><Activity Sport="Biking"><Id>${iso(0)}</Id><Lap StartTime="${iso(0)}"><TotalTimeSeconds>${ride.sec}</TotalTimeSeconds><DistanceMeters>${Math.round(ride.km * 1000)}</DistanceMeters>` +
+    `<Calories>${Math.round(ride.kj / 4.184 / 0.24)}</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${points}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+}

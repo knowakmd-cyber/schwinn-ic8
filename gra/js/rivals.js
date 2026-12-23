@@ -1,0 +1,80 @@
+// Wirtualni rywale: postacie, sposób jazdy i skład ligi.
+
+import { clamp, hash, rng } from './util.js';
+
+export const DIVISIONS = ['Liga Podwórkowa', 'Liga Gminna', 'Liga Powiatowa', 'Liga Wojewódzka', 'Liga Krajowa', 'Liga Światowa'];
+export const POINTS = [25, 20, 16, 13, 11, 9, 7, 5, 3, 1];
+
+export const TYPES = {
+  gorski: { name: 'góral', note: 'najmocniejszy na podjazdach' },
+  sprinter: { name: 'sprinter', note: 'uważaj na finiszu' },
+  tempo: { name: 'metronom', note: 'jedzie równo od startu do mety' },
+  harpagan: { name: 'harpagan', note: 'rusza za mocno i słabnie' },
+  spryciarz: { name: 'spryciarz', note: 'siedzi na kole i atakuje na końcu' },
+};
+
+const R = (id, name, type, color, kg, quips) => ({ id, name, type, color, kg, quips });
+export const RIVALS = [
+  R('wiesiek', 'Stary Wiesiek', 'tempo', 0x3d5a80, 82, ['Za moich czasów jeździło się bez przerzutek.', 'Spokojnie, meta nie ucieknie.', 'Kolano strzyka, ale jadę.']),
+  R('grazyna', 'Grażyna z Podjazdu', 'gorski', 0xd7263d, 60, ['Pod górkę to ja dopiero się rozkręcam.', 'Ten podjazd jest mój.', 'Na szczycie czekam z herbatą.']),
+  R('turbo', 'Halina Turbo', 'sprinter', 0xf7b801, 66, ['Finisz jest mój, rozumiemy się?', 'Zostaw mi trochę asfaltu.', 'Trzysta metrów i po sprawie.']),
+  R('kuba', 'Kuba Łańcuch', 'harpagan', 0x2a9d4b, 75, ['Pełny gaz od startu!', 'Po co się oszczędzać?', 'Chyba trochę przesadzam…']),
+  R('zosia', 'Zosia Wiatr', 'spryciarz', 0x7b4fd0, 58, ['Dziękuję za osłonę od wiatru.', 'Ładne koło. Posiedzę tu chwilę.', 'Jeszcze nie teraz…']),
+  R('bartek', 'Bartek Kolba', 'tempo', 0xff7f2a, 84, ['Równo, równo, równo.', 'Liczę obroty, nie przeszkadzaj.', 'Tętno w normie.']),
+  R('ines', 'Ines Volta', 'sprinter', 0x00a6a6, 62, ['Czujesz to napięcie?', 'Zaraz będzie iskrzyć.', 'Do zobaczenia za metą.']),
+  R('olek', 'Olek Hamulec', 'harpagan', 0x9c3848, 79, ['Hamulce są dla słabych!', 'Pierwszy kilometr zawsze wygrywam.', 'Ktoś widział moje płuca?']),
+  R('magda', 'Magda Przerzutka', 'spryciarz', 0xe56aa1, 63, ['Wrzucam lżej i czekam.', 'Twoje koło jest bardzo wygodne.', 'Plan jest prosty: ostatni kilometr.']),
+  R('baca', 'Baca Franek', 'gorski', 0x6b705c, 72, ['Hej, pod górę nogi same niosą.', 'Owce szybciej schodzą z hali.', 'Dychaj, dychaj.']),
+  R('tola', 'Tola Sprężyna', 'sprinter', 0x118ab2, 57, ['Sprężam się!', 'Raz, dwa i mnie nie ma.', 'Łap koło, jeśli potrafisz.']),
+  R('leon', 'Leon Kadencja', 'tempo', 0x4361ee, 70, ['Dziewięćdziesiąt obrotów i ani jednego mniej.', 'Miękko w kolanach.', 'Rytm to wszystko.']),
+  R('ruta', 'Ruta Pokrzywa', 'harpagan', 0x588157, 61, ['Kto ostatni, ten myje rowery!', 'Nie oglądam się za siebie.', 'Piecze? Ma piec.']),
+  R('hubert', 'Hubert Smar', 'spryciarz', 0x495057, 88, ['Łańcuch jak masełko.', 'Nie zmieniam, wieje.', 'Jeszcze chwilę odpocznę za Tobą.']),
+  R('kaja', 'Kaja Serpentyna', 'gorski', 0xff595e, 54, ['Zakręt, zakręt i widok.', 'Im stromiej, tym ciszej.', 'Lubię, kiedy boli w dobrym rytmie.']),
+  R('zenek', 'Zenek Dętka', 'tempo', 0xbc6c25, 90, ['Dwie bary w kołach, sto w głowie.', 'Mam zapasową dętkę i plan.', 'Dojadę choćby na feldze.']),
+  R('mira', 'Mira Asfalt', 'sprinter', 0x1b998b, 65, ['Gładko dziś, co?', 'Na prostej nie mam litości.', 'Finisz pachnie gumą.']),
+  R('igor', 'Igor Grzmot', 'harpagan', 0x5f0f40, 81, ['Słyszysz grzmot? To ja.', 'Atak najlepszą obroną!', 'Burza przeszła, nogi też…']),
+  R('nela', 'Nela Pędziwiatr', 'spryciarz', 0x8ac926, 56, ['Wieje, ale nie na mnie.', 'Prowadź, świetnie Ci idzie.', 'Zaraz się zdziwisz.']),
+  R('gustaw', 'Gustaw Korba', 'gorski', 0x6a4c93, 68, ['Korba w dół, świat w dół.', 'Szczyt widać, szczyt czuć.', 'Oddychaj nosem.']),
+];
+export const rivalById = id => RIVALS.find(r => r.id === id);
+
+/** Stały skład dziewięciu rywali dla danej ligi. */
+export const leagueRivals = (division, season = 0) =>
+  rng(hash(`liga/${division}/${season}`)).shuffle(RIVALS).slice(0, 9);
+
+/** Moc wyścigowa w ułamku FTP zależnie od czasu trwania. */
+export const raceEffort = minutes => clamp(1.2 - 0.075 * Math.log(Math.max(minutes, 2)), 0.9, 1.15);
+
+const SPREAD = [1.09, 1.05, 1.02, 0.99, 0.965, 0.94, 0.91, 0.87, 0.82];
+
+/**
+ * Ustawia siłę rywali względem Ciebie. Kto jest mocniejszy, zależy od postaci i dnia,
+ * a poziom całej stawki od ligi i ostatnich wyników (scale).
+ */
+export function lineup({ rivals, seed, ftp, mass, scale, minutes }) {
+  const r = rng(hash(`forma/${seed}`));
+  const order = rivals
+    .map(v => ({ v, form: (hash(v.id) % 100) / 100 + r() * 0.9 }))
+    .sort((a, b) => b.form - a.form);
+  const effort = raceEffort(minutes);
+  return order.map(({ v }, i) => {
+    const total = v.kg + 8.5;
+    return {
+      ...v,
+      mass: total,
+      power: ftp * effort * scale * SPREAD[Math.min(i, SPREAD.length - 1)] * (total / mass) ** 0.72,
+    };
+  });
+}
+
+/** Mnożnik mocy wynikający ze stylu jazdy. progress: 0..1 trasy, left: metry do mety. */
+export function styleFactor(type, grade, progress, left) {
+  const up = grade > 0.025, down = grade < -0.02;
+  let f = up ? 1.07 : down ? 0.72 : 1;
+  if (type === 'gorski') f *= up ? 1.05 : 0.975;
+  else if (type === 'sprinter') f *= left < 350 ? 1.32 : up ? 0.965 : 0.995;
+  else if (type === 'harpagan') f *= progress < 0.25 ? 1.12 : progress > 0.7 ? 0.93 : 1;
+  else if (type === 'spryciarz') f *= left < 900 ? 1.1 : 0.985;
+  if (left < 220) f *= 1.12;
+  return f;
+}

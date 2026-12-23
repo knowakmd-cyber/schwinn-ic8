@@ -1,0 +1,83 @@
+// Udawany kolarz do trybu demo. Zgłasza te same zdarzenia co prawdziwy rower z ../bike.js,
+// ale reaguje na trasę i zadania, żeby demo pokazywało prawdziwą rozgrywkę.
+
+import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
+import { newProfile } from './profile.js';
+
+export class DemoRider extends EventTarget {
+  effort = 0.85;   // ułamek FTP, zmieniany przyciskami na ekranie
+  #timer = null;
+  #power = 0;
+  #cadence = 0;
+
+  constructor({ ftp, view = () => null }) {
+    super();
+    this.ftp = ftp;
+    this.view = view; // zwraca bieżący Ride albo null
+  }
+  #emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+
+  async connect() {
+    this.#emit('status', { state: 'on', text: 'Demo: jedzie za Ciebie komputer' });
+    this.#timer = setInterval(() => this.tick(0.5), 500);
+  }
+  disconnect() {
+    clearInterval(this.#timer);
+    this.#emit('status', { state: 'off', text: 'Demo zatrzymane' });
+  }
+
+  /** Wydzielone, żeby testy mogły jechać szybciej niż w czasie rzeczywistym. */
+  tick(dt) {
+    const ride = this.view();
+    const t = (this.time = (this.time ?? 0) + dt);
+    let goal = this.ftp * this.effort, cad = 86;
+    if (ride && !ride.finished) {
+      const target = ride.target;
+      if (target?.watts) { goal = target.watts * (0.94 + 0.1 * this.effort); cad = target.cad ?? 88; }
+      else {
+        const grade = ride.route.gradeAt(ride.me.s);
+        if (grade > 0.025) { goal *= 1.12; cad = 78; }
+        if (grade < -0.025) goal *= 0.7;
+        if (ride.segment?.seg.type === 'sprint') { goal = this.ftp * 1.75; cad = 104; }
+        if (ride.active?.type === 'mlynek') cad = ride.active.cad + 4;
+        if (ride.active?.type === 'kontra') goal = this.ftp * 1.08;
+      }
+    } else if (ride) { goal *= 0.4; cad = 60; }
+    const k = 1 - Math.exp(-dt / 1.6);
+    this.#power += (goal * (1 + 0.05 * noise2(t / 3, 1.5, 5)) - this.#power) * k;
+    this.#cadence += (cad + 3 * noise2(t / 4, 8.5, 6) - this.#cadence) * k;
+    this.#emit('data', {
+      power: Math.round(this.#power), cadence: Math.round(this.#cadence), speed: 0, resistance: null, estimatedResistance: null,
+      heartRate: Math.round(clamp(95 + 70 * (this.#power / this.ftp), 90, 185)), time: performance.now(),
+    });
+  }
+}
+
+/** Zmyślona historia do pokazu: dziesięć tygodni jazdy, żeby wykresy i odznaki miały co pokazać. */
+export function sampleProfile(now = new Date()) {
+  const p = newProfile({ name: '', kg: 78, goal: 3 }), r = rng(4711), week = weekKey(now);
+  const names = ['Dolina Rudego Lisa', 'Hala Orlich Piór', 'Klify Dziewiątej Fali', 'Łąki Siedmiu Wiatraków', 'Szlak Białej Sowy', 'Zatoka Dwóch Kotwic'];
+  Object.assign(p, { ftp: 186, ftpSource: 'test', firstFtp: 158, coins: 240, xp: 9300, created: shiftWeek(week, -10) });
+  p.ftpHistory = [[-10, 158, 'test'], [-7, 166, 'jazda'], [-4, 175, 'test'], [-1, 186, 'test']].map(([w, ftp, source]) => ({ day: shiftWeek(week, w), ftp, source }));
+  p.ftpDate = p.ftpHistory.at(-1).day;
+  for (let w = -10; w <= 0; w++) {
+    // W bieżącym tygodniu jedna jazda w poniedziałek, o ile już minął.
+    const n = w === 0 ? (dayKey(now) > week ? 1 : 0) : w === -6 ? 2 : r.int(3, 4), form = 158 + (w + 10) * 2.9;
+    if (n >= 3) p.weeksDone[shiftWeek(week, w)] = true;
+    for (let i = 0; i < n; i++) {
+      const [y, m, d] = shiftWeek(week, w).split('-').map(Number), date = new Date(y, m - 1, d + i * 2, 18), day = dayKey(date);
+      const sec = Math.round(r.range(16, 42) * 60), avg = Math.round(form * r.range(0.66, 0.84)), np = Math.round(avg * 1.05), hr = Math.round(r.range(136, 150)), intensity = np / form, k = r.int(0, 5);
+      const ride = { id: date.getTime(), day, mode: ['wolna', 'wolna', 'wyscig', 'trening'][r.int(0, 3)], route: `pokaz${k}`, name: names[k], biome: ['laki', 'tatry', 'wybrzeze'][k % 3], sec, km: sec / 3600 * r.range(24, 29), up: r.int(40, 260), kj: Math.round(avg * sec / 1000), avg, np, max: Math.round(form * 2.4), hr, eff: (form / 158) * r.range(0.92, 0.97), intensity, load: sec / 36 * intensity ** 2, flow: r.int(200, 700), place: null, medals: { sprint: r.int(0, 2), zajac: r.int(0, 1) }, complete: true, newRoute: i === 0,
+        p5: Math.round(form * r.range(2.1, 2.7)), p60: Math.round(form * r.range(1.2, 1.5)), p300: Math.round(form * r.range(0.98, 1.1)), p1200: Math.round(form * r.range(0.8, 0.95)) };
+      if (ride.mode === 'wyscig') { ride.place = r.int(1, 7); p.totals.races++; if (ride.place === 1) p.totals.wins++; if (ride.place <= 3) p.totals.podiums++; }
+      p.rides.push(ride);
+      for (const s of [5, 60, 300, 1200]) if (ride[`p${s}`] > (p.bests[s]?.v ?? 0)) p.bests[s] = { v: ride[`p${s}`], day };
+      p.totals.km += ride.km; p.totals.up += ride.up; p.totals.sec += sec; p.totals.flow += ride.flow; p.totals.gold.sprint += r.int(0, 1); p.totals.gold.zajac += r.int(0, 1);
+      p.biomes[ride.biome] = (p.biomes[ride.biome] ?? 0) + 1;
+    }
+  }
+  const tiers = { dystans: 3, wspinacz: 3, jazdy: 3, seria: 3, dluga: 2, krainy: 2, rytm: 3, wyscigi: 2, podium: 1, sprinter: 2, zajac: 2, moc: 3 };
+  for (const [id, tier] of Object.entries(tiers)) p.badges[id] = { tier, day: week };
+  p.owned.push('j-blekit'); p.kit.jersey = 'j-blekit';
+  return p;
+}

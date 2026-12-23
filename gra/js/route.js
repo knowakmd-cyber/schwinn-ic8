@@ -1,0 +1,288 @@
+// Generator tras. Ta sama specyfikacja {seed, kind, km, biome, steep} zawsze daje tę samą trasę,
+// więc można ją zapisać jako krótki klucz i ścigać się na niej ze swoim rekordem.
+
+import { clamp, hash, lerp, noise2, rng } from './util.js';
+import { estimateTime } from './physics.js';
+
+export const KINDS = {
+  plaska: { name: 'Płasko', hint: 'szybko i równo' },
+  pagorki: { name: 'Pagórki', hint: 'krótkie podjazdy' },
+  gory: { name: 'Góry', hint: 'długi podjazd' },
+};
+
+export const BIOMES = {
+  laki: { name: 'Łąki', level: 1 },
+  tatry: { name: 'Góry i świerki', level: 1 },
+  wybrzeze: { name: 'Wybrzeże', level: 1 },
+  jesien: { name: 'Złota jesień', level: 3 },
+  kanion: { name: 'Czerwony kanion', level: 5 },
+  zima: { name: 'Zimowa dolina', level: 7 },
+  miasto: { name: 'Nocne miasto', level: 10 },
+  sady: { name: 'Kwitnące sady', level: 13 },
+};
+
+/** Trudność w kolorach szlaków. */
+export const BLAZES = [
+  { id: 'zielony', name: 'Szlak zielony', note: 'łatwy' },
+  { id: 'niebieski', name: 'Szlak niebieski', note: 'umiarkowany' },
+  { id: 'czerwony', name: 'Szlak czerwony', note: 'wymagający' },
+  { id: 'czarny', name: 'Szlak czarny', note: 'bardzo trudny' },
+];
+
+const PLACES = {
+  laki: ['Dolina', 'Łąki', 'Droga', 'Pola', 'Ścieżka'],
+  tatry: ['Przełęcz', 'Grań', 'Dolina', 'Hala', 'Szlak'],
+  wybrzeze: ['Zatoka', 'Klify', 'Wybrzeże', 'Przylądek', 'Mierzeja'],
+  jesien: ['Las', 'Aleja', 'Wzgórza', 'Dolina', 'Trakt'],
+  kanion: ['Kanion', 'Wąwóz', 'Skały', 'Pustkowie', 'Brama'],
+  zima: ['Dolina', 'Przełęcz', 'Lodowiec', 'Trakt', 'Polana'],
+  miasto: ['Bulwary', 'Aleja', 'Dzielnica', 'Obwodnica', 'Mosty'],
+  sady: ['Sady', 'Ogrody', 'Wzgórza', 'Aleja', 'Dolina'],
+};
+const OWNERS = {
+  laki: ['Rudego Lisa', 'Leniwych Bocianów', 'Dzikich Maków', 'Zagubionego Kapelusza', 'Tysiąca Świerszczy', 'Wesołego Młynarza', 'Bosych Stóp', 'Siedmiu Wiatraków'],
+  tatry: ['Srebrnego Jelenia', 'Śpiących Olbrzymów', 'Ostatniego Śniegu', 'Starego Bacy', 'Białej Sowy', 'Trzech Wodospadów', 'Zbójeckiego Skarbu', 'Orlich Piór'],
+  wybrzeze: ['Zatopionych Dzwonów', 'Starego Latarnika', 'Dziewiątej Fali', 'Bursztynowej Mewy', 'Słonego Wiatru', 'Zielonej Butelki', 'Dwóch Kotwic', 'Ciekawskich Fok'],
+  jesien: ['Miedzianych Liści', 'Ostatnich Grzybiarzy', 'Pierwszej Mgły', 'Bezsennego Borsuka', 'Rudych Wiewiórek', 'Dymiących Ognisk', 'Cichego Leśniczego', 'Złotych Kasztanów'],
+  kanion: ['Czerwonego Słońca', 'Uśpionego Węża', 'Tysiąca Ech', 'Samotnego Kaktusa', 'Zakurzonych Butów', 'Płonących Skał', 'Wędrownego Sępa', 'Suchej Rzeki'],
+  zima: ['Zorzy Polarnej', 'Skrzypiącego Śniegu', 'Białych Wilków', 'Zamarzniętej Rzeki', 'Lodowych Lampionów', 'Długiej Nocy', 'Śnieżnego Zająca', 'Gorącej Herbaty'],
+  miasto: ['Neonowych Kotów', 'Ostatniego Tramwaju', 'Bezsennych Okien', 'Mokrego Asfaltu', 'Elektrycznych Snów', 'Nocnych Kurierów', 'Tysiąca Świateł', 'Pustych Parkingów'],
+  sady: ['Różowego Deszczu', 'Pracowitych Pszczół', 'Tysiąca Płatków', 'Pierwszego Pocałunku', 'Śpiewających Szpaków', 'Majowego Poranka', 'Jedwabnych Wstążek', 'Białego Kota'],
+};
+/** Właściciele pasujący do każdej krainy. */
+const ANYONE = ['Zgubionej Pompki', 'Pękniętej Szprychy', 'Wesołego Łańcucha', 'Trzech Kogutów', 'Ostatniego Zakrętu', 'Siódmego Biegu', 'Cichych Hamulców', 'Upartego Osła', 'Drugiego Oddechu', 'Czwartej Kawy', 'Zapomnianej Kanapki', 'Krzywej Korby', 'Szalonego Listonosza', 'Niedzielnych Kolarzy', 'Małych Zwycięstw', 'Wielkiej Pętli', 'Pustego Bidonu', 'Dzielnych Łydek', 'Starej Dętki', 'Dobrych Nóg'];
+const CLIMBS = ['Diabelski Garb', 'Kozia Ściana', 'Wilczy Próg', 'Babia Zmarszczka', 'Zerwane Kolano', 'Płonące Uda', 'Orla Drabina', 'Smocza Szyja', 'Kamienny Język', 'Ciężka Łapa', 'Wietrzne Siodło', 'Ostatnia Prosta w Górę'];
+const SPRINTS = ['Kurza Stopka', 'Przy Młynie', 'Szybka Prosta', 'Zajęcza Miedza', 'Stary Most', 'Pod Lipami', 'Kamień Milowy', 'Błędne Koło'];
+
+const DS = 4;       // odstęp próbek w metrach
+const PRE = 480;    // droga przed startem
+const POST = 1600;  // droga za metą
+
+export const routeKey = s => [s.seed, s.kind, s.km, s.biome, s.steep].join('~');
+export function specFromKey(key) {
+  const [seed, kind, km, biome, steep] = key.split('~');
+  return { seed, kind, km: Number(km), biome, steep: Number(steep) };
+}
+
+function sections(kind, meters, steep, r) {
+  const out = [];
+  let left = meters, high = 0;
+  const add = (len, grade, type) => {
+    len = Math.min(len, left);
+    if (len < 40) { left = 0; return; }
+    out.push({ len, grade, type });
+    left -= len; high += len * grade;
+  };
+  const down = (len, grade) => {
+    if (high < 8) return;
+    add(Math.min(len, (high * 0.95) / grade), -grade, 'zjazd');
+  };
+  add(r.range(260, 420), 0.002, 'plasko');
+  while (left > 0) {
+    if (kind === 'plaska') {
+      add(r.range(700, 1700), r.range(-0.004, 0.007), 'plasko');
+      if (r() < 0.45) { add(r.range(220, 480), r.range(0.02, 0.035) * steep, 'podjazd'); add(r.range(80, 200), 0, 'plasko'); down(r.range(250, 500), 0.022); }
+    } else if (kind === 'pagorki') {
+      add(r.range(380, 1200), r.range(0.03, 0.058) * steep, 'podjazd');
+      add(r.range(80, 260), 0.004, 'plasko');
+      down(r.range(350, 1100), r.range(0.028, 0.05));
+      add(r.range(420, 1000), r.range(-0.004, 0.006), 'plasko');
+    } else {
+      add(r.range(1500, 4200), r.range(0.045, 0.07) * steep, 'podjazd');
+      add(r.range(120, 320), 0.004, 'plasko');
+      down(r.range(900, 2600), r.range(0.04, 0.06));
+      add(r.range(500, 900), 0.002, 'plasko');
+    }
+  }
+  return out;
+}
+
+export class Route {
+  constructor(spec) {
+    this.spec = spec;
+    this.key = routeKey(spec);
+    this.seed = hash(`${spec.seed}/${spec.kind}/${spec.biome}`);
+    this.length = Math.round(spec.km * 1000);
+    this.biome = spec.biome;
+    const r = rng(this.seed);
+    this.name = `${r.pick(PLACES[spec.biome])} ${r.pick(r() < 0.5 ? OWNERS[spec.biome] : ANYONE)}`;
+
+    const parts = sections(spec.kind, this.length, spec.steep, r);
+    this.#buildProfile(parts, spec);
+    this.#buildPath(spec);
+    this.#findSegments(parts, r);
+    this.#planEvents(r);
+
+    const perKm = this.ascent / (this.length / 1000);
+    const score = perKm + (this.length / 1000) * 0.55;
+    this.blaze = BLAZES[score < 11 ? 0 : score < 24 ? 1 : score < 42 ? 2 : 3];
+  }
+
+  #buildProfile(parts, spec) {
+    const n = Math.ceil((PRE + this.length + POST) / DS) + 1;
+    this.n = n;
+    const raw = new Float64Array(n);
+    let k = 0, end = PRE;
+    for (const p of parts) {
+      p.s0 = end - PRE; end += p.len; p.s1 = end - PRE;
+      for (; k < n && k * DS < end; k++) raw[k] = k * DS < PRE ? 0 : p.grade;
+    }
+    // Drobne falowanie, żeby podjazd nie był idealną rampą.
+    const wobble = spec.kind === 'gory' ? 0.013 : 0.007;
+    for (let i = 0; i < n; i++) {
+      const s = i * DS;
+      if (s > PRE && s < PRE + this.length) raw[i] += noise2(s / 170, 3.7, this.seed) * wobble * (Math.abs(raw[i]) > 0.015 ? 1 : 0.35);
+    }
+    // Średnia ruchoma na sumach prefiksowych; dwa przejścia dają łagodne wejście w podjazd.
+    const blur = (src, half) => {
+      const sums = new Float64Array(n + 1), out = new Float64Array(n);
+      for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + src[i];
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - half), b = Math.min(n - 1, i + half);
+        out[i] = (sums[b + 1] - sums[a]) / (b - a + 1);
+      }
+      return out;
+    };
+    this.G = blur(blur(raw, 12), 10);
+    this.Y = new Float64Array(n);
+    let low = Infinity;
+    for (let i = 1; i < n; i++) this.Y[i] = this.Y[i - 1] + this.G[i] * DS;
+    for (let i = 0; i < n; i++) low = Math.min(low, this.Y[i]);
+    this.ascent = 0;
+    this.top = 0;
+    for (let i = 0; i < n; i++) {
+      this.Y[i] -= low;
+      const s = i * DS - PRE;
+      if (s > 0 && s <= this.length) {
+        if (this.G[i] > 0) this.ascent += this.G[i] * DS;
+        this.top = Math.max(this.top, this.Y[i]);
+      }
+    }
+    this.ascent = Math.round(this.ascent);
+    this.base = blur(this.Y, 60); // łagodna wysokość okolicy
+  }
+
+  // Kierunek jazdy nigdy nie odchyla się od osi X o więcej niż ok. 60°, więc droga się nie przecina,
+  // a teren można budować jako siatkę wzdłuż X.
+  #buildPath() {
+    const n = this.n, twist = { plaska: 0.62, pagorki: 0.85, gory: 0.8 }[this.spec.kind];
+    this.X = new Float64Array(n);
+    this.Z = new Float64Array(n);
+    this.T = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = i * DS;
+      const wide = noise2(s / 330, 11.1, this.seed + 7) * 1.25 + noise2(s / 150, 5.2, this.seed + 9) * 0.35;
+      const steep = clamp((this.G[i] - 0.035) / 0.02, 0, 1);
+      const zigzag = Math.sin((s / 230) * Math.PI) * 0.95 * steep;
+      const straight = this.spec.biome === 'miasto' ? 0.55 : 1;
+      let t = clamp(wide * twist * straight * (1 - steep * 0.6) + zigzag, -1.05, 1.05);
+      // Prosty wyjazd ze startu.
+      const fromStart = Math.abs(s - PRE);
+      if (fromStart < 160) t *= fromStart / 160;
+      this.T[i] = t;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 4; i < n - 4; i++) this.T[i] = (this.T[i - 4] + this.T[i - 2] + this.T[i] + this.T[i + 2] + this.T[i + 4]) / 5;
+    }
+    for (let i = 1; i < n; i++) {
+      const t = (this.T[i] + this.T[i - 1]) / 2;
+      this.X[i] = this.X[i - 1] + Math.cos(t) * DS;
+      this.Z[i] = this.Z[i - 1] + Math.sin(t) * DS;
+    }
+  }
+
+  #findSegments(parts, r) {
+    this.climbs = [];
+    this.sprints = [];
+    const climbNames = r.shuffle(CLIMBS), sprintNames = r.shuffle(SPRINTS);
+    for (const p of parts) {
+      if (p.type !== 'podjazd' || p.len < 300) continue;
+      const gain = this.heightAt(p.s1) - this.heightAt(p.s0);
+      if (gain < 12) continue;
+      this.climbs.push({
+        type: 'podjazd', s0: p.s0, s1: p.s1, gain: Math.round(gain), grade: gain / p.len,
+        name: climbNames[this.climbs.length % climbNames.length],
+      });
+    }
+    let last = -900;
+    const limit = Math.max(1, Math.round(this.length / 3500));
+    for (const p of parts) {
+      if (p.type !== 'plasko' || p.len < 420 || this.sprints.length >= limit) continue;
+      const s0 = p.s0 + (p.len - 200) / 2;
+      if (s0 < 700 || s0 - last < 1400 || s0 + 200 > this.length - 250) continue;
+      this.sprints.push({ type: 'sprint', s0, s1: s0 + 200, name: sprintNames[this.sprints.length % sprintNames.length] });
+      last = s0;
+    }
+  }
+
+  // Zając i młynek trafiają tam, gdzie nie ma sprintu ani mety. Na długim podjeździe zając też pomaga.
+  #planEvents(r) {
+    this.events = [];
+    const busy = [...this.sprints.map(p => [p.s0 - 350, p.s1 + 120]), ...this.climbs.map(c => [c.s0 - 200, c.s0 + 250])];
+    const kinds = r.shuffle(['zajac', 'mlynek', 'kontra', 'zajac', 'mlynek']);
+    let s = r.range(550, 750), i = 0;
+    while (s < this.length - 700) {
+      if (!busy.some(([a, b]) => s > a && s < b)) {
+        const uphill = this.gradeAt(s + 100) > 0.03;
+        this.events.push({ type: uphill ? 'zajac' : kinds[i++ % kinds.length], s0: s });
+        s += r.range(1100, 1700);
+      } else s += 120;
+    }
+  }
+
+  #index(s) { return clamp((s + PRE) / DS, 0, this.n - 1.001); }
+  #read(array, s) { const f = this.#index(s), i = Math.floor(f); return lerp(array[i], array[i + 1], f - i); }
+  heightAt(s) { return this.#read(this.Y, s); }
+  gradeAt(s) { return this.#read(this.G, s); }
+  baseAt(s) { return this.#read(this.base, s); }
+
+  /** Pozycja na osi drogi. */
+  at(s, out = {}) {
+    const f = this.#index(s), i = Math.floor(f), t = f - i;
+    out.x = lerp(this.X[i], this.X[i + 1], t);
+    out.y = lerp(this.Y[i], this.Y[i + 1], t);
+    out.z = lerp(this.Z[i], this.Z[i + 1], t);
+    out.heading = lerp(this.T[i], this.T[i + 1], t);
+    out.grade = lerp(this.G[i], this.G[i + 1], t);
+    return out;
+  }
+
+  /** Odległość wzdłuż drogi dla danej współrzędnej X (droga zawsze biegnie w stronę +X). */
+  sAtX(x) {
+    let lo = 0, hi = this.n - 1;
+    if (x <= this.X[0]) return -PRE;
+    if (x >= this.X[hi]) return (hi * DS) - PRE;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (this.X[mid] <= x) lo = mid; else hi = mid; }
+    return (lo + (x - this.X[lo]) / (this.X[hi] - this.X[lo])) * DS - PRE;
+  }
+
+  get start() { return -PRE; }
+  get end() { return this.length + POST; }
+
+  /** Przeszkody i odcinki, które warto pokazać na profilu. */
+  get segments() { return [...this.sprints, ...this.climbs].sort((a, b) => a.s0 - b.s0); }
+}
+
+const cache = new Map();
+export function getRoute(spec) {
+  const key = routeKey(spec);
+  if (!cache.has(key)) {
+    if (cache.size > 24) cache.delete(cache.keys().next().value);
+    cache.set(key, new Route(spec));
+  }
+  return cache.get(key);
+}
+
+/** Stromość dobrana do siły: początkujący dostaje łagodniejsze góry. */
+export const steepFor = wkg => Math.round(clamp(0.5 + wkg * 0.17, 0.65, 1.15) * 20) / 20;
+
+/** Dobiera długość tak, żeby jazda trwała mniej więcej tyle minut. */
+export function specForTime({ seed, kind, biome, minutes, ftp, mass, wkg, effort = 0.72 }) {
+  const steep = steepFor(wkg);
+  let km = minutes * { plaska: 0.42, pagorki: 0.34, gory: 0.22 }[kind];
+  for (let i = 0; i < 3; i++) {
+    const t = estimateTime(new Route({ seed, kind, biome, steep, km: Math.max(1.5, km) }), ftp * effort, mass) / 60;
+    km *= clamp(minutes / t, 0.4, 2.2);
+  }
+  return { seed, kind, biome, steep, km: Math.round(clamp(km, 1.5, 60) * 2) / 2 };
+}

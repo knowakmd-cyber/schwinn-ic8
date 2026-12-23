@@ -1,0 +1,316 @@
+// Wspólne materiały i tekstury rysowane w kodzie.
+
+import * as THREE from 'three';
+import { rng } from './util.js';
+
+/** Wartości wspólne dla wszystkich materiałów świata. */
+export const shared = {
+  uTime: { value: 0 },
+  uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.3).normalize() },
+  uSunFog: { value: new THREE.Color(0xffffff) },
+  uSkyTint: { value: new THREE.Color(0xffffff) },   // odblask nieba na krawędziach i na asfalcie
+  uNoise: { value: null },
+  uCloud: { value: 0.4 },                           // siła cieni chmur
+  uWet: { value: 0.25 },                            // połysk drogi
+  uRes: { value: new THREE.Vector2(1, 1) },
+  uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
+  uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
+};
+
+/** Końcowa obróbka barw, ta sama dla nieba, ziemi i modeli. */
+export const GRADE = `
+  uniform vec2 uRes; uniform vec3 uGrade;
+  vec3 grade(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, uGrade.x), 0.0);
+    c = mix(c, c * c * (3.0 - 2.0 * c), uGrade.y);
+    vec2 q = gl_FragCoord.xy / uRes - 0.5;
+    return c * (1.0 - dot(q, q) * uGrade.z);
+  }`;
+export const gradeUniforms = { uRes: shared.uRes, uGrade: shared.uGrade };
+
+const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
+  'saturate( dot( geometryNormal, directLight.direction ) )',
+  'saturate( dot( geometryNormal, directLight.direction ) * ( 1.0 - WRAP ) + WRAP )');
+
+/**
+ * Światło jak w plenerze: cienie chmur, mgła jaśniejsza w stronę słońca, liście prześwitują pod światło,
+ * a lakier i kask łapią odblask. kind: model, trawa, teren albo droga.
+ */
+function patch(material, kind) {
+  const props = kind === 'model' || kind === 'trawa';
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, shared);
+    let v = shader.vertexShader, f = shader.fragmentShader;
+    v = v.replace('#include <common>', `#include <common>
+      varying vec3 vToFrag; uniform float uTime;
+      ${props ? 'attribute vec4 extra; varying vec2 vMat;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}`);
+    v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
+      ${kind === 'teren' ? 'vFarm = farm;' : ''}
+      vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
+    f = f.replace('#include <common>', `#include <common>
+      varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
+      ${props ? 'varying vec2 vMat;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
+      #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
+      ${GRADE}`);
+    f = f.replace('#include <lights_lambert_pars_fragment>', SOFT_LIGHT);
+    f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      float sunny = 1.0 - uCloud * smoothstep(0.47, 0.6, texture2D(uNoise, (vToFrag.xz + cameraPosition.xz) / 1100.0 + uTime * vec2(0.0034, 0.0013)).r);
+      reflectedLight.directDiffuse *= sunny;
+      vec3 shine = vec3(0.0), seen = normalize(vViewPosition);
+      float rim = 1.0 - max(dot(normal, seen), 0.0);
+      ${props ? `
+      float gloss = max(vMat.y, 0.0), leaf = max(-vMat.y, 0.0), through = max(dot(normalize(vToFrag), uSunDir), 0.0);
+      shine = uSkyTint * rim * rim * rim * (0.05 + gloss * 0.5) * (1.0 - leaf);
+      #if NUM_DIR_LIGHTS > 0
+        shine += directionalLights[0].color * pow(max(dot(normalize(directionalLights[0].direction + seen), normal), 0.0), 60.0) * gloss * min(1.0, dot(reflectedLight.directDiffuse, vec3(3.0)));
+        shine += diffuseColor.rgb * directionalLights[0].color * (leaf * sunny * through * through * through * 0.3);
+      #endif` : kind === 'droga' ? `
+      rim = rim * rim * rim; rim *= rim;
+      shine = uSkyTint * rim * uWet;
+      #if NUM_DIR_LIGHTS > 0
+        shine += directionalLights[0].color * pow(max(dot(reflect(-seen, normal), directionalLights[0].direction), 0.0), 26.0) * uWet * 0.55 * sunny;
+      #endif` : ''}`);
+    f = f.replace('+ totalEmissiveRadiance;', '+ totalEmissiveRadiance + shine;');
+    // Łagodne wygaszanie najjaśniejszych miejsc zamiast wypalonej bieli.
+    f = f.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, 1.0 - 0.4 * exp((0.6 - gl_FragColor.rgb) / 0.4), step(0.6, gl_FragColor.rgb));');
+    f = f.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        float fogAmount = smoothstep(fogNear, fogFar, vFogDepth);
+        float toSun = max(dot(normalize(vToFrag), uSunDir), 0.0);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uSunFog, toSun * toSun * toSun * toSun * 0.75), fogAmount);
+      #endif
+      gl_FragColor.rgb = grade(gl_FragColor.rgb);`);
+    if (kind === 'teren') {
+      // Dwie skale tej samej faktury: z bliska źdźbła, z daleka łagodne plamy bez widocznej kratki.
+      // Pola uprawne to szachownica działek z miedzami i rzędami, liczona wprost z położenia.
+      f = f.replace('#include <map_fragment>', `
+        diffuseColor.rgb *= vColor.rgb;
+        if (vFarm > 0.02) {
+          vec2 g = mat2(0.94, -0.34, 0.34, 0.94) * (vToFrag.xz + cameraPosition.xz);
+          float row = floor(g.y / 84.0), h1 = fract(sin(row * 12.9898) * 43758.5), len = 38.0 + 52.0 * h1, gx = g.x / len + h1 * 7.0;
+          float h = fract(sin(dot(vec2(floor(gx), row), vec2(127.1, 311.7))) * 43758.5453);
+          vec2 e = vec2(fract(gx) * len, fract(g.y / 84.0) * 84.0); e = min(e, vec2(len, 84.0) - e);
+          vec3 crop = h < 0.3 ? uCrop[0] : h < 0.52 ? uCrop[1] : h < 0.76 ? uCrop[2] : uCrop[3];
+          crop *= 1.0 + sin((h < 0.5 ? g.x : g.y) * 3.1) * 0.1 * smoothstep(130.0, 30.0, vFogDepth);
+          crop *= 0.62 + 0.38 * smoothstep(0.3, 2.6, min(e.x, e.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, crop, smoothstep(0.35, 0.65, vFarm));
+        }
+        vec3 wide = texture2D(map, vMapUv * 0.19 + vec2(0.37, 0.11)).rgb * 2.0, close = texture2D(map, vMapUv).rgb * 2.0;
+        diffuseColor.rgb *= wide * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
+    }
+    if (props) {
+      v = v.replace('#include <color_vertex>', `
+        vColor = vec4(color.rgb, 1.0);
+        #ifdef USE_INSTANCING_COLOR
+          vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, extra.x);
+        #endif
+        vMat = extra.zw;`);
+      v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+          if (extra.y > 5.0) {
+            transformed.y += abs(sin(uTime * 5.5 + phase * 9.0)) * 0.24;
+            transformed.x += sin(uTime * 9.0 + phase * 7.0) * (extra.y - 10.0);
+          } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
+        #endif`);
+      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += vColor.rgb * vMat.x;`);
+    }
+    shader.vertexShader = v; shader.fragmentShader = f;
+  };
+  material.customProgramCacheKey = () => kind;
+  return material;
+}
+
+export const propMaterial = options => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...options }), 'model');
+export const grassMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'trawa');
+export const groundMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'teren');
+export const roadMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'droga');
+
+/** Zwykły materiał z gotowymi kolorami, tylko z końcową obróbką barw. */
+export function paintedMaterial(options) {
+  const m = new THREE.MeshBasicMaterial(options);
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, gradeUniforms);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${GRADE}`).replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = grade(gl_FragColor.rgb);');
+  };
+  m.customProgramCacheKey = () => 'malowany';
+  return m;
+}
+
+/** Miękkie plamy na ziemi: cień drzewa daleko od kolarza albo krąg światła latarni. */
+export function spotMaterial(light) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+    blending: light ? THREE.AdditiveBlending : THREE.NormalBlending,
+    uniforms: { uFocus: { value: new THREE.Vector3() }, uReach: { value: 0 }, uInk: { value: new THREE.Color(0x0c1a24) }, uDark: { value: 0.5 }, uNoise: shared.uNoise },
+    vertexShader: `uniform vec3 uFocus; uniform float uReach; varying vec2 q; varying float a; varying vec3 c; varying vec2 w2;
+      void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); q = position.xz * 2.0; w2 = w.xz;
+        ${light ? 'c = instanceColor; a = 1.0;' : 'c = vec3(0.0); a = uReach > 0.0 ? smoothstep(uReach * 0.72, uReach * 0.95, distance(w.xz, uFocus.xz)) : 1.0;'}
+        vec4 v = viewMatrix * w; a *= smoothstep(420.0, 150.0, -v.z); gl_Position = projectionMatrix * v; }`,
+    fragmentShader: `uniform vec3 uInk; uniform float uDark; uniform sampler2D uNoise; varying vec2 q; varying float a; varying vec3 c; varying vec2 w2;
+      void main(){ float d = length(q);
+        ${light ? 'float k = smoothstep(1.0, 0.0, d); gl_FragColor = vec4(c * k * k * a, 1.0);' : 'float k = smoothstep(1.0, 0.45, d + (texture2D(uNoise, w2 * 0.055).g - 0.5) * 0.7); gl_FragColor = vec4(uInk, k * a * uDark);'}
+      }`,
+  });
+}
+
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+function texture(c, { repeat = true, srgb = true, aniso = 4 } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = aniso;
+  return t;
+}
+/** Powtarza rysunek przy krawędziach, żeby tekstura nie miała szwów. */
+const wrapped = (S, x, y, reach, draw) => { for (const dx of [0, -S, S]) for (const dy of [0, -S, S]) if (x + dx > -reach && x + dx < S + reach && y + dy > -reach && y + dy < S + reach) draw(x + dx, y + dy); };
+
+/** Powtarzalny szum: R grube plamy, G drobne, B kropki (gwiazdy). */
+export function noiseTexture() {
+  const S = 256, r = rng(4242), c = canvas(S, S), g = c.getContext('2d'), img = g.createImageData(S, S);
+  const layer = n => {
+    const grid = Float32Array.from({ length: n * n }, () => r());
+    return (x, y) => {
+      const fx = (x / S) * n, fy = (y / S) * n, ix = Math.floor(fx), iy = Math.floor(fy);
+      let tx = fx - ix, ty = fy - iy; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+      const at = (a, b) => grid[((b + n) % n) * n + ((a + n) % n)];
+      return (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
+    };
+  };
+  const a = [layer(4), layer(8), layer(16), layer(32)], b = [layer(24), layer(48), layer(96)];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4;
+    img.data[i] = 255 * (a[0](x, y) * 0.5 + a[1](x, y) * 0.27 + a[2](x, y) * 0.15 + a[3](x, y) * 0.08);
+    img.data[i + 1] = 255 * (b[0](x, y) * 0.5 + b[1](x, y) * 0.3 + b[2](x, y) * 0.2);
+    img.data[i + 2] = r() < 0.0045 ? 120 + r() * 135 : 0;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return texture(c, { srgb: false, aniso: 1 });
+}
+
+/** Faktura ziemi mnożona przez kolory terenu. Szary środek nie zmienia koloru. kind: trawa, piach albo snieg. */
+export function groundTexture(kind) {
+  const S = 512, r = rng(77), c = canvas(S, S), g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
+  const blot = (n, lo, hi, dark, light, alpha) => {
+    for (let i = 0; i < n; i++) {
+      const w = r.range(lo, hi), col = r() < 0.5 ? dark : light, turn = r() * 3;
+      wrapped(S, r() * S, r() * S, w, (x, y) => { const q = g.createRadialGradient(x, y, 0, x, y, w); q.addColorStop(0, `rgba(${col},${alpha})`); q.addColorStop(1, `rgba(${col},0)`); g.fillStyle = q; g.save(); g.translate(x, y); g.rotate(turn); g.scale(1, 0.6); g.translate(-x, -y); g.fillRect(x - w, y - w, w * 2, w * 2); g.restore(); });
+    }
+  };
+  if (kind === 'trawa') {
+    blot(70, 24, 90, '78,92,70', '170,164,104', 0.34);
+    g.lineCap = 'round';
+    for (let i = 0; i < 15000; i++) {
+      const L = r.range(4, 13), a = r() * 6.283, t = r();
+      g.strokeStyle = t < 0.48 ? `rgba(62,78,52,${r.range(0.2, 0.5)})` : t < 0.9 ? `rgba(182,190,130,${r.range(0.18, 0.46)})` : `rgba(214,200,140,${r.range(0.2, 0.42)})`;
+      g.lineWidth = r.range(0.8, 1.9);
+      wrapped(S, r() * S, r() * S, 14, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke(); });
+    }
+  } else if (kind === 'piach') {
+    blot(60, 20, 80, '100,92,88', '156,150,140', 0.32);
+    for (let i = 0; i < 5200; i++) { const v = r() < 0.5 ? 84 : 176, w = r.range(0.6, 2); g.fillStyle = `rgba(${v},${v - 4},${v - 8},${r.range(0.12, 0.4)})`; wrapped(S, r() * S, r() * S, 4, (x, y) => g.fillRect(x, y, w, w * 0.8)); }
+    for (let i = 0; i < 210; i++) { const w = r.range(2, 6.5), v = r.int(110, 170); wrapped(S, r() * S, r() * S, 10, (x, y) => { g.fillStyle = 'rgba(56,48,46,.5)'; g.beginPath(); g.ellipse(x + w * 0.35, y + w * 0.4, w, w * 0.7, 0, 0, 7); g.fill(); g.fillStyle = `rgb(${v},${v - 5},${v - 10})`; g.beginPath(); g.ellipse(x, y, w, w * 0.72, 0, 0, 7); g.fill(); }); }
+  } else {
+    blot(60, 26, 110, '112,118,132', '141,142,144', 0.5);
+    for (let i = 0; i < 1300; i++) { const w = r.range(0.7, 1.7); g.fillStyle = r() < 0.4 ? `rgba(104,114,136,${r.range(0.15, 0.4)})` : `rgba(168,170,176,${r.range(0.2, 0.7)})`; wrapped(S, r() * S, r() * S, 4, (x, y) => g.fillRect(x, y, w, w)); }
+  }
+  return texture(c, { srgb: false, aniso: 6 });
+}
+
+const css = (hex, k = 1) => { const p = v => Math.min(255, Math.round(v * k)); return `rgb(${p(hex >> 16)},${p((hex >> 8) & 255)},${p(hex & 255)})`; };
+/** Pas drogi o szerokości 8 m i długości 12 m, malowany w kolorach krainy: trawa, żwir, asfalt z łatami, linie. */
+export function roadTexture(look) {
+  const W = 512, H = 768, r = rng(99), c = canvas(W, H), g = c.getContext('2d'), m = W / 8, { ground } = look, snow = ground.snow !== undefined && ground.a > 0xd00000;
+  g.fillStyle = css(ground.dirt, 0.82); g.fillRect(0, 0, W, H);
+  // Pobocze: żwir i ziemia
+  for (let i = 0; i < 5200; i++) {
+    const x = r() < 0.5 ? r() * m * 0.95 : W - r() * m * 0.95, w = r.range(0.8, 3.4), y = r() * H;
+    g.fillStyle = css(ground.dirt, r.range(0.55, 1.22)); g.beginPath(); g.ellipse(x, y, w, w * 0.75, 0, 0, 7); g.fill();
+  }
+  // Brzeg asfaltu jest nierówny. Fale mają okres 12 m, więc pas się powtarza bez szwu.
+  const edge = y => Math.sin((y / H) * 6.283 * 3 + 1) * 1.6 + Math.sin((y / H) * 6.283 * 11) * 1.3 + Math.sin((y / H) * 6.283 * 29 + 2) * 0.9;
+  g.fillStyle = css(look.road, 0.8);
+  g.beginPath(); g.moveTo(m * 0.62 + edge(0), 0);
+  for (let y = 0; y <= H; y += 4) g.lineTo(m * 0.62 + edge(y), y);
+  for (let y = H; y >= 0; y -= 4) g.lineTo(m * 7.38 - edge(y + 90), y);
+  g.fill();
+  const inside = () => r.range(m * 0.66, m * 7.34);
+  for (let i = 0; i < 26000; i++) { const v = r(); g.fillStyle = v < 0.5 ? `rgba(20,22,26,${r.range(0.06, 0.26)})` : `rgba(225,225,222,${r.range(0.04, 0.2)})`; g.fillRect(inside(), r() * H, r.range(0.8, 1.7), r.range(0.8, 1.7)); }
+  // Jaśniejsze, wyślizgane ślady kół i ciemniejszy środek pasa
+  for (const [x, w, col] of [[2.05, 0.5, '215,215,212,.13'], [3.15, 0.5, '215,215,212,.11'], [4.85, 0.5, '215,215,212,.11'], [5.95, 0.5, '215,215,212,.13'], [2.6, 0.36, '18,20,24,.17'], [5.4, 0.36, '18,20,24,.17']]) {
+    const q = g.createLinearGradient((x - w) * m, 0, (x + w) * m, 0), [cr, cg, cb, a] = col.split(',');
+    q.addColorStop(0, `rgba(${cr},${cg},${cb},0)`); q.addColorStop(0.5, `rgba(${cr},${cg},${cb},${a})`); q.addColorStop(1, `rgba(${cr},${cg},${cb},0)`); g.fillStyle = q; g.fillRect((x - w) * m, 0, w * 2 * m, H);
+  }
+  // Łaty i spękania
+  for (const [x, y, w, h] of [[1.3, 90, 1.5, 120], [5.2, 470, 1.9, 96]]) { g.fillStyle = 'rgba(20,22,26,.1)'; g.fillRect(x * m, y, w * m, h); g.strokeStyle = 'rgba(12,13,16,.14)'; g.lineWidth = 2; g.strokeRect(x * m, y, w * m, h); }
+  g.strokeStyle = 'rgba(14,15,18,.2)'; g.lineWidth = 1.1;
+  for (let i = 0; i < 8; i++) { let x = inside(), y = r() * H, a = r() * 6.283; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += r.range(-0.7, 0.7); x += Math.cos(a) * 9; y += Math.sin(a) * 13; g.lineTo(x, y); } g.stroke(); }
+  // Linie, miejscami starte
+  g.fillStyle = 'rgba(250,250,246,.94)';
+  g.fillRect(m * 0.9, 0, m * 0.13, H); g.fillRect(m * 6.97, 0, m * 0.13, H);
+  g.fillRect(m * 3.94, 0, m * 0.12, H * 0.3); g.fillRect(m * 3.94, H * 0.5, m * 0.12, H * 0.3);
+  for (let i = 0; i < 1500; i++) { const x = r.pick([0.9, 3.94, 6.97]) * m + r() * m * 0.13; g.fillStyle = css(look.road, 0.8); g.globalAlpha = r.range(0.2, 0.75); g.fillRect(x, r() * H, r.range(0.8, 2.6), r.range(1, 3)); }
+  g.globalAlpha = 1;
+  // Trawa albo śnieg wchodzi na pobocze
+  if (snow) {
+    for (let i = 0; i < 900; i++) { const left = r() < 0.5, x = r() ** 1.6 * m * 1.05, w = r.range(3, 15); g.fillStyle = `rgba(240,245,255,${r.range(0.2, 0.75)})`; g.beginPath(); g.ellipse(left ? x : W - x, r() * H, w * 0.6, w * 1.5, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(236,242,255,${r.range(0.05, 0.16)})`; g.beginPath(); g.ellipse(m * r.pick([1.35, 4, 6.7]) + r.range(-14, 14), r() * H, r.range(3, 9), r.range(14, 50), 0, 0, 7); g.fill(); }
+  } else {
+    for (let i = 0; i < 1500; i++) {
+      const left = r() < 0.5, x = r() ** 1.5 * m * 0.55, L = r.range(4, 13), a = r.range(-0.9, 0.9);
+      g.strokeStyle = css(r() < 0.5 ? ground.a : ground.b, r.range(0.62, 1.12)); g.lineWidth = r.range(1, 2.4); const X = left ? x : W - x, y = r() * H;
+      g.beginPath(); g.moveTo(X, y); g.lineTo(X + (left ? 1 : -1) * Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
+    }
+  }
+  return texture(c, { aniso: 8 });
+}
+
+export function checkerTexture() {
+  const c = canvas(128, 32), g = c.getContext('2d');
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 16, y * 16, 16, 16); }
+  return texture(c, { repeat: false });
+}
+
+/** Napis na bramie nad drogą, z pasami w kolorach szlaku. */
+export function bannerTexture(text, color, ink = '#fff') {
+  const c = canvas(1024, 160), g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, 1024, 160);
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(0, 0, 1024, 14); g.fillRect(0, 146, 1024, 14);
+  g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 112px "Barlow Condensed", "Roboto Condensed", sans-serif';
+  g.fillText(text, 512, 86, 940);
+  return texture(c, { repeat: false });
+}
+
+const stones = new Map();
+export function stoneTexture(km) {
+  if (!stones.has(km)) {
+    const c = canvas(64, 96), g = c.getContext('2d');
+    g.fillStyle = '#f8f7f2'; g.fillRect(0, 0, 64, 96);
+    g.fillStyle = '#ffc400'; g.fillRect(0, 0, 64, 34);
+    g.fillStyle = '#14211d'; g.textAlign = 'center';
+    g.font = '700 46px "Barlow Condensed", sans-serif'; g.fillText(String(km), 32, 78);
+    stones.set(km, texture(c, { repeat: false }));
+  }
+  return stones.get(km);
+}
+
+export function spriteTexture(kind) {
+  const c = canvas(64, 64), g = c.getContext('2d');
+  g.translate(32, 32); g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+  if (kind === 'liscie') { g.rotate(0.7); g.beginPath(); g.ellipse(0, 0, 26, 12, 0, 0, 7); g.fill(); }
+  else if (kind === 'platki') { g.rotate(-0.5); g.beginPath(); g.ellipse(0, 0, 20, 13, 0, 0, 7); g.fill(); }
+  else if (kind === 'mewy') { g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(-28, 6); g.quadraticCurveTo(-14, -14, 0, 4); g.quadraticCurveTo(14, -14, 28, 6); g.stroke(); }
+  else { const q = g.createRadialGradient(0, 0, 0, 0, 0, 30); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(kind === 'snieg' ? 0.55 : 0.25, 'rgba(255,255,255,.8)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(-32, -32, 64, 64); }
+  return texture(c, { repeat: false, aniso: 1 });
+}
+
+export function blobTexture() {
+  const c = canvas(64, 64), g = c.getContext('2d'), q = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  q.addColorStop(0, 'rgba(0,0,0,.55)'); q.addColorStop(0.6, 'rgba(0,0,0,.28)'); q.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = q; g.fillRect(0, 0, 64, 64);
+  return texture(c, { repeat: false, aniso: 1 });
+}

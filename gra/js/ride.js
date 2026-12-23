@@ -1,0 +1,532 @@
+// Jeden przejazd: fizyka, rywale, zadania na trasie, rytm i zbieranie wyniku.
+// Nie zna ekranu ani grafiki. Zmiany zgłasza przez on(typ, dane).
+
+import { clamp, hash, rng, noise2 } from './util.js';
+import { stepSpeed, steadySpeed, BIKE_KG } from './physics.js';
+import { styleFactor, RIVALS } from './rivals.js';
+
+export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
+const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
+const MEDAL_XP = [10, 30, 50, 80];
+const MEDAL_COINS = [0, 5, 10, 20];
+
+export const BOOSTS = {
+  wiatr: { name: 'Wiatr w plecy', note: 'mniejszy opór powietrza przez 25 s', sec: 25 },
+  piorko: { name: 'Piórko', note: '9 kg mniej przez 40 s', sec: 40 },
+  zel: { name: 'Żel', note: 'podwójne punkty przez 60 s', sec: 60 },
+};
+
+const DRAFT_NEAR = 0.9, DRAFT_FAR = 9;
+
+export class Ride {
+  /**
+   * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
+   * rider: { ftp, mass }, rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
+   */
+  constructor({ mode, route, rider, rivals = [], ghost = null, steps = null, best = null }) {
+    Object.assign(this, { mode, route, rider, ghost, steps, best });
+    this.listeners = {};
+    this.random = rng(hash(`${route.key}/${Date.now()}`));
+    this.input = { power: 0, cadence: 0, heartRate: null };
+    this.me = { id: 'ja', me: true, s: 0, v: 0, lane: 1.1, laneTo: 1.1, power: 0, cadence: 0, draft: 0, crank: 0, lap: 0 };
+    this.phase = 'gotowosc'; // gotowosc, odliczanie, jazda, meta
+    this.time = 0;           // czas od startu
+    this.moving = 0;         // czas z ruchem
+    this.countdown = mode === 'wyscig' ? 8 : 0;
+    this.idle = 0;
+    this.xp = 0; this.coins = 0;
+    this.flow = 0; this.flowBest = 0;
+    this.boost = null; this.pocket = null; this.pocketAge = 0;
+    this.active = null;
+    this.trail = [];         // dukaty zostawione przez zająca
+    this.samples = [];
+    this.sampleSum = { p: 0, c: 0, n: 0, t: 0 };
+    this.kj = 0; this.maxPower = 0; this.maxSpeed = 0;
+    this.medals = [];
+    this.passed = 0;
+    this.nextEvent = 0;
+    this.riders = [this.me];
+    this.finishers = [];
+    this.minute = { sum: 0, buf: [], best: 0 };
+    this.stepIndex = -1; this.stepLeft = 0; this.hit = 0; this.judged = 0;
+    this.under = 0;
+    this.told = new Set();
+
+    if (mode === 'wyscig') this.#placeRace(rivals);
+    else if (mode === 'wolna') this.#placeCompanions();
+    if (ghost) {
+      this.ghostRider = { id: 'duch', ghost: true, name: 'Twój rekord', color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
+    }
+    if (steps) this.totalSec = steps.reduce((a, b) => a + b.sec, 0);
+  }
+
+  on(type, fn) { (this.listeners[type] ??= []).push(fn); return this; }
+  #emit(type, detail) { for (const fn of this.listeners[type] ?? []) fn(detail); }
+
+  setInput(data) {
+    this.input.power = Math.max(0, Number(data.power) || 0);
+    this.input.cadence = Math.max(0, Number(data.cadence) || 0);
+    this.input.heartRate = data.heartRate ?? null;
+  }
+
+  // Startujesz z ostatniego rzędu: widać całą stawkę i od razu jest kogo gonić.
+  #placeRace(rivals) {
+    rivals.forEach((r, i) => {
+      const row = 3 - Math.floor(i / 3), col = i % 3;
+      this.riders.push({
+        ...r, s: row * 2.4, v: 0, lane: [1.1, -0.2, -1.5][col], laneTo: [1.1, -0.2, -1.5][col],
+        cadence: 0, crank: this.random() * 6, draft: 0, phase: this.random() * 100, now: 0,
+      });
+    });
+  }
+
+  // W swobodnej jeździe zawsze ktoś jest przed Tobą i ktoś za Tobą.
+  #placeCompanions() {
+    const cast = this.random.shuffle(RIVALS).slice(0, 7);
+    cast.forEach((r, i) => {
+      const s = [70, 160, 290, 430, 600, -60, -140][i];
+      this.riders.push(this.#companion(r, s));
+    });
+  }
+  #companion(r, s) {
+    const total = r.kg + BIKE_KG;
+    return {
+      ...r, mass: total, s, v: 6, lane: -0.4, laneTo: this.random.range(-1.6, 1.3), cadence: 85, crank: this.random() * 6, draft: 0,
+      phase: this.random() * 100, now: 0, passed: s < 0,
+      power: this.rider.ftp * this.random.range(0.56, 0.86) * (total / this.rider.mass) ** 0.72,
+    };
+  }
+
+  /** Mnożnik punktów za równą jazdę. */
+  get multiplier() { return this.flow >= 90 ? 3 : this.flow >= 45 ? 2 : 1; }
+  get finished() { return this.phase === 'meta'; }
+  get progress() { return clamp(this.me.s / this.route.length, 0, 1); }
+
+  /** Cel mocy dla bieżącej chwili albo null, gdy jedziesz, jak chcesz. */
+  get target() {
+    const st = this.steps?.[this.stepIndex];
+    if (st) return { watts: Math.round(st.watts ?? st.pct * this.rider.ftp), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm };
+    if (this.active?.type === 'zajac') return { watts: this.active.watts, label: 'Zając', left: this.active.left };
+    return null;
+  }
+
+  step(dt) {
+    dt = Math.min(dt, 0.1);
+    const { me, input } = this;
+    const k = 1 - Math.exp(-dt / 0.7);
+    me.power += (input.power - me.power) * k;
+    me.cadence += (input.cadence - me.cadence) * k;
+    if (input.power === 0 && me.power < 1) me.power = 0;
+    if (input.cadence === 0 && me.cadence < 1) me.cadence = 0;
+
+    if (this.phase === 'gotowosc') {
+      if (input.cadence < 20 && input.power < 15) { me.crank += (me.cadence / 60) * Math.PI * 2 * dt; return; }
+      this.phase = this.countdown ? 'odliczanie' : 'jazda';
+      this.#emit('faza', this.phase);
+    }
+    if (this.phase === 'odliczanie') {
+      const before = Math.ceil(this.countdown);
+      this.countdown -= dt;
+      me.crank += (me.cadence / 60) * Math.PI * 2 * dt * 0.4;
+      if (Math.ceil(this.countdown) !== before) this.#emit('odliczanie', Math.max(0, Math.ceil(this.countdown)));
+      if (this.countdown > 0) return;
+      this.phase = 'jazda';
+      this.#emit('faza', this.phase);
+    }
+
+    const riding = this.phase === 'jazda';
+    const pedaling = input.cadence > 0 || input.power > 0;
+    this.idle = pedaling ? 0 : this.idle + dt;
+    // Zegar wyścigu biegnie zawsze, poza nim postój zatrzymuje czas.
+    const paused = riding && this.mode !== 'wyscig' && this.idle > 3 && me.v < 0.6;
+    this.paused = paused;
+
+    this.#moveMe(dt);
+    if (!paused) this.#moveOthers(dt);
+    if (!riding) return;
+    if (!paused) this.time += dt;
+    if (me.v > 0.5) this.moving += dt;
+
+    this.#record(dt, paused);
+    this.#rhythm(dt);
+    this.#boosts(dt);
+    if (this.steps) this.#workout(dt, paused);
+    this.#tasks(dt);
+    this.#overtakes();
+    if (me.s >= this.route.length && this.phase === 'jazda') this.#finish('meta');
+  }
+
+  #moveMe(dt) {
+    const { me, route, rider } = this;
+    const grade = route.gradeAt(me.s);
+    me.grade = grade;
+    const wind = this.boost?.type === 'wiatr', feather = this.boost?.type === 'piorko';
+    me.draft = this.#draftFor(me);
+    me.v = stepSpeed(me.v, me.power, grade, dt, {
+      mass: rider.mass - (feather ? 9 : 0), draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6),
+    });
+    if (this.phase === 'meta') me.v = Math.min(me.v, 9);
+    me.s = Math.min(me.s + me.v * dt, route.end - 420);
+    me.crank += (me.cadence / 60) * Math.PI * 2 * dt;
+    this.maxSpeed = Math.max(this.maxSpeed, me.v);
+    // Trzymaj koło: ustaw się za kimś, kto jedzie tuż przed Tobą.
+    let to = 1.1;
+    for (const r of this.riders) {
+      if (r === me) continue;
+      const gap = r.s - me.s;
+      if (gap > 1.2 && gap < DRAFT_FAR && Math.abs(r.v - me.v) < 1.5) { to = r.lane; break; }
+    }
+    for (const r of this.riders) {
+      if (r !== me && Math.abs(r.s - me.s) < 2.1 && Math.abs(r.lane - to) < 0.85) to = r.lane > -0.2 ? r.lane - 0.95 : r.lane + 0.95;
+    }
+    me.laneTo = clamp(to, -2.2, 2.2);
+    me.lane += clamp(me.laneTo - me.lane, -0.9 * dt, 0.9 * dt);
+  }
+
+  #draftFor(rider) {
+    let best = 0;
+    for (const r of this.riders) {
+      if (r === rider || r.ghost) continue;
+      const gap = r.s - rider.s;
+      if (gap < DRAFT_NEAR || gap > DRAFT_FAR || Math.abs(r.lane - rider.lane) > 1.1) continue;
+      best = Math.max(best, 0.32 * (1 - (gap - DRAFT_NEAR) / (DRAFT_FAR - DRAFT_NEAR)));
+    }
+    return best;
+  }
+
+  #moveOthers(dt) {
+    const { route, me } = this;
+    const list = this.riders;
+    for (const r of list) {
+      if (r === me) continue;
+      const grade = route.gradeAt(r.s);
+      const left = route.length - r.s, progress = clamp(r.s / route.length, 0, 1);
+      let p = r.power * (1 + 0.05 * noise2(this.time / 24 + r.phase, 0.5, 77));
+      if (this.mode === 'wyscig') p *= styleFactor(r.type, grade, progress, left);
+      else p *= grade > 0.025 ? 1.05 : grade < -0.02 ? 0.7 : 1;
+      if (r.attack) p = r.attack.watts;
+      if (r.done) p *= 0.45;
+
+      r.draft = this.#draftFor(r);
+      let ahead = null, gap = Infinity;
+      for (const o of list) {
+        if (o === r) continue;
+        const g = o.s - r.s;
+        if (g > 0 && g < gap && Math.abs(o.lane - r.lane) < 0.8) { gap = g; ahead = o; }
+      }
+      // Na kole oszczędza siły, a gdy stać go na więcej, wychodzi obok.
+      if (ahead && gap < 7) {
+        const own = steadySpeed(p, grade, { mass: r.mass });
+        const sits = r.type === 'spryciarz' && left > 900 ? 0.9 : 0.25;
+        if (own > ahead.v + sits) r.laneTo = clamp(ahead.lane + (ahead.lane > -0.2 ? -1.15 : 1.15), -2.2, 2.2);
+        else if (gap < 1.9) p *= 0.72;
+      } else if (Math.abs(r.laneTo) > 1.7 && this.random() < dt * 0.3) r.laneTo = this.random.range(-1.3, 1.3);
+
+      r.v = stepSpeed(r.v, p, grade, dt, { mass: r.mass, draft: r.draft });
+      if (ahead && gap < 1.75 && Math.abs(ahead.lane - r.lane) < 0.7) r.v = Math.min(r.v, ahead.v + (gap - 1.7) * 0.8);
+      r.v = Math.max(r.v, 0.6);
+      if (this.phase === 'gotowosc' || this.phase === 'odliczanie') r.v = 0;
+      r.s = Math.min(r.s + r.v * dt, route.end - 380);
+      r.lane += clamp(r.laneTo - r.lane, -0.8 * dt, 0.8 * dt);
+      const cad = p < 40 ? 0 : clamp(88 - grade * 260 + 4 * Math.sin(r.phase), 62, 104) * (r.attack ? 1.12 : 1);
+      r.cadence += (cad - r.cadence) * Math.min(1, dt * 2);
+      r.crank += (r.cadence / 60) * Math.PI * 2 * dt;
+      r.now = p; r.grade = grade;
+      if (this.mode === 'wyscig' && !r.done && r.s >= route.length) {
+        r.done = true;
+        if (!r.counted) this.finishers.push({ id: r.id, name: r.name, time: this.time - (r.s - route.length) / Math.max(r.v, 1) });
+      }
+      // Towarzysze, którzy zostali daleko, wracają na trasę przed Tobą.
+      if (this.mode === 'wolna' && !r.attack && r.s < me.s - 330 && me.s < route.length - 700) {
+        Object.assign(r, this.#companion(this.#freshFace(), me.s + this.random.range(260, 520)));
+      } else if (this.mode === 'wolna' && !r.attack && r.s > me.s + 900) {
+        Object.assign(r, this.#companion(this.#freshFace(), me.s + this.random.range(220, 420)));
+      }
+    }
+    if (this.ghostRider) {
+      const g = this.ghostRider, t = this.time / 5, i = Math.floor(t);
+      const a = this.ghost[Math.min(i, this.ghost.length - 1)] ?? 0, b = this.ghost[Math.min(i + 1, this.ghost.length - 1)] ?? a;
+      const s = i >= this.ghost.length - 1 ? route.length + 5 : a + (b - a) * (t - i);
+      g.v = Math.max(0, (s - g.s) / Math.max(dt, 0.001)); g.s = s; g.grade = route.gradeAt(s);
+      g.crank += (85 / 60) * Math.PI * 2 * dt;
+      g.lane = -2.1;
+    }
+  }
+
+  #freshFace() {
+    const used = new Set(this.riders.map(r => r.id));
+    return this.random.pick(RIVALS.filter(r => !used.has(r.id)));
+  }
+
+  #overtakes() {
+    if (this.mode === 'trening' || this.mode === 'test') return;
+    const { me } = this;
+    for (const r of this.riders) {
+      if (r === me || r.ghost) continue;
+      const behind = r.s < me.s - 1.5;
+      if (r.passed === undefined) { r.passed = behind; continue; }
+      if (behind && !r.passed) {
+        r.passed = true; this.passed++;
+        if (this.mode === 'wolna') this.#earn(6, 1);
+        this.#emit('wyprzedzenie', { rider: r, up: true });
+      } else if (r.passed && r.s > me.s + 3) {
+        r.passed = false;
+        this.#emit('wyprzedzenie', { rider: r, up: false });
+      }
+    }
+  }
+
+  #earn(xp, coins = 0) { this.xp += xp; this.coins += coins; }
+
+  #record(dt, paused) {
+    const { me, input } = this;
+    if (paused) return;
+    this.kj += (input.power * dt) / 1000;
+    this.maxPower = Math.max(this.maxPower, input.power);
+    const sum = this.sampleSum;
+    sum.p += input.power * dt; sum.c += input.cadence * dt; sum.t += dt;
+    if (input.power > 0) {
+      const effort = clamp(input.power / this.rider.ftp, 0, 1.6);
+      this.xp += (dt / 60) * 20 * effort ** 1.2 * this.multiplier * (this.boost?.type === 'zel' ? 2 : 1);
+    }
+    if (sum.t >= 1) {
+      const p = sum.p / sum.t, c = sum.c / sum.t;
+      this.samples.push({ t: Math.round(this.time), s: me.s, p: Math.round(p), c: Math.round(c), h: input.heartRate, v: me.v, y: this.route.heightAt(me.s) });
+      sum.t -= 1; sum.p = input.power * sum.t; sum.c = input.cadence * sum.t;
+      const m = this.minute;
+      m.buf.push(p); m.sum += p;
+      if (m.buf.length > 60) m.sum -= m.buf.shift();
+      if (m.buf.length === 60) m.best = Math.max(m.best, m.sum / 60);
+      if (this.samples.length % 15 === 0) this.#emit('zapis');
+    }
+  }
+
+  // Rytm rośnie przy równym kręceniu i podnosi mnożnik punktów.
+  #rhythm(dt) {
+    const { input, rider } = this;
+    const before = this.multiplier;
+    const good = input.cadence >= 68 && input.cadence <= 112 && input.power >= rider.ftp * 0.45;
+    this.flow = clamp(this.flow + (good ? 2.1 : input.cadence > 40 ? -2.5 : -7) * dt, 0, 100);
+    if (this.multiplier === 3) this.flowBest += dt;
+    if (this.multiplier !== before) this.#emit('rytm', { multiplier: this.multiplier, up: this.multiplier > before });
+  }
+
+  #boosts(dt) {
+    if (this.boost) {
+      this.boost.left -= dt;
+      if (this.boost.left <= 0) { this.boost = null; this.#emit('dopalacz', null); }
+    }
+    if (this.pocket) {
+      this.pocketAge += dt;
+      if (this.pocketAge > 45) this.useBoost(); // samo się zużywa, gdy ręce są na kierownicy
+    }
+  }
+  useBoost() {
+    if (!this.pocket || this.boost) return;
+    this.boost = { type: this.pocket, left: BOOSTS[this.pocket].sec, sec: BOOSTS[this.pocket].sec };
+    this.pocket = null;
+    this.#emit('dopalacz', this.boost);
+  }
+  #give() {
+    if (this.pocket) return;
+    this.pocket = this.random.pick(this.route.gradeAt(this.me.s + 250) > 0.025 ? ['piorko', 'piorko', 'zel'] : ['wiatr', 'wiatr', 'zel']);
+    this.pocketAge = 0;
+    this.#emit('kieszen', this.pocket);
+  }
+
+  #workout(dt, paused) {
+    if (this.stepIndex < 0) this.#nextStep();
+    if (paused || !this.steps[this.stepIndex]) return;
+    const st = this.steps[this.stepIndex], goal = st.watts ?? st.pct * this.rider.ftp;
+    this.stepLeft -= dt;
+    const p = this.me.power;
+    if (this.mode === 'trening') {
+      const settled = st.sec - this.stepLeft > (st.sec > 30 ? 8 : 3); // czas na zmianę oporu
+      if (settled) {
+        const easy = (st.pct ?? 1) < 0.6;
+        const ok = p >= goal * (easy ? 0.75 : 0.9) && p <= goal * (easy ? 1.3 : st.pct > 1.4 ? 9 : 1.15);
+        this.judged += dt;
+        if (ok) { this.hit += dt; this.xp += dt * 0.12; }
+        this.onTarget = ok;
+      }
+    } else if (!st.warm) {
+      // Test kończy się sam, gdy przez 12 s nie da się utrzymać celu.
+      this.under = p < goal * 0.86 ? this.under + dt : Math.max(0, this.under - dt * 2);
+      if (this.under > 12) return this.#finish('test');
+    }
+    if (this.stepLeft <= 0) this.#nextStep();
+  }
+  #nextStep() {
+    this.stepIndex++;
+    const st = this.steps[this.stepIndex];
+    if (!st) return this.#finish(this.mode === 'test' ? 'test' : 'trening');
+    this.stepLeft += st.sec;
+    this.#emit('krok', { step: st, index: this.stepIndex, watts: Math.round(st.watts ?? st.pct * this.rider.ftp) });
+  }
+
+  #tasks(dt) {
+    if (this.mode === 'trening' || this.mode === 'test') return;
+    const { me, route } = this;
+    if (this.active) this.#runTask(dt);
+    // Sprinty i podjazdy są przypisane do miejsca.
+    for (const seg of route.segments) {
+      if (seg.type === 'sprint' && !this.told.has(seg) && me.s > seg.s0 - 220 && me.s < seg.s0) { this.told.add(seg); this.#emit('zapowiedz', seg); }
+    }
+    const seg = route.segments.find(g => me.s >= g.s0 && me.s < g.s1);
+    if (seg && this.segment?.seg !== seg) {
+      // Sprint na podjeździe się nie zdarza, ale zając może: wtedy podjazd liczy się w tle.
+      this.segment = { seg, time: 0, work: 0 };
+      this.#emit('odcinek', seg);
+    }
+    if (this.segment) {
+      const g = this.segment;
+      g.time += dt; g.work += this.input.power * dt;
+      if (me.s >= g.seg.s1) { this.segment = null; this.#endSegment(g); }
+    }
+    // Zadania losowe tylko w swobodnej jeździe.
+    if (this.mode !== 'wolna') return;
+    const next = route.events[this.nextEvent];
+    if (next && me.s > next.s0) {
+      this.nextEvent++;
+      if (!this.active && this.segment?.seg.type !== 'sprint') this.#startTask(next.type);
+    }
+  }
+
+  #endSegment({ seg, time, work }) {
+    const ratio = work / time / this.rider.ftp;
+    const medal = seg.type === 'sprint' ? medalFor(ratio, [1.1, 1.45, 1.85]) : medalFor(ratio, [0.72, 0.86, 0.98]);
+    const result = { type: seg.type, name: seg.name, medal, time, watts: Math.round(work / time), s0: Math.round(seg.s0), gain: seg.gain };
+    this.#reward(result);
+  }
+
+  #reward(result) {
+    this.medals.push(result);
+    this.#earn(MEDAL_XP[result.medal], MEDAL_COINS[result.medal] + (result.coins ?? 0));
+    if (result.medal >= 2) this.#give();
+    this.#emit('medal', { ...result, xp: MEDAL_XP[result.medal] });
+  }
+
+  #startTask(type) {
+    const { me, rider, route } = this;
+    if (type === 'zajac') {
+      const up = route.gradeAt(me.s + 60) > 0.03;
+      const watts = Math.round((rider.ftp * this.random.range(0.88, 1.0) * (up ? 1.02 : 1)) / 5) * 5;
+      this.active = { type, name: 'Goń zająca', left: 45, sec: 45, watts, s: me.s + 14, v: me.v, drop: 1.5, dropped: 0, got: 0, wait: 3 };
+    } else if (type === 'mlynek') {
+      const cad = clamp(Math.round((me.cadence + 12) / 5) * 5, 85, 100);
+      this.active = { type, name: 'Młynek', left: 33, sec: 30, cad, ok: 0, wait: 3 };
+    } else {
+      // Atakuje ktoś zza pleców; jeśli nikogo tam nie ma, to ktoś, kogo jeszcze nie widać.
+      const others = this.riders.filter(r => !r.me);
+      const near = others.filter(r => r.s < me.s - 8).sort((a, b) => b.s - a.s)[0] ?? others.sort((a, b) => b.s - a.s)[0];
+      Object.assign(near, { s: me.s - 14, v: me.v + 1.5, lane: -1, laneTo: -0.9, passed: true });
+      near.attack = { watts: clamp(Math.max(rider.ftp * this.random.range(0.96, 1.05), me.power * 1.12), 0, rider.ftp * 1.22) * (near.mass / rider.mass) ** 0.72 };
+      this.active = { type: 'kontra', name: 'Trzymaj koło', left: 42, sec: 38, rider: near, ok: 0, wait: 4 };
+    }
+    this.#emit('zadanie', this.active);
+  }
+
+  #runTask(dt) {
+    const a = this.active, { me, route } = this;
+    a.left -= dt;
+    const live = a.sec !== undefined && a.left <= (a.type === 'zajac' ? 45 : a.sec);
+    if (a.type === 'zajac') {
+      const goal = steadySpeed(a.watts, route.gradeAt(a.s), { mass: this.rider.mass });
+      const gap = a.s - me.s;
+      const v = gap < 5 ? Math.max(goal, me.v + 1.2) : gap > 60 ? Math.min(goal, me.v + 0.4) : goal;
+      a.v += (v - a.v) * Math.min(1, dt * 1.5);
+      a.s += a.v * dt;
+      a.drop -= dt;
+      if (a.drop <= 0 && a.left > 2) { a.drop += 1.5; a.dropped++; this.trail.push({ s: a.s - 0.6, left: 4 }); }
+    } else if (a.type === 'mlynek') {
+      if (live && this.input.cadence >= a.cad) a.ok += dt;
+    } else if (live) {
+      const gap = a.rider.s - me.s;
+      if (gap < 11) a.ok += dt;
+    }
+    for (const c of this.trail) {
+      c.left -= dt;
+      if (!c.taken && me.s >= c.s - 0.5) { c.taken = true; c.left = 0; if (a.type === 'zajac') a.got++; this.coins++; this.xp += 3; this.#emit('dukat', { s: c.s }); }
+    }
+    this.trail = this.trail.filter(c => c.left > 0);
+    if (a.left > 0) return;
+    this.active = null;
+    this.trail = [];
+    const share = a.type === 'zajac' ? a.got / Math.max(1, a.dropped) : a.ok / a.sec;
+    if (a.rider) a.rider.attack = null;
+    this.#reward({ type: a.type, name: a.name, medal: medalFor(share, [0.45, 0.7, 0.9]), share });
+  }
+
+  /** Kolejność na trasie, od pierwszego. */
+  ranking() {
+    const list = this.riders.map(r => ({ r, done: this.finishers.find(f => f.id === r.id) }));
+    return list.sort((a, b) => (a.done && b.done ? a.done.time - b.done.time : a.done ? -1 : b.done ? 1 : b.r.s - a.r.s)).map(x => x.r);
+  }
+
+  /** Zakończenie przed metą, na życzenie. */
+  stop() { if (this.phase === 'jazda') this.#finish('przerwana'); }
+
+  #finish(reason) {
+    this.phase = 'meta';
+    this.reason = reason;
+    if (this.active?.rider) this.active.rider.attack = null;
+    this.active = null; this.trail = [];
+    if (reason === 'meta') {
+      this.finishTime = this.time;
+      if (this.mode === 'wyscig') {
+        this.finishers.push({ id: 'ja', name: 'Ty', time: this.time });
+        for (const r of this.riders) {
+          if (r.me || r.done) continue;
+          const left = this.route.length - r.s;
+          this.finishers.push({ id: r.id, name: r.name, time: this.time + left / Math.max(r.v, 2) });
+          r.counted = true;
+        }
+        this.finishers.sort((a, b) => a.time - b.time);
+        this.place = this.finishers.findIndex(f => f.id === 'ja') + 1;
+      }
+    }
+    this.#emit('meta', this.result());
+  }
+
+  result() {
+    return {
+      mode: this.mode, reason: this.reason ?? 'zapis', routeKey: this.route.key, routeName: this.route.name, biome: this.route.biome,
+      complete: this.reason === 'meta', seconds: Math.round(this.time), meters: Math.round(Math.min(this.me.s, this.route.length)),
+      climbed: climbed(this.samples), kj: this.kj, maxPower: Math.round(this.maxPower), maxSpeed: this.maxSpeed * 3.6,
+      xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
+      place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
+      accuracy: this.judged > 20 ? this.hit / this.judged : null, rampMinute: this.mode === 'test' ? this.minute.best : null,
+      samples: this.samples,
+    };
+  }
+}
+
+function climbed(samples) {
+  let up = 0;
+  for (let i = 1; i < samples.length; i++) up += Math.max(0, samples[i].y - samples[i - 1].y);
+  return Math.round(up);
+}
+
+/** Najlepsza średnia moc z okna o danej liczbie sekund (próbki co sekundę). */
+export function bestAverage(samples, seconds) {
+  if (samples.length < seconds) return 0;
+  let sum = 0, best = 0;
+  for (let i = 0; i < samples.length; i++) {
+    sum += samples[i].p;
+    if (i >= seconds) sum -= samples[i - seconds].p;
+    if (i >= seconds - 1) best = Math.max(best, sum);
+  }
+  return best / seconds;
+}
+
+/** Moc znormalizowana: mocne zrywy liczą się bardziej niż średnia. */
+export function normalizedPower(samples) {
+  if (samples.length < 30) return samples.length ? samples.reduce((a, b) => a + b.p, 0) / samples.length : 0;
+  let sum = 0, acc = 0, n = 0;
+  for (let i = 0; i < samples.length; i++) {
+    sum += samples[i].p;
+    if (i >= 30) sum -= samples[i - 30].p;
+    if (i >= 29) { acc += (sum / 30) ** 4; n++; }
+  }
+  return (acc / n) ** 0.25;
+}
