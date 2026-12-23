@@ -6,6 +6,7 @@ import { h, icon, medal, drawProfile, meter } from './ui.js';
 import { ZONES, zoneOf } from './training.js';
 import { BOOSTS, MEDALS } from './ride.js';
 import { SURFACES } from './plan.js';
+import { LANDMARKS } from './miasta.js';
 import { figure } from './trenerka.js';
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -18,10 +19,10 @@ export class Hud {
     this.tags = [0, 1, 2].map(() => { const d = h('div', { hidden: true }); labels.append(d); return d; });
   }
 
-  open(ride, { demo = false, knob = null } = {}) {
+  open(ride, { demo = false, knob = null, album = {} } = {}) {
     this.reset();
     this.ride = ride; this.wait = 0;
-    this.knob = knob; this.felt = null; this.advice = null; // opór w skali konsoli, gdy jest kalibracja
+    this.album = album; this.knob = knob; this.felt = null; this.advice = null; // opór w skali konsoli, gdy jest kalibracja
     this.random = rng(Date.now() & 0xffff);
     this.quipAt = 25;
     const E = this.E = {};
@@ -86,6 +87,12 @@ export class Hud {
       const head = { sprint: 'Sprint', podjazd: 'Podjazd', zajac: 'Pogoń za zającem', mlynek: 'Młynek', kontra: 'Trzymaj koło', bruk: 'Trudny odcinek', zrywy: 'Trzy zrywy', rowno: 'Równe tempo', radar: 'Radar' }[m.type];
       this.toast(m.medal ? `${head}: ${MEDALS[m.medal]}` : `${head} zaliczony`, `${what}, +${m.xp} pkt`, { art: medal(m.medal), sec: 5 });
       if (m.medal === 3) this.actions.celebrate();
+    });
+    ride.on('zabytek', id => {
+      if (ride.mode === 'test') return;
+      const { name, line } = LANDMARKS[id], fresh = !this.album[id];
+      if (fresh) A.medal(1); else A.soft();
+      A.say(name); this.toast(fresh ? `Nowa pocztówka: ${name}` : name, line, { art: icon('pocztowka'), sec: 6.5 });
     });
     ride.on('dukat', () => A.coin());
     ride.on('rytm', ({ multiplier, up }) => { if (up) { A.step(); this.toast(`Rytm ×${multiplier}`, 'Kręć równo, punkty rosną szybciej'); } });

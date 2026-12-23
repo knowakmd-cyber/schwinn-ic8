@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, hash, lerp, rng, smooth } from './util.js';
 import { COATS } from './look.js';
+import { CITY_BIRDS, CITY_MEET } from './miasta.js';
 import { modelFor } from './props.js';
 import { propMaterial } from './materials.js';
 
@@ -17,11 +18,12 @@ export const MEET = {
   zima: [['bieg', 'jelen', 3], ['bieg', 'lis', 2], ['stado', 'wrona', 2], ['obok', 'pies', 1]],
   miasto: [['stado', 'golab', 4], ['bieg', 'kot', 3], ['obok', 'pies', 2]],
   sady: [['bieg', 'sarna', 2], ['spacer', 'kaczka', 3], ['spacer', 'ges', 1], ['stado', 'golab', 2], ['obok', 'pies', 2], ['galop', 'kon', 1], ['bieg', 'kot', 1]],
+  ...CITY_MEET,
 };
 /** Kto lata nad trasą: klucz to szyk, krążenie albo jaskółki, wartość to kolor i rozpiętość skrzydeł. */
 export const SKY = {
   laki: { klucz: [0x8d8478, 1.7], kolo: [0xf4f1ea, 2], jaskolki: [0x232a3d, 0.36] }, tatry: { kolo: [0x5a4030, 2.1] }, wybrzeze: { kolo: [0xf7f8f8, 1.25], klucz: [0xf4f4f2, 1.2] },
-  jesien: { klucz: [0x9a9da0, 1.9], kolo: [0x6a4a30, 1.5] }, kanion: { kolo: [0x2c211d, 2.2] }, zima: { kolo: [0x1d1f26, 1.1] }, miasto: { jaskolki: [0x8f96b8, 0.6] }, sady: { klucz: [0xb9bcc0, 1.9], jaskolki: [0x232a3d, 0.36] },
+  jesien: { klucz: [0x9a9da0, 1.9], kolo: [0x6a4a30, 1.5] }, kanion: { kolo: [0x2c211d, 2.2] }, zima: { kolo: [0x1d1f26, 1.1] }, miasto: { jaskolki: [0x8f96b8, 0.6] }, sady: { klucz: [0xb9bcc0, 1.9], jaskolki: [0x232a3d, 0.36] }, ...CITY_BIRDS,
 };
 /** Prędkość biegu, długość kroku, wysokość skoku, gdzie czeka i dokąd biegnie (metry od osi drogi), ile sztuk, skala. */
 const RUN = {

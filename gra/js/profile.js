@@ -7,6 +7,7 @@ import { bestAverage, normalizedPower } from './ride.js';
 import { ftpFromRamp, guessFtp } from './training.js';
 import { DIVISIONS, HAIRS, leagueRivals, POINTS, SKINS } from './rivals.js';
 import { BIKE_KG } from './physics.js';
+import { LANDMARKS, landmarksOf, suits } from './miasta.js';
 
 const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
@@ -44,7 +45,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     ftp: guessFtp(kg), ftpSource: 'szacunek', ftpDate: today, ftpHistory: [], firstFtp: null,
     xp: 0, coins: 0, rides: [], bests: {}, routes: {}, segments: {},
     totals: { km: 0, up: 0, sec: 0, flow: 0, races: 0, wins: 0, podiums: 0, perfect: 0, gold: { sprint: 0, podjazd: 0, zajac: 0, mlynek: 0, kontra: 0 } },
-    badges: {}, weeksDone: {}, tasksDone: {}, biomes: {}, favorites: [],
+    badges: {}, weeksDone: {}, tasksDone: {}, biomes: {}, postcards: {}, favorites: [],
     league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
@@ -91,7 +92,10 @@ export function levelOf(xp) {
   return { level, into: Math.floor(left), need: xpForLevel(level) };
 }
 export const biomeOpen = (p, id) => levelOf(p.xp).level >= BIOMES[id].level;
-export const openBiomes = p => Object.keys(BIOMES).filter(id => biomeOpen(p, id));
+/** Dostępne miejsca, a z podanym terenem tylko te, w których taki teren jest. W mieście nie ma wielkich gór. */
+export const openBiomes = (p, kind = null) => Object.keys(BIOMES).filter(id => biomeOpen(p, id) && (!kind || suits(id, kind)));
+/** Ile pocztówek z miasta jest w albumie i ile wszystkich. */
+export const cardsOf = (p, city) => { const all = landmarksOf(city); return { have: all.filter(q => p.postcards[q.id]).length, all: all.length }; };
 
 // ---------- garaż ----------
 export const SHOP = [
@@ -205,7 +209,8 @@ export const BADGES = [
   { id: 'seria', icon: 'plomien', name: 'Seria tygodni', unit: 'tyg.', note: n => `Osiągnij cel tygodnia przez ${count(n, 'tydzień', 'tygodnie', 'tygodni')} z rzędu`, tiers: [1, 2, 4, 8, 16, 32], value: p => Math.max(streak(p), p.totals.bestStreak ?? 0) },
   { id: 'dluga', icon: 'zegar', name: 'Długa jazda', unit: 'min', note: n => `Jedź ${n} minut bez kończenia`, tiers: [20, 30, 45, 60, 90, 120], value: p => Math.max(0, ...p.rides.map(r => r.sec / 60)) },
   { id: 'odkrywca', icon: 'mapa', name: 'Odkrywca', unit: '', note: n => `Ukończ ${count(n, 'trasę', 'różne trasy', 'różnych tras')}`, tiers: [1, 5, 15, 40, 80, 150], value: p => Object.values(p.routes).filter(r => r.count > 0).length },
-  { id: 'krainy', icon: 'kompas', name: 'Przez krainy', unit: '', note: n => `Ukończ trasę w ${n} krainach`, tiers: [2, 3, 5, 8], value: p => Object.keys(p.biomes).length },
+  { id: 'krainy', icon: 'kompas', name: 'Przez krainy', unit: '', note: n => `Ukończ trasę w ${n} krainach lub miastach`, tiers: [2, 3, 5, 8, 12], value: p => Object.keys(p.biomes).length },
+  { id: 'pocztowki', icon: 'pocztowka', name: 'Pozdrowienia z trasy', unit: '', note: n => `Zbierz ${count(n, 'pocztówkę', 'pocztówki', 'pocztówek')} z miast`, tiers: [1, 6, 12, 18, 24], value: p => Object.keys(p.postcards).length },
   { id: 'sprinter', icon: 'blyskawica', name: 'Szybka noga', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za sprint`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.sprint },
   { id: 'goral', icon: 'szczyt', name: 'Złoto na szczycie', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za podjazd`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.podjazd },
   { id: 'zajac', icon: 'zajac', name: 'Szybciej niż zając', unit: '', note: n => `Zdobądź złoto w pogoni za zającem ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.zajac },
@@ -246,12 +251,18 @@ function awardBadges(p) {
 export function makeSpec(p, { seed, kind, biome, minutes }) {
   return specForTime({ seed, kind, biome, minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p) });
 }
+/** Z kilku tras po mieście wybiera tę, na której jest najwięcej brakujących pocztówek. */
+export function cityRoute(p, city, minutes = 25) {
+  const n = p.rides.length, fresh = spec => new Set(getRoute(spec).sights.map(q => q.type).filter(id => LANDMARKS[id] && !p.postcards[id])).size;
+  return [0, 1, 2, 3].map(i => makeSpec(p, { seed: `m${n.toString(36)}${i}${Object.keys(p.postcards).length}`, kind: 'plaska', biome: city, minutes })).map(spec => ({ spec, n: fresh(spec) })).sort((a, b) => b.n - a.n)[0].spec;
+}
 /** Codziennie inna trasa, ta sama przez cały dzień. */
 export function routeOfDay(p, now = new Date()) {
   const day = dayKey(now), r = rng(hash(`dzien/${day}`));
   const key = p.daily?.day === day ? p.daily.spec : null;
   if (key) return key;
-  const spec = makeSpec(p, { seed: `d${day.replaceAll('-', '')}`, kind: r.pick(['wyprawa', 'pagorki', 'scianki', 'wyprawa', 'gory', 'serpentyny', 'plaska']), biome: r.pick(openBiomes(p)), minutes: r.pick([20, 25, 30]) });
+  const kind = r.pick(['wyprawa', 'pagorki', 'scianki', 'wyprawa', 'gory', 'serpentyny', 'plaska']);
+  const spec = makeSpec(p, { seed: `d${day.replaceAll('-', '')}`, kind, biome: r.pick(openBiomes(p, kind)), minutes: r.pick([20, 25, 30]) });
   p.daily = { day, spec };
   return spec;
 }
@@ -267,7 +278,7 @@ export function stageSpec(p, i) {
   const saved = p.league.specs?.[i];
   if (saved) return saved;
   const r = rng(hash(`etap/${week}/${division}/${i}`));
-  const spec = specForTime({ seed: `l${week.replaceAll('-', '')}${i}`, kind: STAGES[i].kind, biome: r.pick(openBiomes(p)), minutes: STAGES[i].minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p), effort: 0.98 });
+  const spec = specForTime({ seed: `l${week.replaceAll('-', '')}${i}`, kind: STAGES[i].kind, biome: r.pick(openBiomes(p, STAGES[i].kind)), minutes: STAGES[i].minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p), effort: 0.98 });
   (p.league.specs ??= {})[i] = spec;
   return spec;
 }
@@ -311,7 +322,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   const day = dayKey(now), week = weekKey(now);
   const levelBefore = levelOf(p.xp).level, openBefore = openBiomes(p);
   const xp = [{ label: 'Jazda', value: result.xp }];
-  const out = { result, records: [], news: [], xp };
+  const out = { result, records: [], news: [], postcards: [], xp };
   const { samples } = result;
 
   const avg = samples.length ? samples.reduce((a, s) => a + s.p, 0) / samples.length : 0;
@@ -373,6 +384,18 @@ export function finishRide(p, result, now = new Date(), coach = null) {
     const key = `${result.routeKey}#${m.s0}`, before = p.segments[key];
     if (before && m.time < before) out.records.push({ kind: 'odcinek', name: m.name, value: m.time, before });
     if (!before || m.time < before) p.segments[key] = Math.round(m.time * 10) / 10;
+  }
+
+  // Pocztówki: każdy zabytek minięty po raz pierwszy trafia do albumu, także gdy jazda skończyła się przed metą.
+  out.postcards = (result.sights ?? []).filter(id => LANDMARKS[id] && !p.postcards[id]);
+  if (out.postcards.length) {
+    for (const id of out.postcards) p.postcards[id] = day;
+    xp.push({ label: out.postcards.length > 1 ? 'Nowe pocztówki' : 'Nowa pocztówka', value: out.postcards.length * 40 });
+    p.coins += out.postcards.length * 5;
+    for (const city of new Set(out.postcards.map(id => LANDMARKS[id].city))) {
+      const { have, all } = cardsOf(p, city), { name } = BIOMES[city];
+      if (have === all) { xp.push({ label: `Wszystkie pocztówki: ${name}`, value: 200 }); p.coins += 40; out.news.push({ kind: 'komplet', name }); }
+    }
   }
 
   // Sumy

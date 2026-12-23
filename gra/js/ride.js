@@ -4,6 +4,7 @@
 import { clamp, hash, rng, noise2 } from './util.js';
 import { stepSpeed, steadySpeed, BIKE_KG } from './physics.js';
 import { styleFactor, RIVALS } from './rivals.js';
+import { LANDMARKS } from './miasta.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
 const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
@@ -52,6 +53,7 @@ export class Ride {
     this.ease = 1;           // trener może złagodzić dalsze mocne odcinki
     this.under = 0;
     this.told = new Set();
+    this.seen = [];          // zabytki minięte na tej trasie
 
     if (mode === 'wyscig') this.#placeRace(rivals);
     else if (mode === 'wolna') this.#placeCompanions();
@@ -160,6 +162,7 @@ export class Ride {
     if (this.steps) this.#workout(dt, paused);
     this.#tasks(dt);
     this.#overtakes();
+    this.#sights();
     if (me.s >= this.route.length && this.phase === 'jazda') this.#finish('meta');
   }
 
@@ -282,6 +285,11 @@ export class Ride {
         this.#emit('wyprzedzenie', { rider: r, up: false });
       }
     }
+  }
+
+  /** Zabytek zgłasza się, gdy wyłania się przed Tobą. Napis zdąży zniknąć, zanim budowla będzie najbliżej. */
+  #sights() {
+    for (const { type, s } of this.route.sights) if (this.me.s > s - 150 && LANDMARKS[type] && !this.seen.includes(type)) { this.seen.push(type); this.#emit('zabytek', type); }
   }
 
   #earn(xp, coins = 0) { this.xp += xp; this.coins += coins; }
@@ -536,7 +544,7 @@ export class Ride {
       xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
       accuracy: this.judged > 20 ? this.hit / this.judged : null, rampMinute: this.mode === 'test' ? this.minute.best : null,
-      eased: this.ease < 1, samples: this.samples,
+      eased: this.ease < 1, sights: this.seen, samples: this.samples,
     };
   }
 }

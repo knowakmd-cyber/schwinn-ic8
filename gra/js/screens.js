@@ -5,6 +5,8 @@ import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, bar
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { estimateTime } from './physics.js';
 import { SURFACES, highlights } from './plan.js';
+import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
+import { album, postcards } from './pocztowki.js';
 import { auraName } from './look.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
@@ -93,7 +95,7 @@ export function home(app) {
       board('.today', null, tip.title, tip.why, min(minutes), () => app.startSuggested(tip)),
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
-      board('', icon('mapa'), 'Nowa trasa', 'Powiedz, ile masz czasu, a gra ją wymyśli', '', () => app.show('route')),
+      board('', icon('mapa'), 'Nowa trasa', 'Góry, morze albo Wrocław, Paryż, Nowy Jork i Tokio', '', () => app.show('route')),
       h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
     h('aside.aside',
       coachPlate(app),
@@ -136,8 +138,9 @@ export function route(app, spec) {
     body.replaceChildren(
       h('div.stack',
         options('Ile masz czasu?', [15, 20, 30, 45, 60, 90].map(n => ({ id: n, name: `${n} min` })), pick.minutes, v => change({ minutes: v })),
-        options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: k.hint })), pick.kind, v => change({ kind: v })),
-        options('Gdzie?', Object.entries(BIOMES).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
+        options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: suits(pick.biome, id) ? k.hint : 'poza miastem', locked: !suits(pick.biome, id) })), pick.kind, v => change({ kind: v })),
+        options('Gdzie?', Object.entries(BIOMES).filter(([id]) => !isCity(id)).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
+        options('Albo w mieście', CITIES.map(id => { const { have, all } = P.cardsOf(p, id); return { id, name: BIOMES[id].name, note: have === all ? 'komplet pocztówek' : `${have} z ${all} pocztówek` }; }), pick.biome, v => change({ biome: v, kind: suits(v, pick.kind) ? pick.kind : 'pagorki' })),
         h('div.actions', h('button.btn', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną trasę')),
         p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
         recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null,
@@ -146,6 +149,7 @@ export function route(app, spec) {
         h('h2', blaze(r), r.name),
         h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
         r.scenes.length ? h('p', `${capital(auraName(r.biome, r.aura))}. Po drodze: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
+        toCollect(p, r),
         h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
         r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,
@@ -156,6 +160,12 @@ export function route(app, spec) {
   }
   draw();
   return sheet(app, 'Nowa trasa', null, body);
+}
+
+/** Zabytki z trasy, których nie ma jeszcze w albumie. */
+function toCollect(p, r) {
+  const list = [...new Set(r.sights.map(q => q.type))].filter(id => LANDMARKS[id] && !p.postcards[id]);
+  return list.length ? h('p.cardline', icon('pocztowka'), h('span', `Nowe pocztówki na tej trasie: ${list.map(id => LANDMARKS[id].name).join(', ')}.`)) : null;
 }
 
 // ---------- treningi ----------
@@ -199,9 +209,9 @@ export function league(app) {
 let tab = 'kalendarz';
 export function progress(app, open) {
   if (open) tab = open;
-  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['jazdy', 'Jazdy']];
+  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['album', 'Pocztówki'], ['jazdy', 'Jazdy']];
   const { p } = app;
-  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : rides(app);
+  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : rides(app);
   return sheet(app, 'Postęp', h('div.opts', tabs.map(([id, name]) => h(`button.btn${id === tab ? '.main' : ''}`, { 'aria-pressed': String(id === tab), onclick: () => app.show('progress', id) }, name))), body);
 }
 const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', reczne: 'Wpisane ręcznie' };
@@ -337,7 +347,7 @@ export function summary(app, out, { recovered = false } = {}) {
   if (out.ftp) win(pin('strzalka', out.ftp.after > out.ftp.before ? 3 : 1), `FTP: ${num(out.ftp.after)} W`, out.ftp.first && out.ftp.source === 'test' ? 'To Twój punkt wyjścia. Rywale i treningi już się dopasowały.' : out.ftp.after === out.ftp.before ? 'Tyle samo co poprzednio' : `${out.ftp.after > out.ftp.before ? '+' : '−'}${num(Math.abs(out.ftp.after - out.ftp.before))} W względem poprzedniej wartości`);
   for (const b of out.badges) win(pin(b.badge.icon, b.tier), `${b.title} ${P.TIERS[b.tier - 1]}`, 'Nowa odznaka');
   for (const r of out.records) win(pin('zegar', 3), r.kind === 'moc' ? `Rekord mocy: ${num(r.value)} W` : `Rekord: ${r.name}`, r.kind === 'moc' ? `Przez ${WINDOW[r.window]}, poprzednio ${num(r.before)} W` : `${clock(r.value)}, poprzednio ${clock(r.before)}`);
-  for (const n of out.news) n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
+  for (const n of out.news) n.kind === 'komplet' ? win(pin('pocztowka', 5), `Komplet: ${n.name}`, 'Wszystkie pocztówki z tego miasta') : n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
   for (const id of out.unlocked) win(pin('kompas', 5), `Nowa kraina: ${BIOMES[id].name}`, 'Czeka w generatorze tras');
   const { coach: c } = out;
   for (const t of c?.tasks ?? []) win(pin('gwiazda', 3), 'Zadanie od Haliny', t);
@@ -361,6 +371,7 @@ export function summary(app, out, { recovered = false } = {}) {
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
     wins.length ? h('div.wins', wins) : null,
+    out.postcards.length ? h('div.sec', h('h2', out.postcards.length > 1 ? 'Nowe pocztówki' : 'Nowa pocztówka'), postcards(app, out.postcards)) : null,
     h('div.cols',
       result.order?.length ? h('div.sec', h('h2', 'Kolejność na mecie'), h('table', h('tbody', result.order.map((o, i) => h(`tr${o.id === 'ja' ? '.me' : ''}`, h('td', `${i + 1}.`), h('td', o.id === 'ja' ? p.name || 'Ty' : o.name), h('td.r', i ? `+${clock(o.time - result.order[0].time)}` : clock(o.time))))))) : null,
       trace ? h('div.sec', h('h2', 'Moc podczas jazdy'), trace) : null));

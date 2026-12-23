@@ -164,9 +164,11 @@ const app = {
     else if (tip.type === 'test') S.askTest(this);
     else if (tip.type === 'wyscig') this.show('league');
     else if (tip.type === 'trasa') this.show('route', tip.spec);
-    else { const open = P.openBiomes(this.p); this.show('route', P.makeSpec(this.p, { seed: `p${dayKey().replaceAll('-', '')}${this.p.rides.length}`, kind: tip.kind, biome: open[this.p.rides.length % open.length], minutes: tip.minutes })); }
+    else { const open = P.openBiomes(this.p, tip.kind); this.show('route', P.makeSpec(this.p, { seed: `p${dayKey().replaceAll('-', '')}${this.p.rides.length}`, kind: tip.kind, biome: open[this.p.rides.length % open.length], minutes: tip.minutes })); }
   },
   askTest() { S.askTest(this); },
+  /** Trasa po mieście, na której czeka najwięcej brakujących pocztówek. */
+  cityRoute(city) { this.show('route', P.cityRoute(this.p, city)); },
 
   async startRide(cfg) {
     audio.unlock();
@@ -210,7 +212,7 @@ const app = {
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
     ride.on('meta', result => this.finish(result));
-    this.hud.open(ride, { demo: Boolean(this.demo), knob: Resistance.from(p.opor?.points) });
+    this.hud.open(ride, { demo: Boolean(this.demo), album: p.postcards, knob: Resistance.from(p.opor?.points) });
     $('screen').replaceChildren(); this.screen = 'ride'; this.covered = false; this.onInput = null;
     history.pushState({ name: 'ride' }, '');
     this.ride = ride;

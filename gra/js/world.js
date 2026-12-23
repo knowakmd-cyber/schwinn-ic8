@@ -5,11 +5,12 @@ import * as THREE from 'three';
 import { clamp, fbm, hash, lerp, noise2, rng, smooth } from './util.js';
 import { COATS, FAUNA, FOLK, LEAFY, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
 import { SIGHTS, riverBend } from './plan.js';
+import { LANDMARKS, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
 import './domy.js';     // a ten domy, skały i duże ozdoby
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, treeMaterial } from './materials.js';
+import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, treeMaterial, walkTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -24,6 +25,7 @@ const ROAD = 3.4;              // połowa szerokości asfaltu
 const STRIP = [[-4.7, -0.62], [-3.8, -0.05], [0, 0.03], [3.8, -0.05], [4.7, -0.62]]; // przekrój drogi: [w bok, w dół]
 const RS = STRIP.length;
 const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
+const KERB = 0.09;              // o tyle chodnik jest wyżej niż jezdnia
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {};
@@ -48,7 +50,7 @@ export class World {
 
     this.noise = shared.uNoise.value = noiseTexture(); shared.uLeaf.value ??= leafTexture();
     this.mats = {
-      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
+      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), walk: roadMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
       shade: spotMaterial(false), glow: spotMaterial(true),
       checker: new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     };
@@ -66,7 +68,7 @@ export class World {
     this.pool = [];
     this.chunks = new Map();
     this.jobs = [];
-    this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
+    this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); this.slabs = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
     this.fixed = []; this.movers = []; // mosty i woda; pociągi i auta
     this.radar = radarTexture();
     this.radarMat = new THREE.MeshBasicMaterial({ map: this.radar });
@@ -95,6 +97,10 @@ export class World {
     const q = [];
     for (let r = 0; r < ROAD_STEPS; r++) for (let c = 0; c < RS - 1; c++) { const a = r * RS + c, d = a + RS; q.push(a, a + 1, d, a + 1, d + 1, d); }
     this.roadIndex = new THREE.BufferAttribute(new Uint16Array(q), 1);
+    // Chodnik: po obu stronach krawężnik i płyty, czyli trzy punkty w przekroju.
+    const w = [];
+    for (let r = 0; r < ROAD_STEPS; r++) for (const c of [0, 1, 3, 4]) { const a = r * 6 + c, d = a + 6; w.push(a, a + 1, d, a + 1, d + 1, d); }
+    this.walkIndex = new THREE.BufferAttribute(new Uint16Array(w), 1);
   }
 
   /** Blask słońca na obiektywie. Gaśnie, gdy słońce schowa się za zboczem. */
@@ -183,7 +189,19 @@ export class World {
   /** Pasmo gór na horyzoncie: prawdziwa rzeźba z policzonym z góry światłem, śniegiem i mgłą w dolinach. */
   #makeRidge(look, seed) {
     this.ridge.geometry.dispose();
-    this.ridge.geometry = look.night ? this.#skyline(look, seed) : this.#mountains(look, seed);
+    this.ridge.geometry = look.night || look.line ? this.#skyline(look, seed) : this.#mountains(look, seed);
+    // Znane wieże nad dachami to te same bryły co przy trasie, tylko daleko i we mgle. Gdy dojeżdżasz do prawdziwej, ta z oddali znika.
+    for (const t of this.towers ?? []) { this.ridge.remove(t); t.geometry.dispose(); }
+    this.towers = (look.line?.icons ?? []).map(([id, a, k]) => {
+      const { position: P, color: K, extra: X } = structure(id).attributes, { array: I } = structure(id).index, ca = Math.cos(a), sa = Math.sin(a), R = 1180, pos = [], col = [], c = new THREE.Color(), fog = this.scene.fog.color;
+      for (const i of I) {
+        const x = P.getX(i) * k, y = P.getY(i) * k, z = P.getZ(i) * k, lamp = look.night ? clamp(-X.getZ(i), 0, 1.2) : 0;
+        pos.push(ca * (R + z) - sa * x, y * 1.05 - 6, sa * (R + z) + ca * x); c.setRGB(K.getX(i), K.getY(i), K.getZ(i)).multiplyScalar(look.night ? 0.12 + lamp : 0.72).lerp(fog, look.night ? 0.3 : 0.5 - 0.12 * clamp(y / 160, 0, 1)); col.push(c.r, c.g, c.b);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, this.ridge.material); m.renderOrder = -9; m.userData.s = this.route.sights.find(q => q.type === id)?.s ?? -1e5; this.ridge.add(m);
+      return m;
+    });
   }
   #mountains(look, seed) {
     const N = 340, M = look.peaks ? 28 : 18, R0 = 1080, R1 = look.peaks ? 2050 : 2300, pos = [], col = [], idx = [], S = shared.uSunDir.value;
@@ -228,19 +246,30 @@ export class World {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
     return g;
   }
-  /** Nocne miasto w oddali: wieżowce z oknami, im dalej, tym bardziej toną w łunie. */
+  /** Miasto w oddali: im dalej, tym bardziej tonie we mgle albo w łunie. W nocy świecą okna. */
   #skyline(look, seed) {
     const r = rng(seed), pos = [], col = [], fog = this.scene.fog.color, c = new THREE.Color(), lights = [0xffd27a, 0xffe6b0, 0x9fe8ff, 0xff9fd6].map(v => new THREE.Color(v));
     const quad = (P, lo, hi) => { for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...P[k]); const q = k < 2 ? lo : hi; col.push(q.r, q.g, q.b); } };
-    for (const [n, R, tall, haze] of [[120, 2050, 420, 0.62], [105, 1650, 300, 0.42], [90, 1300, 190, 0.24]]) for (let i = 0; i < n; i++) {
-      const a = (i + r() * 0.7) / n * 6.283, w = (R * 6.283) / n * r.range(0.4, 0.95) / 2, h = 40 + tall * r() ** 2.1, ca = Math.cos(a), sa = Math.sin(a), at = (u, y, d = 0) => [ca * (R - d) - sa * u, y, sa * (R - d) + ca * u];
-      const body = c1.set(look.ridge[0]).multiplyScalar(r.range(0.5, 0.9)).clone(), low = body.clone().lerp(fog, Math.min(1, haze + 0.45)), top = body.clone().lerp(fog, haze);
+    const { line } = look, flat = line && line.tall[0] < 90;
+    if (look.fuji) this.#fuji(pos, col, fog);
+    for (const [n, R, tall, haze] of [[120, 2050, line?.tall[0] ?? 420, 0.62], [105, 1650, line?.tall[1] ?? 300, 0.42], [90, 1300, line?.tall[2] ?? 190, 0.24]]) for (let i = 0; i < n; i++) {
+      const a = (i + r() * 0.7) / n * 6.283, w = (R * 6.283) / n * r.range(0.4, 0.95) / 2, h = (flat ? 26 : 40) + tall * r() ** 2.1, ca = Math.cos(a), sa = Math.sin(a), at = (u, y, d = 0) => [ca * (R - d) - sa * u, y, sa * (R - d) + ca * u];
+      const body = c1.set(look.ridge[0]).multiplyScalar(line ? r.range(0.5, 0.9) * (look.night ? 0.1 : 0.95) : r.range(0.5, 0.9)).clone(), low = body.clone().lerp(fog, Math.min(1, haze + 0.45)), top = body.clone().lerp(fog, haze);
       quad([at(-w, -60), at(w, -60), at(w, h), at(-w, h)], low, top);
+      if (!look.night) continue;
       for (let y = 26; y < h - 8; y += 15) for (let u = -w + 6; u < w - 5; u += 13) if (r() < 0.3) { c.copy(r.pick(lights)).multiplyScalar(r.range(0.45, 1)).lerp(fog, haze * 0.8); quad([at(u - 2.6, y, 4), at(u + 2.6, y, 4), at(u + 2.6, y + 6, 4), at(u - 2.6, y + 6, 4)], c, c); }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     return g;
+  }
+
+  /** Góra Fudżi na horyzoncie: łagodny stożek ze śniegiem na szczycie. */
+  #fuji(pos, col, fog) {
+    const n = 48, rows = 9, a0 = 0.12, R = 2900, H = 640, snow = new THREE.Color(0xffffff), rock = new THREE.Color(this.look.night ? 0x141a3c : 0x5d78a8), c = new THREE.Color();
+    const P = (i, j) => { const t = j / rows, u = (i / n) * 2 - 1, half = 1500 * (1 - t) ** 1.75 + 70 * (1 - 0.4 * t), x = u * half, y = t * H - 60 + (j === rows ? Math.sin(i * 1.7) * 9 : 0); return [Math.cos(a0) * R - Math.sin(a0) * x, y, Math.sin(a0) * R + Math.cos(a0) * x]; };
+    const tone = (i, j) => { const t = j / rows, edge = 0.62 + 0.07 * Math.sin(i * 1.9) + 0.05 * Math.sin(i * 4.3); c.copy(rock).lerp(snow, smooth(edge - 0.05, edge + 0.05, t) * (this.look.night ? 0.3 : 0.92)).multiplyScalar(i < n * 0.52 ? 1 : 0.86).lerp(fog, 0.42 + 0.55 * (1 - smooth(0, 0.42, t))); return [c.r, c.g, c.b]; };
+    for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) for (const [a, b] of [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]) { pos.push(...P(a, b)); col.push(...tone(a, b)); }
   }
 
   #makeSea() {
@@ -279,13 +308,21 @@ export class World {
     // Ozdoby dla każdej okolicy. W kawałku jest miejsce na najgęstszą z nich.
     this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
     this.kinds = new Map();
+    // Miasto: odcinki ulicy z własną zabudową, a po ile domów każdego rodzaju zmieści się w kawałku.
+    this.homes = new Map(); this.blocks = [];
+    if (look.city) {
+      let s = route.start; const plan = q => ({ rows: scenes[q]?.rows ?? look.rows, field: scenes[q]?.field });
+      for (const q of [...route.scenes, { s0: route.end, s1: route.end }]) { if (q.s0 > s) this.blocks.push({ s0: s, s1: q.s0, ...plan('') }); if (q.s1 > q.s0) this.blocks.push({ s0: q.s0, s1: q.s1, ...plan(q.id) }); s = Math.max(s, q.s1); }
+      for (const rows of [look.rows, ...Object.values(scenes).map(q => q.rows ?? [])]) for (const q of rows) for (const kind in q.set) this.homes.set(kind, Math.max(this.homes.get(kind) ?? 0, 2 * Math.ceil(CH / q.w) + 8));
+    }
     for (const props of this.mix.values()) for (const [kind, q] of props) this.kinds.set(kind, Math.max(this.kinds.get(kind) ?? 0, q[1]));
     this.scene.fog.near = fog[0]; this.scene.fog.far = this.seaUniforms.far.value = fog[1];
     this.ahead = Math.min(AHEAD, Math.ceil(fog[1] / CH) + 1);
     for (const ch of this.chunks.values()) this.#release(ch);
     this.chunks.clear(); this.jobs.length = 0;
     // Pula z innej krainy ma inne ozdoby, więc zaczynamy od nowa.
-    if (this.poolBiome !== route.biome) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = route.biome; }
+    const own = route.biome + (look.lamps ? '*' : '');
+    if (this.poolBiome !== own) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = own; }
 
     const S = this.skyUniforms, { sky, sun, ambient, ground } = look;
     S.top.value.set(sky.top); S.mid.value.set(sky.mid); S.low.value.set(sky.low); S.sunColor.value.set(sun.color);
@@ -301,6 +338,9 @@ export class World {
     const { surface } = route.sectors[0] ?? {};
     if (surface && !this.pave.has(route.biome)) this.pave.set(route.biome, paveTexture(surface, look));
     shared.uPave.value = this.pave.get(route.biome) ?? this.asphalt.get(route.biome);
+    if (look.slab && !this.slabs.has(route.biome)) this.slabs.set(route.biome, walkTexture(look));
+    if (look.slab) this.mats.walk.map = this.slabs.get(route.biome);
+    shared.uNight.value = look.night ? 1 : look.dusk ?? 0;
     this.mats.road.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
     shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45; shared.uCold.value = route.biome === 'zima' ? 1 : 0;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
@@ -311,11 +351,13 @@ export class World {
     this.#makeRidge(look, route.seed);
     this.#makeDust(look.dust);
     this.markers = this.#markers(route);
+    // Przed wysokim zabytkiem zamiast domów jest skwer, żeby było go widać wcześniej.
+    this.yards = look.city ? route.sights.filter(q => q.side && LANDMARKS[q.type].at > 20).map(q => ({ side: q.side, s0: q.s - SIGHTS[q.type].size - 62, s1: q.s, x: q.x, z: q.z, size: SIGHTS[q.type].size })) : [];
     this.#makeRivers(look);
     // Bryły powstają za ekranem ładowania, żeby pierwszy wiadukt czy brama nie szarpnęły obrazem.
-    for (const kind of [...this.kinds.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
+    for (const kind of [...this.kinds.keys(), ...this.homes.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
     for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
-    for (const q of route.sights) { structure(q.type, route.biome); if (MOVING[q.type]) structure(MOVING[q.type]); }
+    for (const q of route.sights) { if (route.rivers.some(o => o.style === q.type)) continue; const g = structure(q.type, route.biome); if (q.side) { g.computeBoundingBox(); q.tall = g.boundingBox.max.y; } if (MOVING[q.type]) structure(MOVING[q.type]); }
     model('radar');
   }
 
@@ -327,7 +369,7 @@ export class World {
     for (const m of this.fixed) { this.scene.remove(m); m.geometry.dispose(); }
     this.fixed.length = 0;
     if (!route.rivers.length) return;
-    const [shallow, deep] = { kanion: [0x5fae9a, 0x2f7f78], zima: [0xcfe2f2, 0x7fa3c9], miasto: [0x3a2f7a, 0x0c0f2e], tatry: [0x63c2c0, 0x1f6f86], jesien: [0x7f9a7a, 0x2f5a5c] }[route.biome] ?? [0x5fb9b4, 0x23708c];
+    const [shallow, deep] = { kanion: [0x5fae9a, 0x2f7f78], zima: [0xcfe2f2, 0x7fa3c9], miasto: [0x3a2f7a, 0x0c0f2e], tatry: [0x63c2c0, 0x1f6f86], jesien: [0x7f9a7a, 0x2f5a5c], ...(look.night && look.city ? { [route.biome]: [0x2c3563, 0x0b1230] } : { wroclaw: [0x6fa39a, 0x33656a], paryz: [0x8fa68a, 0x4a6b62], nowyjork: [0x5f93a8, 0x2a5570], tokio: [0x6aa3b0, 0x2f6577] }) }[route.biome] ?? [0x5fb9b4, 0x23708c];
     if (!this.riverMat) { this.riverMat = this.sea.material.clone(); Object.assign(this.riverMat.uniforms, { ...S, shallow: { value: new THREE.Color() }, deep: { value: new THREE.Color() } }); }
     if (look.sea) { this.riverMat.uniforms.shallow.value.set(look.sea.shallow); this.riverMat.uniforms.deep.value.set(look.sea.deep); }
     else { this.riverMat.uniforms.shallow.value.set(shallow); this.riverMat.uniforms.deep.value.set(deep); }
@@ -373,13 +415,13 @@ export class World {
     const roadY = lerp(R.Y[fi], R.Y[fi + 1], f - fi);
     const g = look.ground, seed = R.seed;
     out.farm = 0; out.river = 1e3;
-    // Pod drogą grunt jest niżej, żeby nie przebijał asfaltu.
-    let y = roadY - 0.5 * (1 - smooth(ROAD + 0.2, ROAD + 3, d)) - 0.05;
+    // Pod drogą grunt jest niżej, żeby nie przebijał asfaltu. W mieście podnosi się od razu za krawężnikiem.
+    let y = roadY - 0.5 * (1 - (look.city ? smooth(ROAD, ROAD + 1, d) : smooth(ROAD + 0.2, ROAD + 3, d))) - 0.05;
     const wide = smooth(16, 170, d);
     if (d > 6) {
       const base = lerp(roadY, R.baseAt(s), wide);
       const n = fbm(x / 95, z / 95, seed + 31, 3);
-      y = (d < 16 ? lerp(y, base, smooth(6, 16, d)) : base) + n * g.hill * smooth(8, 120, d) + noise2(x / 21, z / 21, seed + 5) * 0.7 * smooth(8, 22, d);
+      y = (d < 16 ? lerp(y, base, smooth(6, 16, d)) : base) + n * g.hill * smooth(8, 120, d) + noise2(x / 21, z / 21, seed + 5) * (look.city ? 0.5 * smooth(13, 40, d) : 0.7 * smooth(8, 22, d));
       if (g.wall) {
         const rugged = look.peaks ? 1 - Math.abs(fbm(x / 330, z / 330, seed + 71, 2)) : 0.55 + 0.45 * noise2(x / 260, z / 260, seed + 71);
         y += g.wall * smooth(110, 660, d) ** 1.35 * (look.peaks ? rugged ** 2 : Math.max(0, rugged));
@@ -396,6 +438,8 @@ export class World {
       const u = Math.abs(ex * q.cos + ez * q.sin);
       if (u < 40) y = Math.max(y, lerp(y, (q.y ??= R.heightAt(q.s)) + 12 - Math.max(0, u - 4) * 0.62, smooth(60, 96, v)));
     }
+    // Zabytek stoi na płaskim placu na wysokości drogi.
+    if (look.city && d > 5) for (const q of R.sights) if (q.side) { const { size } = SIGHTS[q.type], e = Math.hypot(x - q.x, z - q.z); if (e < size + 18) y = lerp(y, q.y, (1 - smooth(size, size + 18, e)) * smooth(5, 13, d)); }
     for (const q of R.rivers) {
       const ex = x - q.x, ez = z - q.z;
       if (Math.abs(ex) > 330) continue;
@@ -421,10 +465,12 @@ export class World {
       else if (field < -0.3) c.lerp(C.fieldB, smooth(-0.3, -0.45, field) * smooth(34, 52, g.d) * 0.8);
     }
     const plot = this.sceneAt(g.s);
-    if (plot && g.d > 5 && g.d < 46) {
+    const lawn = look.city ? 130 : 46;
+    if (plot && g.d > 5 && g.d < lawn) {
       const { field: tone } = SCENES[route.biome][plot.id];
-      if (tone) c.lerp(c2.set(tone), 0.62 * smooth(5, 9, g.d) * smooth(42, 31, g.d) * Math.min(1, (g.s - plot.s0) / 30, (plot.s1 - g.s) / 30));
+      if (tone) c.lerp(c2.set(tone), (look.city ? 0.95 : 0.62) * smooth(5, 9, g.d) * smooth(lawn - 4, lawn - 15, g.d) * Math.min(1, (g.s - plot.s0) / 30, (plot.s1 - g.s) / 30));
     }
+    if (g.d > 8 && g.d < 36) for (const q of this.yards) if (g.side === q.side && g.s > q.s0 && g.s < q.s1) c.lerp(c2.set(0x82ab52), smooth(11, 13.5, g.d) * smooth(36, 31, g.d) * smooth(q.size + 1, q.size + 7, Math.hypot(x - q.x, z - q.z)) * Math.min(1, (g.s - q.s0) / 6));
     if (look.sea && g.side < 0) c.lerp(C.sand, smooth(SEA_Y + 5.5, SEA_Y + 2, g.y));
     if (g.river < 12) c.lerp(C.sand ?? C.dirt, 0.85 * smooth(g.riverY + 2.6, g.riverY + 0.8, g.y));
     c.lerp(C.rock, smooth(0.62, 0.95, slope) * 0.9);
@@ -446,8 +492,14 @@ export class World {
     land.receiveShadow = way.receiveShadow = true;
     ground.boundingSphere = new THREE.Sphere(); road.boundingSphere = new THREE.Sphere();
     group.add(land, way);
+    let walk = null;
+    if (this.look.city) {
+      const g = new THREE.BufferGeometry(), n = (ROAD_STEPS + 1) * 6;
+      for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size));
+      g.setIndex(this.walkIndex); g.boundingSphere = new THREE.Sphere(); walk = new THREE.Mesh(g, this.mats.walk); walk.receiveShadow = true; group.add(walk);
+    }
     const inst = {};
-    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
+    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
     for (const [kind, max] of list) {
       const m = new THREE.InstancedMesh(model(kind), GRASSY.has(kind) ? this.mats.grass : this.mats.prop, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -464,16 +516,16 @@ export class World {
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
       m.boundingSphere = new THREE.Sphere(); m.userData.max = max; m.renderOrder = order; group.add(m);
     }
-    return { group, land, way, inst, extras: [], heights: new Float32Array((ROWS + 3) * NC), info: Array.from({ length: (ROWS + 3) * NC }, () => ({})) };
+    return { group, land, way, walk, inst, extras: [], heights: new Float32Array((ROWS + 3) * NC), info: Array.from({ length: (ROWS + 3) * NC }, () => ({})) };
   }
   #destroy(ch) {
     this.scene.remove(ch.group);
-    ch.land.geometry.dispose(); ch.way.geometry.dispose();
+    ch.land.geometry.dispose(); ch.way.geometry.dispose(); ch.walk?.geometry.dispose();
     for (const m of Object.values(ch.inst)) m.dispose();
   }
   #release(ch) {
     ch.group.visible = false; ch.ready = false;
-    for (const e of ch.extras) { ch.group.remove(e); if (e.isInstancedMesh) e.dispose(); }
+    for (const e of ch.extras) { ch.group.remove(e); if (e.isInstancedMesh) e.dispose(); if (e.userData.own) e.geometry.dispose(); }
     ch.extras.length = 0;
     this.pool.push(ch);
   }
@@ -493,7 +545,7 @@ export class World {
     this.jobs.push(
       { ch, index, run: () => this.#heights(ch, 0, half) }, { ch, index, run: () => this.#heights(ch, half, ROWS + 3) },
       { ch, index, run: () => this.#land(ch) }, { ch, index, run: () => this.#road(ch) },
-      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) },
+      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) }, ...(this.look.city ? [{ ch, index, run: () => { this.#walk(ch); this.#rows(ch); } }] : []),
       { ch, index, run: () => { this.#extras(ch); ch.ready = true; ch.group.visible = true; } },
     );
   }
@@ -549,6 +601,50 @@ export class World {
     ch.way.geometry.boundingSphere.set(tmpP.set(CH / 2, ch.midY, 0), 130);
   }
 
+  /** Szerokość chodnika: przy ciągłej zabudowie sięga fasad, w parku to wąska ścieżka. */
+  #pavement(s) { const q = this.blocks.find(o => s >= o.s0 && s < o.s1) ?? this.blocks.at(-1), at = q?.rows[0]?.at ?? 99; return at < 20 ? at + 0.8 : 7.4; }
+  #walk(ch) {
+    const { route } = this, { position, normal, uv } = ch.walk.geometry.attributes, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {};
+    for (let i = 0; i <= ROAD_STEPS; i++) {
+      const s = lerp(a, b, i / ROAD_STEPS), wide = this.#pavement(s), open = route.rivers.some(q => Math.abs(q.s - s) < q.span + 2.5); // na moście chodnika nie ma
+      route.at(s, p); const nx = -Math.sin(p.heading), nz = Math.cos(p.heading);
+      [[-wide, KERB], [-ROAD - 0.42, KERB], [-ROAD - 0.4, -0.2], [ROAD + 0.4, -0.2], [ROAD + 0.42, KERB], [wide, KERB]].forEach(([w, dy], c) => {
+        const k = i * 6 + c, v = open ? Math.sign(w) * (ROAD + 0.9) : w, dist = Math.abs(v) - ROAD - 0.4; position.setXYZ(k, p.x + nx * v - ch.ox, p.y + (open ? -1.2 : dy), p.z + nz * v - ch.oz);
+        normal.setXYZ(k, -p.grade * Math.cos(p.heading), 1, -p.grade * Math.sin(p.heading)); uv.setXY(k, dist / 8, s / 12);
+      });
+    }
+    position.needsUpdate = normal.needsUpdate = uv.needsUpdate = true;
+    ch.walk.geometry.boundingSphere.set(tmpP.set(CH / 2, ch.midY, 0), 130);
+  }
+  /** Domy wzdłuż ulicy: działka obok działki, frontem do drogi. Na łuku zewnętrzna strona jest dłuższa, więc domy są tam szersze. */
+  #rows(ch) {
+    const tree = ch.inst.roundTree, { route, look } = this, p = {}, g = {}, count = Object.fromEntries([...this.homes.keys()].map(kind => [kind, 0])), a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH);
+    for (const plot of this.blocks) for (const [order, q] of plot.rows.entries()) {
+      const reach = q.at * 0.7 + q.w, n = Math.floor((plot.s1 - plot.s0) / q.w); if (n < 1 || plot.s0 > b + reach || plot.s1 < a - reach) continue;
+      const w = (plot.s1 - plot.s0) / n, total = Object.values(q.set).reduce((sum, v) => sum + v, 0);
+      for (let k = Math.max(0, Math.floor((a - reach - plot.s0) / w)); k < n && plot.s0 + k * w < b + reach; k++) for (const side of [-1, 1]) {
+        const s = plot.s0 + (k + 0.5) * w, bend = (route.at(s + w / 2, p).heading - route.at(s - w / 2, p).heading) / w; route.at(s, p);
+        const nx = -Math.sin(p.heading) * side, nz = Math.cos(p.heading) * side, x = p.x + nx * q.at, z = p.z + nz * q.at; if (x < ch.ox || x >= ch.ox + CH) continue;
+        const r = rng(hash(`${route.seed}/${Math.round(plot.s0)}/${order}/${side}/${k}`)); if (r() < q.skip) continue;
+        const bx = x + nx * 6, bz = z + nz * 6;
+        if (route.rivers.some(o => Math.abs(o.s - s) < o.span + w / 2 + 6)) continue;
+        if (route.sights.some(o => { const { size } = SIGHTS[o.type]; return o.side ? Math.hypot(bx - o.x, bz - o.z) < size + w * 0.5 + 3 : size && Math.abs(o.s - s) < size + w / 2; })) continue;
+        if (q.at < 30 && this.yards.some(o => o.side === side && s > o.s0 && s < o.s1)) {
+          // Skwer: po dwa drzewa na każdej działce, w głębi, żeby nie zasłaniały widoku.
+          for (let i = 0; i < 2; i++) { const d = 9 + i * 7 + r() * 5, tx = x + nx * d + Math.cos(p.heading) * (r() - 0.5) * w, tz = z + nz * d + Math.sin(p.heading) * (r() - 0.5) * w; if (tree && tx > ch.ox && tx < ch.ox + CH && this.#put(ch, 'roundTree', tree.count, tx, this.#surface(ch, tx, tz) - 0.12, tz, r() * 6.28, 0.6 + r() * 0.25, r.pick(look.tint.roundTree), r)) { this.#seal(ch, 'roundTree', tree.count + 1); this.#shade(ch, 'roundTree', tx, this.#surface(ch, tx, tz), tz, 0.7); } }
+          continue;
+        }
+        this.ground(bx, bz, s, g); if (g.river < 13 || g.d < (q.at + 6) * 0.86) continue; // bulwar przy rzece i miejsce, gdzie droga wraca
+        let pick = r() * total, kind = null; for (const [id, v] of Object.entries(q.set)) { kind = id; if ((pick -= v) < 0) break; }
+        const m = ch.inst[kind], i = count[kind]; if (i >= m.userData.max) continue;
+        const wide = clamp((w / q.w) * (1 - bend * q.at * side), 0.72, 1.5), [lo, hi] = TALL[kind] ?? [0.96, 1.05], tints = look.tint[kind] ?? look.tint.wiezowiec ?? [0xffffff], tone = 0.94 + r() * 0.1;
+        tmpM.compose(tmpP.set(x - ch.ox, Math.min(p.y, this.#surface(ch, x, z)) - 0.02, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, -p.heading + (side < 0 ? Math.PI : 0), 0)), tmpS.set(wide, lerp(lo, hi, r()), 1));
+        m.setMatrixAt(i, tmpM); c1.set(r.pick(tints)); m.instanceColor.setXYZ(i, c1.r * tone, c1.g * tone, c1.b * tone); count[kind]++;
+      }
+    }
+    for (const kind in count) this.#seal(ch, kind, count[kind]);
+  }
+
   /** Wysokość narysowanej siatki terenu w danym punkcie, żeby nic nie lewitowało ani się nie zapadało. */
   #surface(ch, x, z) {
     const f = clamp((x - ch.ox) / (CH / ROWS), 0, ROWS - 0.001) + 1, r = Math.floor(f), t = f - r, I = ch.info, H = ch.heights;
@@ -560,7 +656,7 @@ export class World {
     // Nachylenie zbocza, żeby cienie i kępy lasu leżały na ziemi.
     SLOPE.z = (lerp(H[r * NC + hi], H[(r + 1) * NC + hi], t) - lerp(H[r * NC + lo], H[(r + 1) * NC + lo], t)) / (at(hi) - a || 1);
     SLOPE.x = (y1 - y0 - SLOPE.z * (lerp(I[(r + 1) * NC + lo].z, I[(r + 1) * NC + hi].z, u) - lerp(I[r * NC + lo].z, I[r * NC + hi].z, u))) / (CH / ROWS);
-    return lerp(y0, y1, t);
+    return lerp(y0, y1, t) + (this.look.city ? KERB : 0);
   }
   /** Miejsce na ziemi: s metrów od startu i w metrów w bok od osi drogi. Dla zwierząt, które się ruszają. */
   foot(s, w, out) {
@@ -639,7 +735,7 @@ export class World {
         let side = r() < 0.5 ? -1 : 1;
         if (row) { x = ch.ox + (((i >> 1) + 0.5) / Math.ceil(want / 2)) * CH; side = i % 2 ? 1 : -1; }
         if (kind === 'winorosl') { x = ch.ox + ((i % 12) + 0.5) * (CH / 12); side = Math.floor(i / 12) % 2 ? 1 : -1; d = from + Math.floor(i / 24) * 3.3; }
-        if (kind === 'streetLamp' || kind === 'lantern') { x = ch.ox + ((i + 0.5) / want) * CH; side = (ch.index + i) % 2 ? 1 : -1; }
+        if (kind === 'streetLamp' || kind === 'lantern' || kind === 'latarnia' || kind === 'lampiony') { x = ch.ox + ((i + 0.5) / want) * CH; side = (ch.index + i) % 2 ? 1 : -1; }
         if (kind === 'fence') { x = ch.ox + ((i + 0.5) / want) * CH; side = noise2(x / 130, 1.5, seed) > 0 ? 1 : -1; }
         if (look.sea && kind === 'boat') side = -1;
         if (look.sea && kind === 'lighthouse') side = -1;
@@ -655,6 +751,7 @@ export class World {
         const top = this.#surface(ch, wx, wz);
         if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) continue; // na stromym nasypie kępa lasu wisiałaby w powietrzu
         let y = top - 0.05;
+        if (row && look.city && Math.abs(p.grade) > 0.09) y -= 0.1;
         if (kind === 'boat') { if (top > SEA_Y - 3) continue; y = SEA_Y - 0.15; }
         else if (look.sea && top < SEA_Y + (SMALL.has(kind) ? 2.4 : 1.6)) continue;
         if (kind === 'balloon') y = Math.max(g.y, p.y) + 6 + r() * 26;
@@ -665,7 +762,7 @@ export class World {
           n++;
           if (SPOT[kind]) this.#shade(ch, kind, wx, top, wz, s0 + (s1 - s0) * 0.5);
           const light = look.lamps?.[kind];
-          if (light) { const q = d - light[2], tilt = { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }; this.#lamp(ch, p.x, p.y + 0.07, p.z + q * side * turn, light[1], light[0], tilt); }
+          if (light) { const q = d - light[2], tilt = { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }; this.#lamp(ch, p.x, p.y + 0.07 + (look.city ? KERB : 0), p.z + q * side * turn, light[1], light[0], tilt); }
         }
       }
       this.#seal(ch, kind, n);
@@ -675,13 +772,14 @@ export class World {
   }
   /** Czy w tym miejscu stoi wiadukt, galeria albo łuk. */
   #built(x, z, s, d) {
-    return this.route.sights.some(q => (SIGHTS[q.type].any ? d < 170 && Math.abs((x - q.x) * q.cos + (z - q.z) * q.sin) < SIGHTS[q.type].any : d < 19 && Math.abs(s - q.s) < q.len / 2 + 7));
+    return this.route.sights.some(q => (q.side ? Math.hypot(x - q.x, z - q.z) < SIGHTS[q.type].size + 2 : SIGHTS[q.type].any ? d < 170 && Math.abs((x - q.x) * q.cos + (z - q.z) * q.sin) < SIGHTS[q.type].any : d < 19 && Math.abs(s - q.s) < q.len / 2 + 7));
   }
   #cheered(s) { return this.markers.some(m => CROWD[m.kind] && s > m.s + CROWD[m.kind][0] - 5 && s < m.s + CROWD[m.kind][1] + 5); }
   /** Słupki co 24 m, a na zakrętach i nad skarpą stalowe bariery i tablice ze strzałkami. */
   #roadside(ch) {
     const { route, look } = this, r = rng(ch.index + 5), p = {}, g = {};
     let posts = 0, rails = 0, signs = 0;
+    if (look.city) { for (const kind of ['post', 'rail', 'bend']) this.#seal(ch, kind, 0); return; }
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), beside = (s, d) => { route.at(s, p); return [p.x - Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d]; };
     for (let k = Math.floor(a / 24); k * 24 < b; k++) {
       const s0 = k * 24, mid = s0 + 12, bend = (route.at(mid + 14).heading - route.at(mid - 14).heading) / 28, outer = bend > 0 ? -1 : 1;
@@ -745,8 +843,20 @@ export class World {
   }
 
   #sight(ch, q) {
-    const { route } = this, y = route.heightAt(q.s), geo = structure(q.type, route.biome), list = [];
-    const place = (o, dy = 0) => { o.position.set(q.x - ch.ox, y + dy, q.z - ch.oz); o.rotation.y = -Math.atan2(q.sin, q.cos); return o; };
+    const { route } = this;
+    if (route.rivers.some(o => o.style === q.type)) return []; // ten zabytek jest mostem i stoi już nad rzeką
+    const y = route.heightAt(q.s), geo = structure(q.type, route.biome), list = [];
+    const place = (o, dy = 0) => { o.position.set(q.x - ch.ox, y + dy, q.z - ch.oz); o.rotation.y = -Math.atan2(q.sin, q.cos) + (q.side < 0 ? Math.PI : 0); return o; };
+    if (q.side) {
+      const m = place(new THREE.InstancedMesh(geo, this.mats.prop, 1), KERB); m.setMatrixAt(0, tmpM.identity()); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
+      m.computeBoundingSphere(); m.castShadow = true; list.push(m);
+      // Plac z tych samych płyt co chodnik. W parku zostaje trawa.
+      if (!SCENES[route.biome][this.sceneAt(q.s)?.id]?.field && SIGHTS[q.type].size > 10) {
+        const size = SIGHTS[q.type].size + 6, g = new THREE.CircleGeometry(size, 40).rotateX(-Math.PI / 2), { uv, position } = g.attributes; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.06 + position.getX(i) / 8, position.getZ(i) / 12);
+        const f = place(new THREE.Mesh(g, this.mats.walk), KERB * 0.6); f.receiveShadow = true; f.userData.own = true; list.push(f);
+      }
+      return list;
+    }
     if (q.type === 'galeria') {
       // Kawałki po 8 m idą za łukiem drogi, ściana stoi od strony zbocza.
       const n = Math.round(q.len / 8), m = new THREE.InstancedMesh(geo, this.mats.prop, n), p = {}, g = {}, up = [-1, 1].map(w => { route.at(q.s, p); return this.ground(p.x - Math.sin(p.heading) * 24 * w, p.z + Math.cos(p.heading) * 24 * w, q.s, g).y; }), flip = up[1] > up[0];
@@ -803,7 +913,8 @@ export class World {
     this.stoneMats ??= new Map();
     if (!this.stoneMats.has(m.km)) this.stoneMats.set(m.km, new THREE.MeshLambertMaterial({ map: stoneTexture(m.km) }));
     const q = new THREE.Mesh(this.stoneGeo, this.stoneMats.get(m.km));
-    q.position.set(m.x - Math.sin(m.heading) * (ROAD + 0.8) - ch.ox, m.y + 0.25, m.z + Math.cos(m.heading) * (ROAD + 0.8) - ch.oz);
+    const off = ROAD + (this.look.city ? 1.1 : 0.8);
+    q.position.set(m.x - Math.sin(m.heading) * off - ch.ox, m.y + (this.look.city ? 0.52 : 0.25), m.z + Math.cos(m.heading) * off - ch.oz);
     q.rotation.y = -m.heading; q.scale.setScalar(1.25);
     return q;
   }
@@ -836,6 +947,7 @@ export class World {
   update(camera, focus, time) {
     shared.uTime.value = time;
     this.ridge.position.set(camera.position.x, camera.position.y * 0.6, camera.position.z);
+    if (this.towers.length) { const s = this.route.sAtX(focus.x); for (const t of this.towers) t.visible = Math.abs(t.userData.s - s) > 750; }
     this.sea.position.set(camera.position.x, SEA_Y, camera.position.z);
     this.dust.material.uniforms.cam.value.copy(camera.position);
     // Cienie obejmują to, na co patrzy kamera. Przesuwają się o całe piksele mapy, więc krawędzie nie migoczą.

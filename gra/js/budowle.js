@@ -2,13 +2,14 @@
 
 import * as THREE from 'three';
 import { Builder, ball, box, cyl, tube } from './props.js';
+import { BUILDINGS, SPANS } from './zabytki.js';
 
-const STYLE = { laki: 'kamien', tatry: 'kamien', jesien: 'kamien', wybrzeze: 'beton', kanion: 'beton', miasto: 'neon', sady: 'czerwony', zima: 'drewno' };
+const STYLE = { laki: 'kamien', tatry: 'kamien', jesien: 'kamien', wybrzeze: 'beton', kanion: 'beton', miasto: 'neon', sady: 'czerwony', zima: 'drewno', wroclaw: 'kamien', paryz: 'kamien', nowyjork: 'beton', tokio: 'czerwony' };
 const quad = (b, p, q, r, s, color, opt) => b.face([p, q, r], color, opt).face([p, r, s], color, opt);
 
 /** Most wzdłuż drogi, także na łagodnym łuku. Punkt zerowy leży na osi drogi nad środkiem rzeki. */
 export function bridge(route, q, biome) {
-  const b = new Builder(q.s | 0), style = STYLE[biome], o = route.at(q.s), p = {}, half = Math.ceil(q.span) + 2, W = 4.9;
+  const b = new Builder(q.s | 0), style = SPANS[q.style]?.deck ?? STYLE[biome], o = route.at(q.s), p = {}, half = Math.ceil(q.span) + 2, W = 4.9;
   const P = (k, w, y) => { route.at(q.s + k, p); return [p.x - Math.sin(p.heading) * w - o.x, p.y + y - o.y, p.z + Math.cos(p.heading) * w - o.z]; };
   const face = { kamien: 'mur', beton: 'tynk', drewno: 'deski', czerwony: 'deski' }[style] ?? null; // faktura boków
   const side = w => [-Math.sin(o.heading) * w, 0, Math.cos(o.heading) * w];
@@ -44,6 +45,7 @@ export function bridge(route, q, biome) {
     quad(b, P(k, -W, y0), P(n, -W, y1), P(n, W, y1), P(k, W, y0), color, { out: [0, -1, 0], ks: [0.5, 0.5, 0.5] });
   }
   if (!stone) for (const k of [-q.half - 1.5, q.half + 1.5]) for (const w of [-3, 3]) tube(b, P(k, w, -q.depth - 2.4), P(k, w, -0.9), 0.62, 0.5, color, { sides: 9, shade: [0.6, 0.85] });
+  SPANS[q.style]?.make(b, P, q);
   return b.build();
 }
 
@@ -134,6 +136,6 @@ const cache = new Map();
 /** Gotowa bryła budowli; łuk ma kolor skał z danej krainy. */
 export function structure(type, biome) {
   const name = type === 'luk' ? `luk/${biome}` : type;
-  if (!cache.has(name)) { const b = new Builder(name.length * 31); BUILD[name](b); cache.set(name, b.build()); }
+  if (!cache.has(name)) { const b = new Builder(name.length * 31); (BUILD[name] ?? BUILDINGS[name])(b); cache.set(name, b.build(!BUILDINGS[name])); }
   return cache.get(name);
 }

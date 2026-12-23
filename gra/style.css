@@ -150,6 +150,16 @@ tr.up td:first-child { box-shadow: inset .3rem 0 var(--green); } tr.down td:firs
 .pin { width: 4.6rem; height: 4.6rem; grid-row: span 3; }
 .badge b { font: 700 1.35rem/1.05 var(--head); }
 .badge small { color: var(--ink-2); font-size: .98rem; line-height: 1.25; }
+.cardline { display: flex; gap: .7rem; align-items: flex-start; } .cardline svg { width: 1.7rem; height: 1.7rem; flex: none; color: var(--blue); }
+.album { display: grid; gap: 2rem; } .albumhead { display: flex; align-items: center; gap: 1.2rem; } .albumhead h2 { font-size: 1.9rem; } .albumhead span { color: var(--ink-2); font-weight: 600; } .albumhead .btn { margin-left: auto; }
+.cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: 1.2rem; margin-top: .7rem; } .album .cardgrid { grid-template-columns: repeat(3, 1fr); max-width: 78rem; } .albumhead { max-width: 78rem; }
+.postcard { display: grid; gap: .55rem; align-content: start; text-align: left; background: #fff; padding: .6rem .6rem .8rem; border-radius: .2rem; box-shadow: 0 .1rem .5rem rgba(20, 33, 29, .22); }
+.postcard .pic { aspect-ratio: 3 / 2; background: var(--field); display: grid; place-items: center; overflow: hidden; }
+.postcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.postcard b { font: 700 1.35rem/1.05 var(--head); padding: 0 .3rem; }
+.postcard small { color: var(--ink-2); font-size: .98rem; padding: 0 .3rem; }
+.postcard.none { background: none; box-shadow: inset 0 0 0 .1rem var(--line); color: var(--ink-2); } .postcard.none svg { width: 3rem; height: 3rem; opacity: .3; }
+.dialog .postcard { box-shadow: none; padding: 0; } .dialog .postcard .pic { width: min(34rem, 80vw); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.6rem, 1fr)); gap: 1.1rem 1.2rem; }
 .stat dt { color: var(--ink-2); font-size: 1rem; }
 .stat dd { font: 700 2.5rem/1 var(--head); }
@@ -389,6 +399,8 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
   .cols, .cols.wide, .cal { grid-template-columns: 1fr; }
   .trener { grid-template-columns: 1fr; } .scena { position: static; grid-template-columns: 1fr 13rem; align-items: center; } .scena .trenerka { width: 13rem; } .zadania { grid-template-columns: 1fr; }
   .dymek::after { left: auto; right: -1.3rem; bottom: 40%; border-color: transparent transparent transparent var(--field); border-width: .55rem .8rem; }
+  .album .cardgrid { grid-template-columns: 1fr 1fr; }
+  .sheet > header { flex-wrap: wrap; } .sheet > header .opts { flex-basis: 100%; }
   .goal { top: 21rem; }
   #toasts { top: 30rem; }
   .tools { bottom: 17rem; }

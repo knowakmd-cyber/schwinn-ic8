@@ -19,6 +19,7 @@ export const shared = {
   uLeaf: { value: null },                           // kępki liści i gałązek z wyciętymi brzegami
   uRes: { value: new THREE.Vector2(1, 1) },
   uCold: { value: 0 },                              // zima: długie rękawy, nogawki i czapki
+  uNight: { value: 0 },                             // miasto po zmroku: ile okien, latarni i iluminacji świeci
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
@@ -58,7 +59,7 @@ const TONES = {
  * Faktury modeli liczone w metrach z atrybutu surf: (wzdłuż, w górę, rodzaj). Zmieniają kolor i załamują światło.
  * Dzięki nim ściana z kilku trójkątów ma dachówki, deski i cegły. Znikają, gdy są mniejsze niż piksel.
  */
-export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, lisc: 20 };
+export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, okna: 12, biuro: 13, szklo: 14, witryna: 15, lisc: 20 };
 const SURFACE = `
   varying vec3 vSurf; uniform float uGrain; float bump = 0.0, dot1 = 1.0;
   float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -92,6 +93,36 @@ const SURFACE = `
       k = (0.5 + 0.55 * band + 0.3 * a + 0.2 * c) * (0.76 + 0.44 * d);
     }
     near *= uGrain; bump *= near; return mix(1.0, k, near);
+  }
+  uniform float uNight; vec3 lit = vec3(0.0); float glassy = 0.0;
+  /** Fasada: surf liczy kolumny okien i piętra. Z bliska widać ramy i szyby, z daleka zostaje ich średni kolor, a po zmroku część okien świeci. */
+  void facade(inout vec3 c, vec2 q, float kind, vec2 gx, vec2 gy) {
+    vec2 id = floor(q), f = q - id, aa = max(abs(gx) + abs(gy), vec2(0.0005)), size = kind < 12.5 ? vec2(0.2, 0.31) : kind < 13.5 ? vec2(0.4, 0.27) : vec2(0.475, 0.46), d = abs(f - 0.5);
+    float a = rnd(id), b = rnd(id + 41.7), faint = smoothstep(0.3, 0.8, max(aa.x, aa.y)), fine = smoothstep(0.09, 0.025, aa.x);
+    vec2 e = clamp((size - d) / aa + 0.5, 0.0, 1.0), o = clamp((size + vec2(0.055, 0.035) - d) / aa + 0.5, 0.0, 1.0);
+    float win = mix(e.x * e.y, 4.0 * size.x * size.y, faint);
+    if (kind < 12.5) {
+      c *= 1.0 - 0.13 * fine * smoothstep(0.06, 0.0, abs(fract(f.y * 6.0) - 0.5)) ;
+      c = mix(c, vec3(0.78, 0.75, 0.68), (o.x * o.y - e.x * e.y) * (1.0 - faint) * 0.8);
+      win *= 1.0 - fine * max(smoothstep(0.022, 0.012, d.x), smoothstep(0.016, 0.008, abs(f.y - 0.62)));
+    } else if (kind < 13.5) win *= 1.0 - fine * 0.8 * smoothstep(0.02, 0.01, d.x);
+    vec3 glass = mix(vec3(0.03, 0.042, 0.055), uSkyTint * (0.34 + 0.22 * a), (kind > 13.5 ? 0.45 : 0.2) + 0.32 * f.y);
+    if (kind < 12.5) glass = mix(glass, vec3(0.42, 0.38, 0.3), step(b, 0.34) * smoothstep(0.35, 0.6, f.y) * 0.7);
+    glass *= 1.0 - 0.45 * smoothstep(size.y - 0.13, size.y, f.y - 0.5);
+    // Na wystawie sklepowej stoją kolorowe rzeczy różnej wysokości.
+    float item = 0.0; vec3 thing = vec3(0.0);
+    if (kind > 14.5) {
+      vec2 k = vec2(floor(f.x * 4.0) + id.x * 4.0, id.y + 9.0); float h = rnd(k), t = rnd(k + 5.3), u = abs(fract(f.x * 4.0) - 0.5) - 0.14 - 0.24 * t, top = f.y - 0.12 - 0.42 * h;
+      item = smoothstep(0.03, 0.0, t > 0.5 ? max(u, top) : length(max(vec2(u, top + 0.1) * vec2(1.0, 1.6), 0.0)) - 0.08) * step(0.22, h) * (1.0 - faint);
+      thing = mix(vec3(0.42, 0.25, 0.15), 0.5 + 0.42 * cos(6.283 * (t * 3.0 + vec3(0.0, 0.33, 0.67))), 0.5) * (0.55 + 0.5 * h); glass = mix(glass, thing * 0.3, item * 0.85);
+    }
+    c = mix(c, glass, win); glassy = win * (kind > 13.5 ? 1.0 : 0.5);
+    if (uNight > 0.0) {
+      float on = kind > 14.5 ? 1.0 : kind < 12.5 ? step(b, 0.42) : step(b, 0.2 + 0.55 * step(0.55, rnd(vec2(id.y, floor(id.x / 6.0)))));
+      vec3 warm = a < 0.62 ? vec3(1.0, 0.56, 0.2) : a < 0.88 ? vec3(1.0, 0.74, 0.42) : vec3(0.5, 0.72, 1.0);
+      lit = win * mix(on * warm, vec3(0.4, 0.26, 0.13), faint) * (0.42 + 0.5 * a) * uNight * (kind < 12.5 ? 1.0 : 0.8);
+      if (kind > 14.5) lit = win * uNight * mix(warm * (0.3 + 0.62 * f.y), thing * mix(warm, vec3(1.0), 0.35) * 0.72, item) * (0.75 + 0.35 * a);
+    }
   }`;
 
 /**
@@ -105,11 +136,12 @@ function patch(material, kind) {
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${rich ? `vSurf = surf;
       #ifdef USE_INSTANCING
-        if (surf.z < 19.0) vSurf.xy *= length(instanceMatrix[0].xyz); // faktura ma stałą wielkość także na dużych egzemplarzach
+        if (surf.z < 11.5) vSurf.xy *= length(instanceMatrix[0].xyz); // faktura ma stałą wielkość także na dużych egzemplarzach
+        else if (surf.z < 19.0) vSurf.xy += floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * vec2(43758.5, 9341.7)) * 64.0); // w każdym domu świecą inne okna
       #endif` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
@@ -126,7 +158,7 @@ function patch(material, kind) {
       vec3 shine = vec3(0.0), seen = normalize(vViewPosition);
       float rim = 1.0 - max(dot(normal, seen), 0.0);
       ${props ? `
-      float gloss = max(vMat.y, 0.0), leaf = max(-vMat.y, 0.0), through = max(dot(normalize(vToFrag), uSunDir), 0.0);
+      float gloss = max(vMat.y, 0.0)${rich ? ' + glassy' : ''}, leaf = max(-vMat.y, 0.0), through = max(dot(normalize(vToFrag), uSunDir), 0.0);
       shine = uSkyTint * rim * rim * rim * (0.05 + gloss * 0.5) * (1.0 - leaf);
       #if NUM_DIR_LIGHTS > 0
         shine += directionalLights[0].color * pow(max(dot(normalize(directionalLights[0].direction + seen), normal), 0.0), 60.0) * gloss * min(1.0, dot(reflectedLight.directDiffuse, vec3(3.0)));
@@ -153,9 +185,10 @@ function patch(material, kind) {
         ${tree ? `vec4 leafy = texture2D(uLeaf, vSurf.xy); float cover = vSurf.z > 19.5 ? clamp((leafy.a - 0.44) / max(fwidth(leafy.a), 0.002) + 0.5, 0.0, 1.0) : 1.0;
         if (cover < 0.12) discard;
         diffuseColor.a = cover; if (vSurf.z > 19.5) diffuseColor.rgb *= leafy.rgb * 2.0;` : ''}
-        if (vSurf.z > 0.5 && vSurf.z < 19.0 && uGrain > 0.0) diffuseColor.rgb *= surface(vSurf.xy, vSurf.z, gx, gy);`);
+        if (vSurf.z > 11.5 && vSurf.z < 19.0) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy);
+        else if (vSurf.z > 0.5 && vSurf.z < 19.0 && uGrain > 0.0) diffuseColor.rgb *= surface(vSurf.xy, vSurf.z, gx, gy);`);
       f = f.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        if (vSurf.z > 0.5 && vSurf.z < 19.0) {
+        if (vSurf.z > 0.5 && vSurf.z < 11.5) {
           vec2 dH = clamp(vec2(dFdx(bump), dFdy(bump)), -dot1 * 0.7, dot1 * 0.7);
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
@@ -209,7 +242,7 @@ function patch(material, kind) {
           vColor.rgb *= tone;
           ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif
-        vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z, extra.w);`);
+        vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z < 0.0 ? -extra.z * uNight : extra.z, extra.w); // ujemne świecenie włącza się po zmroku`);
       // Głowa i nogi zwierząt obracają się wokół stawu. Jego położenie jest zapisane w miejscu świecenia.
       v = v.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float bend = 0.0; vec2 pivot = vec2(floor(extra.z) * 0.05 - 2.0, fract(extra.z) * 4.0);
@@ -238,7 +271,7 @@ function patch(material, kind) {
             else transformed.x += sin(uTime * (5.0 + eager * 4.0) + phase * 7.0) * (extra.y - 10.0);
           } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
         #endif`);
-      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += vColor.rgb * vMat.x;`);
+      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += vColor.rgb * vMat.x${rich ? ' + lit' : ''};`);
     }
     shader.vertexShader = v; shader.fragmentShader = f;
   };
@@ -415,6 +448,7 @@ export function roadTexture(look) {
   // Brzeg asfaltu jest nierówny. Fale mają okres 12 m, więc pas się powtarza bez szwu.
   const edge = y => Math.sin((y / H) * 6.283 * 3 + 1) * 1.6 + Math.sin((y / H) * 6.283 * 11) * 1.3 + Math.sin((y / H) * 6.283 * 29 + 2) * 0.9;
   g.fillStyle = css(look.road, 0.8);
+  if (look.city) g.fillRect(0, 0, W, H);
   g.beginPath(); g.moveTo(m * 0.62 + edge(0), 0);
   for (let y = 0; y <= H; y += 4) g.lineTo(m * 0.62 + edge(y), y);
   for (let y = H; y >= 0; y -= 4) g.lineTo(m * 7.38 - edge(y + 90), y);
@@ -440,7 +474,7 @@ export function roadTexture(look) {
   if (snow) {
     for (let i = 0; i < 900; i++) { const left = r() < 0.5, x = r() ** 1.6 * m * 1.05, w = r.range(3, 15); g.fillStyle = `rgba(240,245,255,${r.range(0.2, 0.75)})`; g.beginPath(); g.ellipse(left ? x : W - x, r() * H, w * 0.6, w * 1.5, 0, 0, 7); g.fill(); }
     for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(236,242,255,${r.range(0.05, 0.16)})`; g.beginPath(); g.ellipse(m * r.pick([1.35, 4, 6.7]) + r.range(-14, 14), r() * H, r.range(3, 9), r.range(14, 50), 0, 0, 7); g.fill(); }
-  } else {
+  } else if (!look.city) {
     for (let i = 0; i < 1500; i++) {
       const left = r() < 0.5, x = r() ** 1.5 * m * 0.55, L = r.range(4, 13), a = r.range(-0.9, 0.9);
       g.strokeStyle = css(r() < 0.5 ? ground.a : ground.b, r.range(0.62, 1.12)); g.lineWidth = r.range(1, 2.4); const X = left ? x : W - x, y = r() * H;
@@ -456,8 +490,8 @@ export function paveTexture(kind, look) {
   g.fillStyle = css(ground.dirt, 0.8); g.fillRect(0, 0, W, H);
   for (let i = 0; i < 5200; i++) { const w = r.range(0.8, 3.4); g.fillStyle = css(ground.dirt, r.range(0.55, 1.22)); g.beginPath(); g.ellipse(r() * W, r() * H, w, w * 0.75, 0, 0, 7); g.fill(); }
   if (kind === 'bruk') {
-    const x0 = m * 0.62, x1 = m * 7.38, rows = 64, hh = H / rows, tone = look.night ? [0x6a6e92, 0x5a5e84, 0x7a7ea6] : [0x9c9890, 0x8b8780, 0xaaa49a, 0x948a80];
-    g.fillStyle = look.night ? '#23253c' : '#5a544c'; g.fillRect(x0, 0, x1 - x0, H);
+    const x0 = m * 0.62, x1 = m * 7.38, rows = 64, hh = H / rows, dark = look.night && !look.city, tone = dark ? [0x6a6e92, 0x5a5e84, 0x7a7ea6] : [0x9c9890, 0x8b8780, 0xaaa49a, 0x948a80];
+    g.fillStyle = dark ? '#23253c' : '#5a544c'; g.fillRect(x0, 0, x1 - x0, H);
     for (let y = 0; y < rows; y++) for (let x = x0 + (y % 2 ? -5 : 5); x < x1 - 3;) {
       const w = r.range(15, 23), a = Math.max(x, x0) + 1.2, b = Math.min(x + w, x1) - 1.2, top = y * hh + 1.1; x += w;
       if (b - a < 4) continue;
@@ -465,7 +499,7 @@ export function paveTexture(kind, look) {
       q.addColorStop(0, css(base, k * 1.2)); q.addColorStop(0.55, css(base, k)); q.addColorStop(1, css(base, k * 0.7));
       g.fillStyle = q; g.beginPath(); g.roundRect(a, top, b - a, hh - 2.2, 3.6); g.fill();
     }
-    for (const x of [x0 - 4, x1 - 5]) for (let y = 0; y < 16; y++) { g.fillStyle = css(look.night ? 0x8a8eb4 : 0xc4beb2, r.range(0.85, 1.08)); g.fillRect(x, (y * H) / 16 + 1, 9, H / 16 - 2); }
+    for (const x of [x0 - 4, x1 - 5]) for (let y = 0; y < 16; y++) { g.fillStyle = css(dark ? 0x8a8eb4 : 0xc4beb2, r.range(0.85, 1.08)); g.fillRect(x, (y * H) / 16 + 1, 9, H / 16 - 2); }
   } else if (kind === 'szuter') {
     g.fillStyle = css(ground.dirt, 1.1); g.fillRect(m * 0.55, 0, m * 6.9, H);
     for (let i = 0; i < 15000; i++) { const w = r.range(0.7, 2.5); g.fillStyle = css(r() < 0.5 ? ground.dirt : ground.rock, r.range(0.68, 1.36)); g.beginPath(); g.ellipse(r.range(m * 0.5, m * 7.5), r() * H, w, w * 0.8, 0, 0, 7); g.fill(); }
@@ -476,6 +510,21 @@ export function paveTexture(kind, look) {
     for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '176,192,222'},${r.range(0.1, 0.4)})`; g.beginPath(); g.ellipse(r() * W, r() * H, r.range(2, 9), r.range(3, 16), 0, 0, 7); g.fill(); }
     for (const x of [1.9, 2.9, 5.1, 6.1]) { g.fillStyle = 'rgba(142,160,198,.4)'; g.fillRect((x - 0.13) * m, 0, 0.26 * m, H); }
   }
+  return texture(c, { aniso: 8 });
+}
+
+/** Chodnik na 8 m szerokości i 12 m długości: granitowy krawężnik, a dalej płyty. slab: [szerokość, długość płyty w metrach, kolory]. */
+export function walkTexture(look) {
+  const W = 512, H = 768, r = rng(63), c = canvas(W, H), g = c.getContext('2d'), m = W / 8, [sw, sl, ...tones] = look.slab;
+  g.fillStyle = css(tones[0], 0.62); g.fillRect(0, 0, W, H);
+  const n = Math.round(12 / sl), hh = H / n;
+  for (let y = 0; y < n; y++) for (let x = (y % 2 ? -0.5 : 0) * sw * m; x < W; x += sw * m) {
+    g.fillStyle = css(r.pick(tones), r.range(0.9, 1.08)); g.fillRect(x + 0.8, y * hh + 0.8, sw * m - 1.6, hh - 1.6);
+  }
+  for (let i = 0; i < 9000; i++) { const v = r() < 0.55 ? 30 : 235; g.fillStyle = `rgba(${v},${v},${v},${r.range(0.03, 0.13)})`; g.fillRect(r() * W, r() * H, r.range(0.8, 2), r.range(0.8, 2)); }
+  for (let i = 0; i < 14; i++) { const x = r() * W, y = r() * H, w = r.range(18, 60), q = g.createRadialGradient(x, y, 0, x, y, w); q.addColorStop(0, 'rgba(40,38,36,.13)'); q.addColorStop(1, 'rgba(40,38,36,0)'); g.fillStyle = q; g.fillRect(x - w, y - w, w * 2, w * 2); }
+  for (let y = 0; y < 12; y++) { g.fillStyle = css(0xb9b4ab, r.range(0.9, 1.08)); g.fillRect(0, (y * H) / 12 + 1, m * 0.3, H / 12 - 2); }
+  g.fillStyle = 'rgba(30,28,28,.45)'; g.fillRect(m * 0.3, 0, 2, H);
   return texture(c, { aniso: 8 });
 }
 

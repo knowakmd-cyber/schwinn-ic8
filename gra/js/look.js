@@ -4,6 +4,8 @@
 // soil: faktura ziemi. farm: szachownica pól w kolorach crops. wood: kolor dalekich lasów. wet: połysk drogi.
 // props: [rodzaj, sztuk na 100 m drogi, od metrów, do metrów, skala od, skala do, kępy 0..1]
 
+import { CASTING, CITIES, CITY_AURAS, CITY_LAMPS, CITY_LOOK, CITY_SCENES, CLUTTER } from './miasta.js';
+
 /** Tynki domów i odcienie głazów. */
 const WALLS = [0xf7efe0, 0xf3dfb4, 0xe9d3c0, 0xdfe6ea, 0xf6e3a8, 0xe4e8d2], STONE = [0x9c9b97, 0x8d9092, 0xaaa69e];
 
@@ -149,6 +151,7 @@ export const SCENES = {
     pagody: { name: 'ogrody pagód', p: { pagoda: [1.5, 26, 90, 0.9, 1.3, 0], rock: [6, 6.5, 40, 0.5, 1.6, 0.3], roundTree: 1.2, house: 0 } },
   },
 };
+Object.assign(LOOK, CITY_LOOK); Object.assign(SCENES, CITY_SCENES);
 /** Ozdoby krainy zmienione przez okolicę. */
 export function sceneProps(look, scene) {
   const p = scene?.p ?? {}, out = look.props.map(([kind, n, ...rest]) => (Array.isArray(p[kind]) ? [kind, ...p[kind]] : [kind, n * (p[kind] ?? 1), ...rest]));
@@ -160,9 +163,9 @@ export function sceneProps(look, scene) {
 export const AURAS = {
   laki: { dzien: 5, poranek: 2, zachod: 2, deszcz: 1, tecza: 2 }, tatry: { dzien: 5, poranek: 2, zachod: 2, deszcz: 1, tecza: 1 },
   wybrzeze: { dzien: 5, zachod: 3, poranek: 1, tecza: 1 }, jesien: { dzien: 4, poranek: 3, deszcz: 2, tecza: 1 },
-  kanion: { dzien: 4, zachod: 3, poranek: 2 }, zima: { dzien: 3, slonce: 3, zamiec: 2 }, miasto: { dzien: 3, deszcz: 2 }, sady: { dzien: 5, poranek: 2, zachod: 2, tecza: 2 },
+  kanion: { dzien: 4, zachod: 3, poranek: 2 }, zima: { dzien: 3, slonce: 3, zamiec: 2 }, miasto: { dzien: 3, deszcz: 2 }, sady: { dzien: 5, poranek: 2, zachod: 2, tecza: 2 }, ...CITY_AURAS,
 };
-const AURA_NAMES = { dzien: 'pogodny dzień', poranek: 'mglisty poranek', zachod: 'zachód słońca', deszcz: 'deszcz', tecza: 'tęcza po deszczu', slonce: 'słoneczny dzień', zamiec: 'zamieć' };
+const AURA_NAMES = { dzien: 'pogodny dzień', poranek: 'mglisty poranek', zachod: 'zachód słońca', deszcz: 'deszcz', tecza: 'tęcza po deszczu', slonce: 'słoneczny dzień', zamiec: 'zamieć', noc: 'pogodna noc', mokro: 'noc w deszczu' };
 export const auraName = (biome, aura) => (aura === 'dzien' && biome === 'zima' ? 'zmierzch z zorzą' : biome === 'miasto' ? (aura === 'deszcz' ? 'noc w deszczu' : 'pogodna noc') : biome === 'jesien' && aura === 'dzien' ? 'złote popołudnie' : AURA_NAMES[aura]);
 
 const mix = (a, b, t) => [16, 8, 0].reduce((sum, k) => sum | (Math.round(((a >> k) & 255) * (1 - t) + ((b >> k) & 255) * t) << k), 0);
@@ -172,7 +175,14 @@ export function lookFor(biome, aura = 'dzien') {
   if (aura === 'poranek') return { ...L,
     sky: { ...sky, top: mix(sky.top, 0x7fa6d2, 0.55), mid: mix(sky.mid, 0xf6dcc6, 0.7), low: 0xfff0dc, clouds: 0.3 }, sun: { color: 0xffd9a6, power: sun.power * 0.92, az: 0.7, alt: 0.3 },
     ambient: { sky: mix(ambient.sky, 0xf3e2dc, 0.5), ground: ambient.ground, power: ambient.power * 1.05 }, fog: [18, 430], haze: 0.34, wet: 0.45 };
-  if (aura === 'zachod') return { ...L,
+  if (aura === 'noc' || aura === 'mokro') {
+    // Miasto po zmroku: ciemne niebo z łuną przy ziemi, a świecą okna, latarnie i zabytki.
+    const wet = aura === 'mokro';
+    return { ...L, night: true, lamps: CITY_LAMPS,
+      sky: { top: 0x060a20, mid: 0x1d2860, low: mix(L.glow, 0x3a3568, 0.4), clouds: wet ? 0.7 : 0.25, stars: wet ? 0 : 0.9 }, sun: { color: 0xaebcff, power: 0.75, az: 0.9, alt: 0.7 },
+      ambient: { sky: 0x8d9ae6, ground: 0x7a6068, power: 1.35 }, fog: wet ? [26, 560] : [80, 860], wet: wet ? 2.3 : 1, rain: wet ? 1 : 0, dust: wet ? { kind: 'deszcz', color: 0xb8c4ff, n: 420 } : { ...L.dust, n: 24 } };
+  }
+  if (aura === 'zachod') return { ...L, ...(L.city ? { dusk: 0.6, lamps: CITY_LAMPS } : {}),
     sky: { ...sky, top: mix(sky.top, 0x3a3f8f, 0.75), mid: 0xf0906c, low: 0xffc77c, clouds: 0.52 }, sun: { color: 0xffa862, power: 3.7, az: L.sea ? -0.62 : 0.42, alt: 0.21 },
     ambient: { sky: 0xc9aecb, ground: mix(ambient.ground, 0x8a5a55, 0.45), power: ambient.power * 0.95 }, fog: [80, 820], wet: 0.4, sea: L.sea && { shallow: 0xd08a7a, deep: 0x2c4a80 } };
   if (aura === 'deszcz') return L.night ? { ...L, fog: [26, 560], wet: 2.3, rain: 1, dust: { kind: 'deszcz', color: 0xb8c4ff, n: 420 } } : { ...L,
@@ -188,26 +198,27 @@ export function lookFor(biome, aura = 'dzien') {
 }
 
 /** Rzeczy drobne znikają wcześniej, żeby nie obciążać tabletu. */
-export const SMALL = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender', 'mushroom', 'fence', 'post', 'rail', 'bend']);
+export const SMALL = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender', 'mushroom', 'fence', 'post', 'rail', 'bend', ...CLUTTER]);
 /** Źdźbła i płatki: cienkie, więc widoczne z obu stron. */
 export const GRASSY = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'poppy', 'bell', 'daisy', 'lavender']);
 /** Drzewa, które z bliska mają liście wycięte z tekstury. */
 export const LEAFY = new Set(['roundTree', 'poplar', 'birch', 'pine', 'bush', 'spruce', 'snowSpruce', 'winorosl']);
 /** Rzucają cień na drogę. */
-export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'fan4', 'fan5', 'fan6', 'sheep', 'cow', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl']);
+export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'fan4', 'fan5', 'fan6', 'sheep', 'cow', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl', ...CASTING]);
 /** Zwierzęta pasące się w krajobrazie. Te, które biegają, latają i schodzą z drogi, są w zwierzeta.js. */
 export const FAUNA = new Set(['cow', 'sheep', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab']);
 /** Umaszczenie. */
 export const COATS = { kon: [0x7a4a2c, 0x4a2e20, 0xa8733f, 0xd8cbb5, 0x2c2420], pies: [0xb97a3c, 0x4a382c, 0xe8d8b8, 0x8a5a34, 0xf4f0e8], kot: [0xd88a3c, 0x2a2a2e, 0x8f8f94, 0xf2ece0, 0x6e5138], golab: [0x8f9aa8, 0x7a8594, 0xa9b2bd, 0xd8d8d6] };
 /** W tych okolicach ludzie wychodzą przed domy, żeby popatrzeć. */
-export const FOLK = new Set(['wies', 'osada', 'miasteczko', 'wioska', 'centrum', 'neony', 'pagody']);
+export const FOLK = new Set(['wies', 'osada', 'miasteczko', 'wioska', 'centrum', 'neony', 'pagody', ...CITIES.flatMap(id => Object.keys(CITY_SCENES[id]))]);
 /** Stoją równolegle do drogi, przodem do niej. */
-export const ALIGNED = new Set(['stodola', 'kapliczka', 'klody', 'winorosl', 'fence', 'streetLamp', 'lantern', 'neon', 'tower', 'block', 'house', 'villa', 'hut', 'windmill', 'church']);
+export const ALIGNED = new Set(['stodola', 'kapliczka', 'klody', 'winorosl', 'fence', 'streetLamp', 'lantern', 'neon', 'tower', 'block', 'house', 'villa', 'hut', 'windmill', 'church', ...CASTING, 'wiezowiec', 'szklany', 'ekran', 'biurowiec', 'neonowiec']);
 /** Miękki cień na ziemi poza zasięgiem mapy cieni: [promień, wysokość korony, czy pochylać ze zboczem]. */
 export const SPOT = {
   roundTree: [2.5, 4], poplar: [1.2, 5.5], birch: [1.4, 4.5], spruce: [1.9, 3.8], snowSpruce: [1.9, 3.8], pine: [2.3, 5], palm: [2.2, 5.5], cactus: [0.6, 2], bush: [1, 0.4], rock: [1.1, 0.3],
   house: [5.6, 2.6], villa: [5.4, 2.4], hut: [5, 2.4], church: [7.5, 4], windmill: [3, 5], pagoda: [5.5, 4], mesa: [25, 2], pillar: [2.6, 2.6], sheep: [0.9, 0.4], cow: [1.2, 0.6], bale: [1, 0.4], snowman: [0.8, 0.8],
   kon: [1.2, 0.8], jelen: [0.9, 0.6], sarna: [0.7, 0.4], kozica: [0.7, 0.4], bocian: [0.35, 0.5], zuraw: [0.35, 0.5], ges: [0.35, 0.2],
+  auto: [1.5, 0.5], taxi: [1.5, 0.5],
   stodola: [6.5, 3], turbina: [1.8, 3], kapliczka: [0.8, 1], klody: [1.9, 0.5], winorosl: [1.7, 0.5],
   las: [14, 1.5, true], bor: [14, 1.5, true], borZima: [14, 1.5, true],
 };

@@ -6,13 +6,13 @@ import { clamp, lerp, noise2 } from './util.js';
 import { addModels, ball, box, cone, cyl, loft, tube } from './props.js';
 
 const plane = (w, h) => new THREE.PlaneGeometry(w, h);
-const quad = (b, p, q, r, s, color, opt) => b.face([p, q, r], color, opt).face([p, r, s], color, opt);
+export const quad = (b, p, q, r, s, color, opt) => b.face([p, q, r], color, opt).face([p, r, s], color, opt);
 
 /**
  * Dach z dwóch połaci z grubością, okapem, gąsiorem i deskami na szczytach.
  * w, d: ściany pod dachem, h: wysokość kalenicy nad ścianą, axis: wzdłuż czego biegnie kalenica.
  */
-function gableRoof(b, { w, h, d, y, x = 0, z = 0, eave = 0.5, side = 0.45, thick = 0.16, color = 0xffffff, tint = 0, grain = 'dachowka', board = 0xf4efe4, axis = 'x', gutter = 0 }) {
+export function gableRoof(b, { w, h, d, y, x = 0, z = 0, eave = 0.5, side = 0.45, thick = 0.16, color = 0xffffff, tint = 0, grain = 'dachowka', board = 0xf4efe4, axis = 'x', gutter = 0 }) {
   const run = d / 2, hyp = Math.hypot(run, h), L = hyp * (1 + eave / run), a = Math.atan2(h, run), c = Math.cos(a), s = Math.sin(a), along = w + side * 2;
   const put = (u, up, v) => (axis === 'x' ? [x + u, up, z + v] : [x + v, up, z + u]), size = (u, t, v) => (axis === 'x' ? box(u, t, v) : box(v, t, u));
   for (const k of [1, -1]) {
@@ -28,12 +28,12 @@ function gableRoof(b, { w, h, d, y, x = 0, z = 0, eave = 0.5, side = 0.45, thick
   tube(b, put(-along / 2 - 0.05, y + h + thick * 0.75, 0), put(along / 2 + 0.05, y + h + thick * 0.75, 0), 0.13, 0.13, color, { sides: 7, open: false, tint, shade: [0.72, 0.92] });
 }
 /** Trójkątne szczyty pod dachem. */
-function gables(b, { w, h, d, y, x = 0, z = 0, color, axis = 'x', ends = [1, -1], ...opt }) {
+export function gables(b, { w, h, d, y, x = 0, z = 0, color, axis = 'x', ends = [1, -1], ...opt }) {
   const P = (u, up, v) => (axis === 'x' ? [x + u, up, z + v] : [x + v, up, z + u]);
   for (const s of ends) b.face([P(s * w / 2, y, d / 2), P(s * w / 2, y, -d / 2), P(s * w / 2, y + h, 0)], color, { out: axis === 'x' ? [s, 0, 0] : [0, 0, s], ks: [0.86, 0.86, 1.06], ...opt });
 }
 /** Okno na ścianie. ry: w którą stronę patrzy (Math.PI to droga). */
-function pane(b, x, y, z, w, h, { ry = Math.PI, glass = 0x3b5c74, glow = 0, frame = 0xffffff, shutter = 0, sill = 0xe6dfd0, bloom = 0, fine = false, arch = false } = {}) {
+export function pane(b, x, y, z, w, h, { ry = Math.PI, glass = 0x3b5c74, glow = 0, frame = 0xffffff, shutter = 0, sill = 0xe6dfd0, bloom = 0, fine = false, arch = false } = {}) {
   const s = Math.sin(ry), c = Math.cos(ry), at = (f, u, o) => [x + f * c + o * s, y + u, z - f * s + o * c], rot = [0, ry, 0];
   b.add(box(w + 0.24, h + 0.24, 0.1), frame, { at: at(0, 0, 0.03), rot, shade: [0.82, 1.02] }).add(plane(w, h), glass, { at: at(0, 0, 0.085), rot, glow, gloss: glow ? 0 : 0.9, shade: [0.6, 1.35] });
   b.add(box(0.07, h, 0.04), frame, { at: at(0, 0, 0.09), rot }).add(box(w, 0.07, 0.04), frame, { at: at(0, h * 0.14, 0.09), rot });
@@ -56,7 +56,7 @@ function pane(b, x, y, z, w, h, { ry = Math.PI, glass = 0x3b5c74, glow = 0, fram
     else for (let i = 0; i < 11; i++) { const f = ((i + 0.5) / 11 - 0.5) * (w + 0.3), low = i % 3 === 1; b.add(ball(0.1 + b.r() * 0.045, 0), i % 2 ? bloom : i % 4 ? 0x5d9440 : 0xffffff, { at: at(f, -h / 2 + (low ? -0.12 : 0.02) + b.r() * 0.07, 0.24 + (low ? 0.12 : 0) + b.r() * 0.06), jitter: 0.03, shade: [0.72, 1.1] }); }
   }
 }
-function door(b, x, y, z, w, h, color, { frame = 0xffffff, fine = false, glow = 0 } = {}) {
+export function door(b, x, y, z, w, h, color, { frame = 0xffffff, fine = false, glow = 0 } = {}) {
   b.add(box(w + 0.3, h + 0.2, 0.12), frame, { at: [x, y + h / 2 + 0.05, z - 0.02], shade: [0.8, 1] }).add(box(w, h, 0.1), color, { at: [x, y + h / 2, z - 0.06], grain: 'pion', shade: [0.82, 1.08] });
   if (!fine) return;
   b.add(plane(w * 0.5, h * 0.24), glow ? 0xffd98a : 0x3b5c74, { at: [x, y + h * 0.76, z - 0.115], rot: [0, Math.PI, 0], glow, gloss: 0.7 });
@@ -191,14 +191,14 @@ const mill = fine => b => {
   if (fine) { for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283, p = [Math.cos(a) * 2.9, 3.28, Math.sin(a) * 2.9], n = a + 0.3927; b.add(box(0.07, 0.8, 0.07), 0x9a6b42, { at: [p[0], 3.65, p[2]] }); tube(b, [p[0], 4.03, p[2]], [Math.cos(n) * 2.9, 4.03, Math.sin(n) * 2.9], 0.04, 0.04, 0x9a6b42, { sides: 4 }); if (i % 2) tube(b, [Math.cos(a) * 2.35, 2.2, Math.sin(a) * 2.35], [p[0] * 0.98, 3.12, p[2] * 0.98], 0.06, 0.06, 0x7a5136, { sides: 4 }); } }
   pane(b, 0, 6, -1.9, 0.7, 0.9, { fine }); pane(b, 1.98, 5, 0, 0.7, 0.9, { fine, ry: Math.PI / 2 }); door(b, 0, 0.3, -2.52, 1.1, 2.1, 0x3f7a4c, { fine });
 };
-/** Dach pagody: wklęsłe połacie z zadartymi rogami. */
-function sweep(b, half, top, y, h, lift, color, n, m) {
+/** Dach pagody: wklęsłe połacie z zadartymi rogami. trim: [krawędź, spód, narożniki]. */
+export function sweep(b, half, top, y, h, lift, color, n, m, trim = [0xc23a2e, 0x8a2f26, 0x23363e]) {
   const P = (side, t, r) => { const W = lerp(top, half, r), u = t * W, up = y + h * (1 - r) ** 1.8 + lift * Math.abs(t) ** 3 * r * r, c = [1, 0, -1, 0][side], s = [0, 1, 0, -1][side]; return [u * c + W * s, up, -W * c + u * s]; };
   for (let side = 0; side < 4; side++) {
     const out = [[0, 1, -1], [1, 1, 0], [0, 1, 1], [-1, 1, 0]][side];
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const t0 = (i / n) * 2 - 1, t1 = ((i + 1) / n) * 2 - 1, k = 0.86 + 0.2 * (j / m); quad(b, P(side, t0, j / m), P(side, t1, j / m), P(side, t1, (j + 1) / m), P(side, t0, (j + 1) / m), color, { out, grain: 'dachowka', ks: [k, k, k] }); }
-    for (let i = 0; i < n; i++) { const t0 = (i / n) * 2 - 1, t1 = ((i + 1) / n) * 2 - 1, A = P(side, t0, 1), B = P(side, t1, 1), low = p => [p[0], p[1] - 0.14, p[2]]; quad(b, A, B, low(B), low(A), 0xc23a2e, { out: [out[0], 0, out[2]] }); quad(b, low(A), low(B), [B[0] * 0.55, y - 0.02, B[2] * 0.55], [A[0] * 0.55, y - 0.02, A[2] * 0.55], 0x8a2f26, { out: [0, -1, 0], ks: [0.7, 0.7, 0.55] }); }
-    for (let j = 0; j < m; j++) tube(b, P(side, 1, j / m), P(side, 1, (j + 1) / m), 0.09, 0.09, 0x23363e, { sides: 5 });
+    for (let i = 0; i < n; i++) { const t0 = (i / n) * 2 - 1, t1 = ((i + 1) / n) * 2 - 1, A = P(side, t0, 1), B = P(side, t1, 1), low = p => [p[0], p[1] - 0.14, p[2]]; quad(b, A, B, low(B), low(A), trim[0], { out: [out[0], 0, out[2]] }); quad(b, low(A), low(B), [B[0] * 0.55, y - 0.02, B[2] * 0.55], [A[0] * 0.55, y - 0.02, A[2] * 0.55], trim[1], { out: [0, -1, 0], ks: [0.7, 0.7, 0.55] }); }
+    for (let j = 0; j < m; j++) tube(b, P(side, 1, j / m), P(side, 1, (j + 1) / m), 0.09, 0.09, trim[2], { sides: 5 });
     b.add(ball(0.13, n > 4 ? 1 : 0), 0xe0b03a, { at: P(side, 1, 1), soft: true, gloss: 0.7 });
   }
 }

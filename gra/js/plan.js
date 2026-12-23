@@ -3,6 +3,7 @@
 
 import { clamp, smooth } from './util.js';
 import { AURAS, SCENES } from './look.js';
+import { LANDMARKS, RIVERS, isCity, landmarksOf } from './miasta.js';
 
 /** Nawierzchnie: ile razy większy opór toczenia niż na asfalcie. */
 export const SURFACES = {
@@ -10,13 +11,13 @@ export const SURFACES = {
   szuter: { name: 'Szuter', where: 'po szutrze', crr: 1.9 },
   snieg: { name: 'Ubity śnieg', where: 'po ubitym śniegu', crr: 1.8 },
 };
-const SURFACE_OF = { laki: 'bruk', tatry: 'szuter', wybrzeze: 'bruk', jesien: 'szuter', kanion: 'szuter', zima: 'snieg', miasto: 'bruk', sady: 'bruk' };
+const SURFACE_OF = { laki: 'bruk', tatry: 'szuter', wybrzeze: 'bruk', jesien: 'szuter', kanion: 'szuter', zima: 'snieg', miasto: 'bruk', sady: 'bruk', wroclaw: 'bruk', paryz: 'bruk', nowyjork: 'bruk', tokio: 'bruk' };
 const SECTORS = ['Piekielna Kostka', 'Stary Trakt', 'Trzęsące Zęby', 'Droga Furmanów', 'Zgubiony Bidon', 'Kocie Łby', 'Luźna Śruba', 'Pocztowy Skrót', 'Tarka', 'Droga Młynarza'];
 
-/** Budowle nad drogą. any: stoją w poprzek całej doliny. */
+/** Budowle nad drogą. any: stoją w poprzek całej doliny. city: zabytki, które zwykle stoją obok drogi. */
 export const SIGHTS = {
   wiadukt: { name: 'wiadukt kolejowy', any: 7 }, galeria: { name: 'galeria przeciwśnieżna' }, luk: { name: 'skalny łuk' },
-  estakada: { name: 'estakada', any: 9 }, brama: { name: 'czerwona brama' },
+  estakada: { name: 'estakada', any: 9 }, brama: { name: 'czerwona brama' }, ...LANDMARKS,
 };
 const SIGHT_OF = { laki: 'wiadukt', tatry: 'galeria', wybrzeze: 'luk', jesien: 'wiadukt', kanion: 'luk', zima: 'galeria', miasto: 'estakada', sady: 'brama' };
 
@@ -28,9 +29,11 @@ const DECKS = {
   serpentyny: ['kreto', 'serpentyny'],
   wyprawa: ['rowno', 'fale', 'podjazd', 'serpentyny', 'scianka', 'kreto', 'schody', 'hopka', 'przelecz'],
 };
+/** W mieście wyprawa obywa się bez przełęczy i zakosów. */
+const TOWN = ['rowno', 'fale', 'podjazd', 'scianka', 'kreto', 'schody', 'hopka', 'rowno'];
 
 /** Układa trasę z figur. Każda talia jest tasowana, więc figura nie wraca, dopóki nie przejdą inne. */
-export function figures(kind, meters, steep, r) {
+export function figures(kind, meters, steep, r, town = false) {
   const out = [], big = clamp(meters * (kind === 'serpentyny' ? 0.42 : 0.3), 700, kind === 'serpentyny' ? 6500 : 3800);
   let left = meters, high = 0, climbs = 0;
   const add = (len, grade, type, more) => {
@@ -61,7 +64,7 @@ export function figures(kind, meters, steep, r) {
   };
   add(r.range(260, 420), 0.002, 'plasko');
   let deck = [];
-  while (left > 0) { if (!deck.length) deck = kind === 'serpentyny' ? [...DECKS[kind]] : r.shuffle(DECKS[kind]); F[deck.pop()](); }
+  while (left > 0) { if (!deck.length) deck = kind === 'serpentyny' ? [...DECKS[kind]] : r.shuffle(town && kind === 'wyprawa' ? TOWN : DECKS[kind]); F[deck.pop()](); }
   return out;
 }
 
@@ -81,9 +84,61 @@ export function planSectors(route, parts, r) {
 /** Zakole rzeki: o ile koryto odsuwa się od prostej w odległości v od mostu. */
 export const riverBend = (q, v) => 15 * Math.sin(v / 95 + q.phase) * smooth(25, 150, Math.abs(v));
 
+/** Zabytki miasta w losowej kolejności: przy drodze, nad nią albo jako most. Dłuższa trasa pokazuje ich więcej. */
+function planLandmarks(route, r, clear, spots) {
+  const out = [], p = {}, all = r.shuffle(landmarksOf(route.biome)), want = clamp(Math.round(route.length / 1400) + 1, 2, all.length);
+  const apart = s => out.every(q => Math.abs(q.s - s) > 420), put = (q, s, more) => { const o = route.at(s); out.push({ type: q.id, s, x: o.x, z: o.z, y: o.y, sin: Math.sin(o.heading), cos: Math.cos(o.heading), ...more }); };
+  for (const q of all) {
+    if (out.length >= want) break;
+    if (q.how === 'most') { const o = route.rivers.find(o => apart(o.s)); if (o) { o.style = q.id; put(q, o.s, { len: Math.round(o.span * 2) }); } continue; }
+    const gate = q.how === 'brama', reach = gate ? 14 : q.size + 8, open = r.shuffle(spots).filter(s => apart(s) && clear(s, gate ? 75 : q.size + 24) && !route.rivers.some(o => Math.abs(o.s - s) < o.span + q.size + 14));
+    // Plac przed zabytkiem jest prawie płaski, a droga nie zakręca prosto w mury.
+    const fits = (s, side, grade) => {
+      const o = { ...route.at(s) }, X = o.x - Math.sin(o.heading) * (q.at ?? 0) * side, Z = o.z + Math.cos(o.heading) * (q.at ?? 0) * side;
+      for (let k = -reach; k <= reach; k += 6) { route.at(s + k, p); if (Math.abs(p.heading - o.heading) > 0.26 || Math.abs(p.grade) > grade) return false; }
+      if (!gate) for (let k = -reach - 70; k <= reach + 70; k += 6) { route.at(s + k, p); if (Math.hypot(p.x - X, p.z - Z) < q.at * 0.9) return false; }
+      return true;
+    };
+    // Najlepsze jest miejsce, które widać z daleka na wprost, bo ulica skręca dopiero przed zabytkiem.
+    const vista = (s, side) => {
+      const o = { ...route.at(s) }, X = o.x - Math.sin(o.heading) * q.at * side, Z = o.z + Math.cos(o.heading) * q.at * side; let score = 0;
+      for (const far of [280, 210, 140]) {
+        const v = { ...route.at(s - far) }, L = Math.hypot(X - v.x, Z - v.z), ux = (X - v.x) / L, uz = (Z - v.z) / L; let free = Math.abs(Math.atan2(Math.cos(v.heading) * uz - Math.sin(v.heading) * ux, Math.cos(v.heading) * ux + Math.sin(v.heading) * uz)) < 0.45;
+        for (let k = 25; free && k < far - 70; k += 25) { route.at(s - far + k, p); if (Math.abs((v.x + ux * k - p.x) * Math.sin(p.heading) - (v.z + uz * k - p.z) * Math.cos(p.heading)) > 9) free = false; }
+        if (free) score++;
+      }
+      return score;
+    };
+    for (const grade of [0.028, 0.055]) {
+      const list = [];
+      for (const s of open) { const first = r() < 0.5 ? -1 : 1; for (const side of gate ? [0] : [first, -first]) if (list.length < 24 && fits(s, side, grade)) list.push([s, side, gate ? 0 : vista(s, side)]); }
+      if (!list.length) continue;
+      const [s, side] = list.reduce((a, b) => (b[2] > a[2] ? b : a));
+      put(q, s, { len: gate ? 26 : 20 }); const o = out.at(-1);
+      if (side) { o.side = side; o.x -= o.sin * q.at * side; o.z += o.cos * q.at * side; }
+      break;
+    }
+  }
+  return out;
+}
+
+/** Dzielnice miasta. Przy zabytku okolica pasuje do niego: katedra stoi na Ostrowie Tumskim, a wieża Eiffla w ogrodach. */
+function planDistricts(route, r, ids) {
+  const out = route.scenes, end = route.length + 400; let s = r.range(120, 200);
+  const add = (id, to) => { const last = out.at(-1); if (last?.id === id && last.s1 === s) last.s1 = to; else out.push({ id, s0: s, s1: to }); s = to; };
+  for (const q of [...route.sights, null]) {
+    const stop = q ? q.s - 230 : end, next = q && LANDMARKS[q.type].scene;
+    while (stop - s > 380) {
+      const len = stop - s < 900 ? stop - s : r.range(380, 760);
+      if (len < 620 && r() < 0.25) s += len; else add(r.pick(ids.filter(i => i !== next && i !== out.at(-1)?.id)), s + len);
+    }
+    if (q) add(next, q.s + 180);
+  }
+}
+
 /** Rzeki z mostami, budowle nad drogą, zmieniająca się okolica i pogoda. Wpływają tylko na widoki. */
 export function planViews(route, r) {
-  const { biome, length } = route, km = length / 1000, sea = biome === 'wybrzeze';
+  const { biome, length } = route, km = length / 1000, sea = biome === 'wybrzeze', city = isCity(biome);
   const gates = [0, length, ...route.sprints.flatMap(q => [q.s0, q.s1]), ...route.climbs.map(q => q.s1)];
   const clear = (s, gap) => gates.every(g => Math.abs(g - s) > gap);
   // Miejsca, w których droga jest dość prosta, żeby coś ją przecinało i nie trafiło na nią drugi raz.
@@ -112,13 +167,13 @@ export function planViews(route, r) {
     const o = route.at(s);
     if (sea && o.y > 3.4) continue;
     if (!clear(s, 130) || !straight(s, 26, 0.034) || route.rivers.some(q => Math.abs(q.s - s) < 1000) || !leaves(s)) continue;
-    const depth = sea ? o.y + 4.95 : biome === 'kanion' ? r.range(7.5, 9.5) : r.range(4.6, 6.8), half = r.range(8, 13);
+    const depth = sea ? o.y + 4.95 : biome === 'kanion' ? r.range(7.5, 9.5) : r.range(4.6, 6.8), half = city ? r.range(12, 17) : r.range(8, 13);
     route.rivers.push({ s, x: o.x, z: o.z, y: o.y - depth, half, depth, sin: Math.sin(o.heading), cos: Math.cos(o.heading), heading: o.heading, phase: r.range(0, 6), span: half + 3 + (Math.sqrt(0.25 + 0.016 * depth) - 0.5) / 0.008 });
   }
   route.rivers.sort((a, b) => a.s - b.s);
 
-  route.sights = [];
-  const type = SIGHT_OF[biome], often = biome === 'sady' ? 3 : 5.5, limit = Math.max(km >= 3.5 ? 1 : 0, Math.round(km / often));
+  route.sights = city ? planLandmarks(route, r, clear, spots) : [];
+  const type = SIGHT_OF[biome], often = biome === 'sady' ? 3 : 5.5, limit = city ? 0 : Math.max(km >= 3.5 ? 1 : 0, Math.round(km / often));
   for (const s of r.shuffle(spots)) {
     if (route.sights.length >= limit) break;
     const len = type === 'galeria' ? r.int(7, 13) * 8 : 6;
@@ -132,7 +187,8 @@ export function planViews(route, r) {
   route.scenes = [];
   const ids = Object.keys(SCENES[biome]);
   let before = null, s = r.range(120, 340);
-  while (s < length + 400) {
+  if (city) planDistricts(route, r, ids);
+  while (!city && s < length + 400) {
     const id = r.pick(ids.filter(i => i !== before)), len = r.range(380, 900);
     route.scenes.push({ id, s0: s, s1: s + len }); before = id;
     s += len + (r() < 0.35 ? r.range(120, 340) : 0);
@@ -145,6 +201,6 @@ export function planViews(route, r) {
 
 /** Co zobaczysz po drodze, w kolejności, bez powtórzeń. */
 export function highlights(route) {
-  const list = [...route.scenes.filter(q => q.s0 < route.length - 150).map(q => [q.s0, SCENES[route.biome][q.id].name]), ...route.sights.map(q => [q.s, SIGHTS[q.type].name])].sort((a, b) => a[0] - b[0]);
+  const list = [...route.scenes.filter(q => q.s0 < route.length - 150).map(q => [q.s0, SCENES[route.biome][q.id].name]), ...route.sights.map(q => [q.s, SIGHTS[q.type].name]), ...(RIVERS[route.biome] ? route.rivers.filter(q => !q.style).map(q => [q.s, `most nad ${RIVERS[route.biome]}`]) : [])].sort((a, b) => a[0] - b[0]);
   return [...new Set(list.map(q => q[1]))];
 }

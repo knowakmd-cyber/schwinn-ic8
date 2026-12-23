@@ -22,7 +22,7 @@ export class Builder {
     }
   }
 
-  add(geo, color, { at = [0, 0, 0], rot = [0, 0, 0], scale = 1, soft = false, shade = [1, 1], span = null, tint = 0, sway = 0, glow = 0, gloss = 0, jitter = 0, grain = null } = {}) {
+  add(geo, color, { at = [0, 0, 0], rot = [0, 0, 0], scale = 1, soft = false, shade = [1, 1], span = null, tint = 0, sway = 0, glow = 0, gloss = 0, jitter = 0, grain = null, cells = null } = {}) {
     const from = this.p.length / 3, s = Array.isArray(scale) ? scale : [scale, scale, scale];
     M.compose(V.set(...at), Q.setFromEuler(E.set(...rot)), new THREE.Vector3(...s));
     let g = geo;
@@ -61,6 +61,7 @@ export class Builder {
     }
     const uv = g.attributes.uv, size = geo.parameters;
     if (!grain) for (let i = 0; i < pos.count; i++) this.s.push(0, 0, 0);
+    else if (cells) for (let i = 0; i < pos.count; i++) this.s.push(uv.getX(i) * cells[0], uv.getY(i) * cells[1], GRAIN[grain]); // fasada: ile okien wokół i ile pięter
     else if (uv && size?.radiusTop !== undefined && grain !== 'dachowka' && grain !== 'gont') {
       // Pień i kłoda: faktura owija się wokół, a na szwie spotyka się sama ze sobą.
       const round = Math.max(1, Math.round(Math.PI * (size.radiusTop + size.radiusBottom) * s[0] * 1.1)) / 1.1, tall = size.height * s[1];
@@ -79,7 +80,7 @@ export class Builder {
     C.set(color);
     const put = (list, ks2, nn, at) => {
       const from = this.p.length / 3;
-      list.forEach((p, i) => { this.p.push(...p); this.n.push(...nn); this.c.push(C.r * ks2[i], C.g * ks2[i], C.b * ks2[i]); this.e.push(tint, sway > 5 ? sway : sway * Math.max(0, p[1]), glow, gloss); if (uv) this.s.push(...at[i], GRAIN.lisc); else if (!grain) this.s.push(0, 0, 0); });
+      list.forEach((p, i) => { this.p.push(...p); this.n.push(...nn); this.c.push(C.r * ks2[i], C.g * ks2[i], C.b * ks2[i]); this.e.push(tint, sway > 5 ? sway : sway * Math.max(0, p[1]), glow, gloss); if (uv) this.s.push(...at[i], GRAIN[grain ?? 'lisc']); else if (!grain) this.s.push(0, 0, 0); });
       if (grain && !uv) this.#map(from, GRAIN[grain]);
     };
     put([a, b, c], [ka, kb, kc], n, [ta, tb, tc]);
@@ -87,14 +88,14 @@ export class Builder {
     return this;
   }
 
-  /** Powtarzające się wierzchołki są łączone, żeby karta graficzna liczyła je raz. */
-  build() {
+  /** Powtarzające się wierzchołki są łączone, żeby karta graficzna liczyła je raz. Zabytek stoi w jednym egzemplarzu, więc tam szkoda na to czasu. */
+  build(weld = true) {
     const seen = new Map(), index = [], p = [], n = [], c = [], e = [], s = [], count = this.p.length / 3, rich = this.s.some(v => v);
     const near = (v, k) => Math.round(v * k), pick = (from, i, m, to) => { for (let k = 0; k < m; k++) to.push(from[i * m + k]); };
     for (let i = 0; i < count; i++) {
-      let key = '';
-      for (let k = 0; k < 3; k++) key += `${near(this.p[i * 3 + k], 1000)},${near(this.n[i * 3 + k], 100)},${near(this.c[i * 3 + k], 100)},${rich ? near(this.s[i * 3 + k], 500) : 0},`;
-      for (let k = 0; k < 4; k++) key += `${near(this.e[i * 4 + k], 100)},`;
+      let key = weld ? '' : i;
+      if (weld) for (let k = 0; k < 3; k++) key += `${near(this.p[i * 3 + k], 1000)},${near(this.n[i * 3 + k], 100)},${near(this.c[i * 3 + k], 100)},${rich ? near(this.s[i * 3 + k], 500) : 0},`;
+      if (weld) for (let k = 0; k < 4; k++) key += `${near(this.e[i * 4 + k], 100)},`;
       let k = seen.get(key);
       if (k === undefined) { k = seen.size; seen.set(key, k); pick(this.p, i, 3, p); pick(this.n, i, 3, n); pick(this.c, i, 3, c); pick(this.e, i, 4, e); if (rich) pick(this.s, i, 3, s); }
       index.push(k);
@@ -411,7 +412,7 @@ const MODELS = {
   lantern(b) { b.add(cyl(0.05, 0.08, 2.5, 8), 0x2e333c, { at: [0, 1.25, 0], soft: 'gladko' }).add(cyl(0.12, 0.16, 0.2, 8), 0x2e333c, { at: [0, 0.1, 0] }).add(box(0.36, 0.46, 0.36), 0xffc46b, { at: [0, 2.7, 0], glow: 1.1 }).add(cone(0.36, 0.26, 4), 0x2e333c, { at: [0, 3.05, 0], rot: [0, 0.78, 0] }).add(cone(0.34, 0.12, 4), 0xf4f8ff, { at: [0, 3.15, 0], rot: [0, 0.78, 0] }); },
   streetLamp(b) {
     b.add(cyl(0.06, 0.1, 6.2, 8), 0x454a6a, { at: [0, 3.1, 0], soft: 'gladko', gloss: 0.4 }); tube(b, [0, 6.1, 0], [0, 6.5, -1.2], 0.05, 0.04, 0x454a6a, { sides: 6 }); tube(b, [0, 6.5, -1.2], [0, 6.45, -2.1], 0.04, 0.04, 0x454a6a, { sides: 6 });
-    b.add(box(0.34, 0.1, 0.95), 0x454a6a, { at: [0, 6.46, -1.9] }).add(box(0.3, 0.05, 0.85), 0xffe2b0, { at: [0, 6.39, -1.9], glow: 1.6 });
+    b.add(box(0.34, 0.1, 0.95), 0x454a6a, { at: [0, 6.46, -1.9] }).add(box(0.3, 0.05, 0.85), 0xffe2b0, { at: [0, 6.39, -1.9], glow: -1.6 });
   },
   tower(b) { building(b, 9, 30, 8, [0x343a6b, 0x2c3160]); },
   block(b) { building(b, 11, 11, 7, [0x4a3a78, 0x3b3168]); b.add(box(11.2, 0.35, 0.25), 0xff3f9a, { at: [0, 3.2, -3.6], glow: 1.3 }); for (const [x, c] of [[-3.6, 0xffd27a], [0, 0x9fe8ff], [3.6, 0xffd27a]]) b.add(plane(2.8, 2.2), c, { at: [x, 1.4, -3.54], rot: [0, Math.PI, 0], glow: 0.9, shade: [1.2, 0.6] }); },

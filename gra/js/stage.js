@@ -1,7 +1,7 @@
 // Scena jazdy: rysowanie, kamery, kolarze, zając, dukaty, konfetti i dobór jakości do urządzenia.
 
 import * as THREE from 'three';
-import { clamp, lerp, rng } from './util.js';
+import { clamp, lerp, rng, smooth } from './util.js';
 import { World } from './world.js';
 import { Peloton, hareGeometry, clampLean } from './cyclists.js';
 import { propMaterial, shared } from './materials.js';
@@ -207,11 +207,21 @@ export class Stage {
     const g = this.world.ground(cam.position.x, cam.position.z, me.s - v.back, GROUND);
     cam.position.y = Math.max(cam.position.y, g.y + 1);
     cam.lookAt(this.aim);
+    if (!this.calm && this.view < 2) this.#glance(me.s);
     cam.rotateZ(-pose.lean * 0.16);
     const rough = this.calm ? 0 : ({ bruk: 0.012, szuter: 0.007, snieg: 0.003 }[me.rough] ?? 0) * Math.min(1, me.v / 8);
     if (rough) { const t = this.time; cam.position.y += (Math.sin(t * 71) + 0.6 * Math.sin(t * 113)) * rough; cam.rotateZ(Math.sin(t * 83) * rough * 0.14); }
     const fov = v.fov + clamp((me.v - 6) * 0.75, 0, 9);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 1.5); cam.updateProjectionMatrix(); }
+  }
+  /** Łagodne spojrzenie w stronę zabytku, tym wyżej, im jest wyższy. */
+  #glance(s) {
+    for (const q of this.route.sights) {
+      const left = q.s - s; if (!q.tall || left > 170 || left < 4) continue;
+      this.camera.updateMatrixWorld();
+      const k = smooth(170, 95, left) * smooth(4, 34, left), p = this.camera.worldToLocal(P.set(q.x, q.y, q.z)), dist = Math.hypot(p.x, p.z);
+      this.camera.rotateY(-clamp(Math.atan2(p.x, -p.z) * 0.36, -0.2, 0.2) * k); this.camera.rotateX(clamp(Math.atan(q.tall / dist) * 0.3, 0, 0.2) * k);
+    }
   }
   nextCamera() { this.view = (this.view + 1) % VIEWS.length; return CAMERAS[this.view]; }
 

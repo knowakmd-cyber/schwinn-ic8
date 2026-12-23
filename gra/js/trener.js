@@ -8,6 +8,7 @@ import { clamp, clock, count, dayKey, hash, num, plural, rng, shiftWeek, weekKey
 import { LADDERS, daysBetween, fitnessLevel, kindOfId, rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
 import { current, judge } from './gotowosc.js';
 import { BIOMES, KINDS, getRoute, specFromKey } from './route.js';
+import { CITIES, LANDMARKS, isCity } from './miasta.js';
 import { leagueRivals } from './rivals.js';
 import { estimateTime } from './physics.js';
 import * as P from './profile.js';
@@ -228,18 +229,24 @@ export const IDEAS = {
     value: (m, p) => Math.round(top(fresh(p, m), r => r.accuracy) * 100),
   },
   kraina: {
-    scope: 'jazda', yes: true, name: m => `Ukończ trasę w krainie: ${BIOMES[m.biome].name}`, tip: m => (m.was ? 'Dawno Cię tam nie było.' : 'Jeszcze Cię tam nie było.'), go: ({ p, c, m }) => routeTip(p, c, 'pagorki', m.biome),
-    make: ({ p, r }) => { const list = r.shuffle(P.openBiomes(p)).sort((a, b) => (p.biomes[a] ?? 0) - (p.biomes[b] ?? 0)); return { target: 1, biome: list[0], was: p.biomes[list[0]] ?? 0 }; },
+    scope: 'jazda', yes: true, name: m => `Ukończ trasę w ${isCity(m.biome) ? 'mieście' : 'krainie'}: ${BIOMES[m.biome].name}`, tip: m => (m.was ? 'Dawno Cię tam nie było.' : 'Jeszcze Cię tam nie było.'), go: ({ p, c, m }) => routeTip(p, c, 'pagorki', m.biome),
+    make: ({ p, r }) => { const list = r.shuffle(P.openBiomes(p, 'pagorki')).sort((a, b) => (p.biomes[a] ?? 0) - (p.biomes[b] ?? 0)); return { target: 1, biome: list[0], was: p.biomes[list[0]] ?? 0 }; },
     value: (m, p) => (fresh(p, m).some(r => r.complete && r.biome === m.biome) ? 1 : 0),
   },
   trasa: {
     scope: 'jazda', yes: true, name: m => `Przejedź moją trasę: ${m.label}`, tip: m => `${BIOMES[m.biome].name}, ${KINDS[m.kind].name.toLowerCase()}, około ${m.min} minut. Wymyśliłam ją specjalnie dla Ciebie.`, go: ({ m }) => ({ type: 'trasa', spec: m.spec }),
     make: ({ p, c, r }) => {
-      const kind = r.pick(c.goal === 'gory' ? ['gory', 'serpentyny', 'wyprawa'] : Object.keys(KINDS)), biome = r.pick(P.openBiomes(p)), min = near5(clamp(c.minutes * r.range(0.8, 1.2), 15, 60));
+      const kind = r.pick(c.goal === 'gory' ? ['gory', 'serpentyny', 'wyprawa'] : Object.keys(KINDS)), biome = r.pick(P.openBiomes(p, kind)), min = near5(clamp(c.minutes * r.range(0.8, 1.2), 15, 60));
       const spec = P.makeSpec(p, { seed: `h${r.int(1296, 46655).toString(36)}`, kind, biome, minutes: min }), route = getRoute(spec);
       return { target: 1, kind, biome, min, spec, key: route.key, label: route.name };
     },
     value: (m, p) => (fresh(p, m).some(r => r.complete && r.route === m.key) ? 1 : 0),
+  },
+  pocztowka: {
+    scope: 'jazda', unit: '', name: m => `Zdobądź ${count(m.target, 'nową pocztówkę', 'nowe pocztówki', 'nowych pocztówek')} z miasta: ${BIOMES[m.city].name}`, tip: () => 'Pocztówkę dostajesz za każdy zabytek mijany po raz pierwszy.',
+    make: ({ p, r }) => { const list = CITIES.filter(id => P.biomeOpen(p, id) && P.cardsOf(p, id).have < P.cardsOf(p, id).all); if (!list.length) return null; const city = r.pick(list), { have, all } = P.cardsOf(p, city); return { target: Math.min(2, all - have), city, base: have }; },
+    value: (m, p) => P.cardsOf(p, m.city).have - m.base, live: (m, l) => l.ride.seen.filter(id => LANDMARKS[id].city === m.city && !l.p.postcards[id]).length / m.target,
+    go: ({ p, c, m }) => ({ type: 'trasa', spec: P.cityRoute(p, m.city, c.minutes) }),
   },
   rewanz: {
     scope: 'jazda', yes: true, hard: true, name: m => `Pobij swój czas: ${m.label}`, tip: m => `Do pobicia jest ${clock(m.best)}. Na trasie zobaczysz ducha swojego rekordu.`, go: ({ m }) => ({ type: 'trasa', spec: specFromKey(m.key) }),
@@ -282,7 +289,7 @@ export const IDEAS = {
   },
 };
 const daysLeft = now => 7 - ((now.getDay() + 6) % 7);
-const routeTip = (p, c, kind, biome = null) => ({ type: 'trasa', spec: P.makeSpec(p, { seed: `z${c.n}${kind[0]}${dayKey().slice(5).replace('-', '')}`, kind, biome: biome ?? P.openBiomes(p)[c.n % P.openBiomes(p).length], minutes: c.minutes }) });
+const routeTip = (p, c, kind, biome = null) => ({ type: 'trasa', spec: P.makeSpec(p, { seed: `z${c.n}${kind[0]}${dayKey().slice(5).replace('-', '')}`, kind, biome: biome ?? P.openBiomes(p, kind)[c.n % P.openBiomes(p, kind).length], minutes: c.minutes }) });
 
 /** Dokłada zadania, aż będą trzy: dwa na jedną jazdę i jedno na tydzień. Każde kolejne powstaje z aktualnych wyników. */
 function fill(p, c, now, others) {
@@ -452,6 +459,7 @@ export function fits(p, m, route) {
   if (['celnie', 'rywal'].includes(m.id)) return false;
   if (m.key) return m.key === route.key;
   if (m.id === 'kraina') return m.biome === route.biome;
+  if (m.id === 'pocztowka') return m.city === route.biome && route.sights.some(q => !p.postcards[q.type]);
   if (m.id === 'wspinaczka') return route.ascent >= m.target;
   if (m.id === 'medal' && m.type === 'podjazd') return route.climbs.length > 0;
   if (m.id === 'medal' && m.type === 'sprint') return route.sprints.length > 0;

@@ -4,6 +4,7 @@
 import { clamp, hash, lerp, noise2, rng } from './util.js';
 import { estimateTime, FLAT } from './physics.js';
 import { SURFACES, figures, planSectors, planViews } from './plan.js';
+import { OWNER_NAMES, PLACE_NAMES, isCity } from './miasta.js';
 
 export const KINDS = {
   plaska: { name: 'Płasko', hint: 'szybko i równo' },
@@ -25,6 +26,10 @@ export const BIOMES = {
   zima: { name: 'Zimowa dolina', level: 7 },
   miasto: { name: 'Nocne miasto', level: 10 },
   sady: { name: 'Kwitnące sady', level: 13 },
+  wroclaw: { name: 'Wrocław', level: 1, city: true },
+  paryz: { name: 'Paryż', level: 1, city: true },
+  nowyjork: { name: 'Nowy Jork', level: 1, city: true },
+  tokio: { name: 'Tokio', level: 1, city: true },
 };
 
 /** Trudność w kolorach szlaków. */
@@ -44,6 +49,7 @@ const PLACES = {
   zima: ['Dolina', 'Przełęcz', 'Lodowiec', 'Trakt', 'Polana'],
   miasto: ['Bulwary', 'Aleja', 'Dzielnica', 'Obwodnica', 'Mosty'],
   sady: ['Sady', 'Ogrody', 'Wzgórza', 'Aleja', 'Dolina'],
+  ...PLACE_NAMES,
 };
 const OWNERS = {
   laki: ['Rudego Lisa', 'Leniwych Bocianów', 'Dzikich Maków', 'Zagubionego Kapelusza', 'Tysiąca Świerszczy', 'Wesołego Młynarza', 'Bosych Stóp', 'Siedmiu Wiatraków'],
@@ -54,6 +60,7 @@ const OWNERS = {
   zima: ['Zorzy Polarnej', 'Skrzypiącego Śniegu', 'Białych Wilków', 'Zamarzniętej Rzeki', 'Lodowych Lampionów', 'Długiej Nocy', 'Śnieżnego Zająca', 'Gorącej Herbaty'],
   miasto: ['Neonowych Kotów', 'Ostatniego Tramwaju', 'Bezsennych Okien', 'Mokrego Asfaltu', 'Elektrycznych Snów', 'Nocnych Kurierów', 'Tysiąca Świateł', 'Pustych Parkingów'],
   sady: ['Różowego Deszczu', 'Pracowitych Pszczół', 'Tysiąca Płatków', 'Pierwszego Pocałunku', 'Śpiewających Szpaków', 'Majowego Poranka', 'Jedwabnych Wstążek', 'Białego Kota'],
+  ...OWNER_NAMES,
 };
 /** Właściciele pasujący do każdej krainy. */
 const ANYONE = ['Zgubionej Pompki', 'Pękniętej Szprychy', 'Wesołego Łańcucha', 'Trzech Kogutów', 'Ostatniego Zakrętu', 'Siódmego Biegu', 'Cichych Hamulców', 'Upartego Osła', 'Drugiego Oddechu', 'Czwartej Kawy', 'Zapomnianej Kanapki', 'Krzywej Korby', 'Szalonego Listonosza', 'Niedzielnych Kolarzy', 'Małych Zwycięstw', 'Wielkiej Pętli', 'Pustego Bidonu', 'Dzielnych Łydek', 'Starej Dętki', 'Dobrych Nóg'];
@@ -115,7 +122,7 @@ export class Route {
     const r = rng(this.seed);
     this.name = `${r.pick(PLACES[spec.biome])} ${r.pick(r() < 0.5 ? OWNERS[spec.biome] : ANYONE)}`;
 
-    const parts = this.rich ? figures(spec.kind, this.length, spec.steep, r) : sections(spec.kind, this.length, spec.steep, r);
+    const parts = this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
     this.#buildProfile(parts, spec);
     if (this.rich) this.#windingPath(parts); else this.#buildPath();
     this.#findSegments(parts, r);
@@ -206,7 +213,7 @@ export class Route {
 
   /** Droga z zakosami na podjazdach i krętymi odcinkami tam, gdzie zaplanowały je figury. */
   #windingPath(parts) {
-    const n = this.n, { kind, biome } = this.spec, city = biome === 'miasto' ? 0.6 : 1;
+    const n = this.n, { kind, biome } = this.spec, city = biome === 'miasto' || isCity(biome) ? 0.6 : 1;
     const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85 }[kind] * city;
     const mask = turn => {
       const a = new Float64Array(n);
