@@ -298,21 +298,49 @@ function rides(app) {
 }
 
 // ---------- garaż ----------
+const ROOMS = [{ id: 'postac', name: 'Postać' }, { id: 'jersey', name: 'Koszulka' }, { id: 'bike', name: 'Rama' }, { id: 'helmet', name: 'Kask' }];
+/** Po lewej kolarz w 3D, po prawej szafa. Każde dotknięcie od razu przebiera model. Rzeczy, których jeszcze nie ma, można przymierzyć. */
 export function garage(app) {
-  const { p } = app, lvl = P.levelOf(p.xp).level;
-  const slot = (id, title) => h('div.sec', h('h2', title), h('div.shop', P.SHOP.filter(i => i.slot === id).map(i => {
-    const own = p.owned.includes(i.id), on = p.kit[id] === i.id, locked = !own && (i.level > lvl || !P.earned(p, i)), poor = !own && p.coins < i.price;
-    return h('button.item', { 'aria-pressed': String(on), disabled: locked || poor, onclick: () => { if (P.buyOrWear(p, i.id)) { if (!own) app.audio.medal(2); app.save(); app.show('garage'); } } },
-      h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', on ? 'na sobie' : own ? 'załóż' : locked ? (i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`) : i.stars ? 'prezent, odbierz' : poor ? `${i.price} dukatów, masz ${p.coins}` : `kup za ${i.price} dukatów`));
-  })));
+  const { p } = app, tried = {}, coins = h('span'), plate = h('div.przymiarka', { hidden: true, role: 'status' }), drawer = h('div.szafa');
+  const view = h('div.pokaz', { role: 'img', tabindex: '0' }, h('p.rada', 'Obróć palcem. Dotknij, żeby zobaczyć z bliska.'), plate);
+  const kit = () => P.kitColors({ ...p, kit: { ...p.kit, ...tried } }), says = i => P.shopItem(i).name.toLowerCase();
+  let room = 'postac';
+  const model = app.stage.garage(view, kit());
+  /** see: część, na którą ma zajrzeć kamera. */
+  const redraw = (see = null) => {
+    const list = [...drawer.querySelectorAll('button')], at = list.indexOf(document.activeElement);
+    coins.textContent = num(p.coins); model.dress(kit(), Boolean(see)); if (see) model.look(see);
+    drawer.replaceChildren(h('div.opts.dzialy', { role: 'group', 'aria-label': 'Co zmieniasz' }, ROOMS.map(o => h('button.opt', { 'aria-pressed': String(o.id === room), onclick: () => { room = o.id; drawer.scrollTop = 0; redraw(); model.look(room); } }, o.name))), room === 'postac' ? looks() : shelf(room));
+    if (at >= 0) drawer.querySelectorAll('button')[at]?.focus({ preventScroll: true });
+    label();
+    const worn = { ...p.kit, ...tried }; view.setAttribute('aria-label', `Model 3D: koszulka ${says(worn.jersey)}, rama ${says(worn.bike)}, kask ${says(worn.helmet)}`);
+  };
   // Wygląd postaci jest za darmo, bo z jednej aplikacji korzysta kilka osób.
-  const wear = (key, v) => { p.look[key] = v; app.save(); app.show('garage'); };
-  const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i) }))));
-  const looks = h('div.sec', h('h2', 'Postać'), h('div.two',
+  const wear = (key, v, see = 'postac') => { p.look[key] = v; app.save(); redraw(see); };
+  const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i, key === 'hair' ? 'wlosy' : 'postac') }))));
+  const looks = () => h('div.stack',
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
-    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v)), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)),
-    options('Wzór koszulki', ['pas', 'dwa kolory', 'ramiona', 'boki'].map((name, id) => ({ id, name })), p.look.design, v => wear('design', v))));
-  return sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), num(p.coins)), h('div.stack', { style: { gap: '2rem' } }, looks, slot('jersey', 'Koszulka'), slot('bike', 'Rama'), slot('helmet', 'Kask')));
+    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
+  const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
+  const from = i => (i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
+  const shelf = slot => h('div.stack', slot === 'jersey' ? options('Wzór', ['pas', 'dwa kolory', 'ramiona', 'boki'].map((name, id) => ({ id, name })), p.look.design, v => wear('design', v, 'jersey')) : null,
+    h('div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
+      const { own, locked } = state(i), trial = tried[slot] === i.id, on = p.kit[slot] === i.id;
+      return h(`button.item${trial ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? trial : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
+        h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', trial ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.stars ? 'prezent, odbierz' : price(i)));
+    })));
+  /** Tabliczka pod modelem: ile kosztuje przymierzana rzecz albo czego do niej brakuje. */
+  const label = () => {
+    const i = tried[room] && P.shopItem(tried[room]); plate.hidden = !i; view.classList.toggle('mierzy', Boolean(i));
+    if (!i) return;
+    const { locked, short } = state(i), buy = () => { if (!P.buyOrWear(p, i.id)) return; delete tried[i.slot]; app.audio.medal(2); app.save(); redraw(i.slot); };
+    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`)),
+      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
+  };
+  redraw();
+  const page = sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), coins), view, drawer);
+  page.classList.add('garaz');
+  return page;
 }
 
 // ---------- ustawienia ----------

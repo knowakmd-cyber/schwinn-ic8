@@ -8,6 +8,7 @@ import { propMaterial, shared } from './materials.js';
 import { model } from './props.js';
 import { Glow } from './poswiata.js';
 import { Zoo } from './zwierzeta.js';
+import { Salon } from './salon.js';
 
 export const CAMERAS = ['Za plecami', 'Blisko', 'Z boku', 'Z lotu ptaka', 'Przed Tobą'];
 const VIEWS = [
@@ -246,6 +247,12 @@ export class Stage {
     this.world.update(cam, pose, this.time);
     this.zoo.update(dt, rider, [rider], cam);
   }
+
+  // ---------- garaż ----------
+  /** Model kolarza w oknie `box`. Scena garażu powstaje przy pierwszym wejściu. */
+  garage(box, kit) { return (this.salon ??= new Salon(this)).open(box, kit); }
+  /** Ostrość garażu. Jedna postać to mało pracy, więc obraz jest ostrzejszy niż na trasie, a pamięć ogranicza liczba pikseli. */
+  sharp() { const w = innerWidth; return Math.min(WIDTHS[this.mode === 'niska' ? 3 : Math.max(5, this.level)] / w, devicePixelRatio || 1, 2, Math.sqrt(2.8e6 / (w * innerHeight))); }
 
   // ---------- konfetti ----------
   #makeConfetti() {

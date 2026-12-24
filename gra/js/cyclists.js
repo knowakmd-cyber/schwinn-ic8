@@ -17,6 +17,9 @@ const BODY = { skin: 0xe8b391, hair: 0x3a2a20, beard: 0, tail: false, accent: 0x
 
 const make = fn => { const b = new Builder(3); fn(b); return b.build(); };
 
+const chin = y => 0.86 + clamp((y + 0.11) * 1.4, 0, 0.2);
+/** Do jakiej wysokości sięga zarost przy kącie a od przodu twarzy: pod ustami, w kącikach, niżej na policzkach i wyżej przy uszach. */
+const whiskers = a => (a < 0.24 ? -0.079 : a < 0.5 ? -0.054 : a < 0.95 ? -0.064 : a < 1.4 ? -0.064 + (a - 0.95) * 0.13 : 0.03);
 /** far: ta sama sylwetka z kilka razy mniejszą liczbą trójkątów, dla kolarzy daleko od kamery. */
 function parts(far) {
   const n = v => (far ? Math.max(4, Math.round(v * 0.55)) : v), blob = (r, d) => ball(r, far ? Math.max(0, d - 1) : d);
@@ -75,12 +78,12 @@ function parts(far) {
   });
   const head = make(b => {
     // Twarz: broda, szczęka, kości policzkowe, czoło pod kaskiem
-    body(b, [[0.046, -0.114, 0.024, 0.032, 0.03], [0.036, -0.098, 0.046, 0.049, 0.062], [0.024, -0.072, 0.064, 0.062, 0.084], [0.013, -0.04, 0.077, 0.071, 0.092], [0.006, 0, 0.083, 0.077, 0.098], [0.002, 0.045, 0.085, 0.079, 0.1], [0, 0.085, 0.07, 0.066, 0.085]], 14,
-      { ...flesh, tint: SKIN, shade: (x, y) => 0.86 + clamp((y + 0.11) * 1.4, 0, 0.2) }, (x, y, z, t, a) => (t < 2.5 && a < 1.8 ? [W, BEARD] : null));
+    body(b, [[0.046, -0.114, 0.024, 0.032, 0.03], [0.036, -0.098, 0.046, 0.049, 0.062], [0.024, -0.072, 0.064, 0.062, 0.084], [0.013, -0.04, 0.077, 0.071, 0.092], [0.006, 0, 0.083, 0.077, 0.098], [0.002, 0.045, 0.085, 0.079, 0.1], [0, 0.085, 0.07, 0.066, 0.085]], 22,
+      { ...flesh, tint: SKIN, sub: 4, shade: (x, y) => chin(y) }, (x, y, z, t, a) => (a < 1.95 && y < whiskers(a) ? [new THREE.Color().setScalar(chin(y)), BEARD] : null)); // jasność jak na skórze, więc bez zarostu nic nie widać
     b.add(blob(0.0135, 1), W, { at: [0.101, -0.022, 0], scale: [1.15, 1, 0.95], tint: SKIN, soft: true, shade: [0.72, 0.98] }); // nos
     if (!far) {
       tube(b, [0.107, -0.024, 0], [0.086, 0.016, 0], 0.0105, 0.007, W, { sides: 6, tint: SKIN, shade: [0.95, 1.05] });
-      b.add(ball(0.02, 1), 0x9c4a40, { at: [0.082, -0.066, 0], scale: [0.45, 0.24, 1.05], soft: true }).add(box(0.004, 0.0035, 0.03), 0xf6efe8, { at: [0.0905, -0.0645, 0] }); // usta
+      b.add(ball(0.02, 1), 0x9c4a40, { at: [0.082, -0.066, 0], scale: [0.45, 0.24, 1.05], soft: true }).add(box(0.004, 0.003, 0.034), 0x5a2723, { at: [0.0903, -0.0655, 0] }); // usta
       b.add(ball(0.022, 1), W, { at: [0.079, -0.053, 0], scale: [0.42, 0.2, 1.1], tint: BEARD, soft: true, shade: [0.72, 0.9] });
     }
     b.add(blob(0.089, 1), W, { at: [-0.024, -0.012, 0], scale: [0.94, 0.98, 0.94], tint: EXTRA, soft: true, shade: [0.75, 1] }); // włosy

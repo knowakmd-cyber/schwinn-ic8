@@ -412,7 +412,9 @@ let last = 0, windAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const ms = now - last; last = now;
-  if (app.covered || document.hidden) return;
+  if (document.hidden) return;
+  if (app.covered) return app.stage.salon?.tick(clamp(ms / 1000, 0.001, 0.1));
+  app.stage.salon?.close();
   const dt = clamp(ms / 1000, 0.001, 0.5), { ride, stage } = app;
   if (ride) {
     // Po przycięciu obrazu fizyka nadrabia w krótkich krokach.

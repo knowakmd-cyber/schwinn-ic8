@@ -215,7 +215,21 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .item .swatch { height: 4rem; background: var(--c); border-radius: .25rem; box-shadow: inset 0 0 0 .1rem rgba(20, 33, 29, .15); }
 .item b { font-size: 1.12rem; } .item small { color: var(--ink-2); font-size: 1rem; }
 .item[aria-pressed="true"] { box-shadow: inset 0 0 0 .22rem var(--ink); }
-.item:disabled { opacity: .5; }
+.item.zamknieta { background: none; box-shadow: inset 0 0 0 .1rem var(--line); }
+.item.proba { box-shadow: inset 0 0 0 .22rem var(--yellow), inset 0 0 0 .32rem var(--ink); }
+
+/* Garaż: w oknie po lewej widać płótno z modelem, a szafa przewija się obok. */
+.garaz { background: none; }
+.garaz > .body { padding: 0; overflow: hidden; display: grid; grid-template: 1fr / 1.08fr 1fr; }
+.pokaz { position: relative; overflow: hidden; cursor: grab; touch-action: none; outline-offset: -.3rem; }
+.pokaz:active { cursor: grabbing; }
+.pokaz::before { content: ""; position: absolute; inset: 0; background: var(--ink); transition: opacity .5s; pointer-events: none; } .pokaz.gotowy::before { opacity: 0; }
+.rada { position: absolute; inset: auto 0 0; padding: 2.6rem 1rem 1.1rem; text-align: center; color: #fff; font-weight: 600; background: linear-gradient(transparent, rgba(16, 27, 24, .72)); pointer-events: none; transition: opacity .4s; } .ruszony .rada, .mierzy .rada { opacity: 0; }
+.przymiarka { position: absolute; inset: auto 1.2rem 1.2rem; display: flex; align-items: center; gap: .7rem; padding: .8rem .9rem .8rem 1.2rem; background: var(--paper); border-radius: .35rem; cursor: default; }
+.przymiarka > span { flex: 1; } .przymiarka b { display: block; font: 700 1.6rem/1.05 var(--head); } .przymiarka small { display: block; font-size: 1.05rem; line-height: 1.25; color: var(--ink-2); }
+.szafa { background: var(--paper); overflow: auto; overscroll-behavior: contain; padding: 0 1.6rem 2rem; display: grid; align-content: start; gap: 1.3rem; }
+.dzialy { position: sticky; top: 0; z-index: 1; background: var(--paper); padding: 1.2rem 0 .9rem; border-bottom: .1rem solid var(--line); flex-wrap: nowrap; } .dzialy .opt { flex: 1 1 auto; justify-content: center; }
+.szafa .shirt { width: 4.6rem !important; height: 3.4rem; }
 
 .form { display: grid; gap: .95rem; max-width: 34rem; }
 .field { display: grid; gap: .35rem; }
@@ -407,6 +421,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
   .aside { justify-self: stretch; width: auto; }
   .top { flex-wrap: wrap; }
   .cols, .cols.wide, .cal { grid-template-columns: 1fr; }
+  .garaz > .body { grid-template: 46% 1fr / 1fr; }
   .trener { grid-template-columns: 1fr; } .scena { position: static; grid-template-columns: 1fr 13rem; align-items: center; } .scena .trenerka { width: 13rem; } .zadania { grid-template-columns: 1fr; }
   .dymek::after { left: auto; right: -1.3rem; bottom: 40%; border-color: transparent transparent transparent var(--field); border-width: .55rem .8rem; }
   .album .cardgrid { grid-template-columns: 1fr 1fr; }
