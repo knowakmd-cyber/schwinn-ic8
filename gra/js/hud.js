@@ -137,7 +137,7 @@ export class Hud {
   }
   /** Podpowiedź trenerki czeka, aż znikną inne komunikaty, a po kilku sekundach przepada. */
   coach(tip, tries = 9, ride = this.ride) {
-    if (this.ride !== ride || this.root.hidden) return;
+    if (this.ride !== ride || this.root.hidden || ride.phase === 'meta') return;
     if (this.toasts.children.length) { if (tries) setTimeout(() => this.coach(tip, tries - 1, ride), 900); return; }
     const t = h('div.toast.halina', figure({ mood: tip.mood, part: 'glowa' }), h('div', tip.text)), sec = 3.5 + tip.text.length / 22;
     t.firstChild.classList.add('gada-chwile');
@@ -205,25 +205,28 @@ export class Hud {
     show(E.goal, Boolean(kind) && ride.phase !== 'meta');
     if (!kind) { this.goalKind = ''; return; }
     if (kind !== this.goalKind) {
-      this.goalKind = kind;
+      this.goalKind = kind; this.green = '';
       E.gHead = h('h2'); E.gRight = h('b'); E.gSay = h('p.say'); E.gNext = h('span.next');
       E.needle = h('i'); E.gBar = h('i');
-      E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? h('div.gauge', E.needle) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
+      E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? (E.gauge = h('div.gauge', E.needle)) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
     }
     const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * ((this.gw ||= E.goal.clientWidth) - 42)).toFixed(0)}px)`; };
+    // Zielone pole pokazuje dokładnie te granice, w których odcinek się liczy.
+    const green = (from, to) => { const key = `${from}/${to}`; if (key === this.green) return; this.green = key; E.gauge.style.setProperty('--od', `${(clamp(from, 0, 1) * 100).toFixed(1)}%`); E.gauge.style.setProperty('--do', `${(clamp(to, 0, 1) * 100).toFixed(1)}%`); };
     const { me } = ride;
     if (kind === 'moc') {
       put(E.gHead, `${t.label}: ${num(t.watts)} W`); put(E.gRight, clock(Math.max(0, t.left)));
-      const r = me.power / t.watts;
-      needle(0.5 + (r - 1) * 1.2);
-      const low = r < 0.9, high = r > 1.12, cad = t.cad ?? 84, want = this.knob?.need(t.watts, cad), more = this.turn('Dokręć opór', t.watts, cad), less = this.turn('Zmniejsz opór', t.watts, cad);
+      const r = me.power / t.watts, [lo, hi] = t.band, place = v => 0.5 + (v - 1) * 1.2;
+      needle(place(r)); green(place(lo), place(hi));
+      const low = r < lo, high = r > hi, cad = t.cad ?? 84, want = this.knob?.need(t.watts, cad), more = this.turn('Dokręć opór', t.watts, cad), less = this.turn('Zmniejsz opór', t.watts, cad);
       put(E.gSay, a?.type === 'zajac' ? (a.s - me.s > 22 ? 'Zając ucieka, przyspiesz' : low ? 'Trochę mocniej' : 'Świetnie, zbieraj dukaty')
-        : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : 'Dobrze, trzymaj tak');
+        : ride.mode === 'test' && ride.under > 3 ? `Moc za niska, koniec testu za ${Math.max(1, Math.ceil(12 - ride.under))} s`
+        : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : hi > 2 ? 'Tak jest, do końca!' : 'Dobrze, trzymaj tak');
       const next = ride.steps?.[ride.stepIndex + 1];
       put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${this.knob ? '' : `${next.label}, `}${num(ride.goalOf(next))} W${this.setting(ride.goalOf(next), next.cad)}` : t.cad ? `kadencja ok. ${t.cad}` : '');
     } else if (kind === 'mlynek') {
       put(E.gHead, `Młynek: ${a.cad} obr./min`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
-      needle(0.5 + (me.cadence - a.cad - 4) / 40);
+      needle(0.5 + (me.cadence - a.cad - 4) / 40); green(0.4, 1);
       put(E.gSay, me.cadence >= a.cad ? 'Dobrze, trzymaj tak' : 'Mniejszy opór, szybsze nogi');
     } else if (kind === 'kontra') {
       const gap = a.rider.s - me.s;

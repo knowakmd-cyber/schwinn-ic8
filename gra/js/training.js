@@ -23,22 +23,22 @@ export const LADDERS = {
     make: ([n, cad], max) => [step(4, 0.5, 'Rozgrzewka', 80), ...repeat(cut(n, max), step(1.5, 0.62, 'Szybciej', cad), step(1, 0.62, 'Jeszcze szybciej', cad + 10), step(2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 78)],
   },
   tempo: {
-    focus: 'Wytrzymałość', zone: 3, why: 'Dłuższe odcinki z wyraźnym, ale znośnym wysiłkiem.', name: ([n, m]) => `Tempo ${n} × ${m}`,
+    focus: 'Wytrzymałość', zone: 3, why: 'Dłuższe odcinki z wyraźnym, ale znośnym wysiłkiem.', name: ([n, m]) => `Tempo ${n} × ${m} min`,
     rungs: [[2, 5], [3, 5], [3, 6], [2, 10], [3, 8], [2, 12], [3, 10], [2, 15], [3, 12], [2, 20]],
     make: ([n, m], max) => [step(5, 0.55, 'Rozgrzewka', 85), ...repeat(cut(n, max), step(m, m > 9 ? 0.84 : 0.82, 'Tempo', 88), step(m > 9 ? 3 : 2, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
   },
   podjazdy: {
-    focus: 'Siła', zone: 3, why: 'Większy opór i spokojniejsze obroty, jak na długim podjeździe w siodle.', name: ([n, m]) => `Podjazdy ${n} × ${m}`,
+    focus: 'Siła', zone: 3, why: 'Większy opór i spokojniejsze obroty, jak na długim podjeździe w siodle.', name: ([n, m]) => `Podjazdy ${n} × ${m} min`,
     rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [5, 5], [4, 7], [3, 10], [4, 8], [5, 8]],
     make: ([n, m], max) => [step(6, 0.55, 'Rozgrzewka', 85), ...repeat(cut(n, max), step(m, 0.88, 'Pod górę', 70), step(m > 5 ? 3 : 2, 0.5, 'Odpocznij', 85)), step(3, 0.45, 'Schłodzenie', 80)],
   },
   prog: {
-    focus: 'Próg (FTP)', zone: 4, why: 'Jazda na granicy możliwości przez kilka minut. Najszybciej podnosi FTP.', name: ([n, m]) => `Progi ${n} × ${m}`,
+    focus: 'Próg (FTP)', zone: 4, why: 'Jazda na granicy możliwości przez kilka minut. Najszybciej podnosi FTP.', name: ([n, m]) => `Progi ${n} × ${m} min`,
     rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [3, 8], [4, 6], [3, 10], [4, 8], [3, 12]],
     make: ([n, m], max) => [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.85, 'Przetarcie', 90), step(1, 0.5, 'Odpocznij', 80), ...repeat(cut(n, max), step(m, m > 7 ? 0.95 : m > 4 ? 0.96 : 0.98, 'Próg', 90), step(m > 7 ? 4 : m > 4 ? 3 : 2.5, 0.5, 'Odpocznij', 80)), step(3, 0.45, 'Schłodzenie', 80)],
   },
   vo2: {
-    focus: 'Moc tlenowa', zone: 5, why: 'Krótkie mocne odcinki z równie długim odpoczynkiem.', name: ([n, m]) => (m === 1 ? `Minutówki ${n} × 1` : `Interwały ${n} × ${dec(m)}`),
+    focus: 'Moc tlenowa', zone: 5, why: 'Krótkie mocne odcinki z równie długim odpoczynkiem.', name: ([n, m]) => (m === 1 ? `Minutówki ${n} × 1 min` : `Interwały ${n} × ${dec(m)} min`),
     rungs: [[5, 1, 1.15], [6, 1, 1.17], [8, 1, 1.17], [5, 2, 1.1], [10, 1, 1.17], [6, 2, 1.12], [5, 2.5, 1.12], [5, 3, 1.1], [6, 3, 1.1], [5, 4, 1.08]],
     make: ([n, m, pct], max) => [step(6, 0.55, 'Rozgrzewka', 85), step(1, 0.9, 'Przetarcie', 95), step(1.5, 0.5, 'Odpocznij', 80), ...repeat(cut(n, max), step(m, pct, 'Mocno', 95), step(m, 0.48, 'Odpocznij', 80)), step(4, 0.45, 'Schłodzenie', 80)],
   },

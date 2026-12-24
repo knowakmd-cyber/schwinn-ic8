@@ -3,7 +3,7 @@
 import { clamp, dayKey, num } from './util.js';
 import { h, meter, stepper } from './ui.js';
 import { workoutById, workoutSeconds } from './training.js';
-import { HRV, current, fit, judge, mayAdd } from './gotowosc.js';
+import { FEEL, HRV, current, fit, judge, knows, mayAdd } from './gotowosc.js';
 import { dialog, options, sheet, stepBars } from './screens.js';
 import * as P from './profile.js';
 
@@ -68,9 +68,12 @@ export function before(app, cfg) {
     const set = part => { put(part); draw(); };
     // Przy samej liczbie lewa strona zostaje na miejscu, żeby działało przytrzymanie przycisku.
     const step = d => { put({ battery: clamp((r?.battery ?? 50 - d) + d, 5, 100) }); value.textContent = String(r.battery); right.replaceChildren(...plan().filter(Boolean)); };
+    const feel = options('Jak się dziś czujesz?', FEEL.map((name, id) => ({ id, name })), r?.feel ?? null, v => set({ feel: v }));
     return [
-      h('div.pick', h('span', 'Body Battery z zegarka'), stepper(value, d => step(d * 5), { big: true })),
+      link ? null : feel,
+      h('div.pick', h('span', link ? 'Body Battery z zegarka' : 'Body Battery, jeśli masz zegarek Garmin'), stepper(value, d => step(d * 5), { big: true })),
       options('Stan HRV', [{ id: null, name: 'Nie wiem' }, { id: 'BALANCED', name: 'Zrównoważony' }, { id: 'UNBALANCED', name: 'Niezrównoważony' }, { id: 'LOW', name: 'Niski lub słaby' }], r?.hrv?.status ?? null, v => set({ hrv: v ? { status: v } : null })),
+      link ? feel : null,
       h('div.actions', link ? h('button.btn', { onclick: load }, 'Pobierz z zegarka') : h('button.btn', { onclick: () => app.show('watch') }, 'Połącz zegarek Garmin'), h('button.btn', { onclick: () => { p.settings.check = false; app.save(); app.startRide({ ...cfg, level: 2 }); } }, 'Nie pytaj więcej')),
     ];
   }
@@ -86,8 +89,8 @@ export function before(app, cfg) {
     right.replaceChildren(...plan().filter(Boolean));
   }
   function plan() {
-    const known = r && (r.battery !== null || r.hrv), v = known ? judge(r) : null;
-    const head = v ? h('div.sec', h('h2', v.name), h('p', v.why)) : h('div.sec', h('h2', busy ? 'Chwila…' : 'Ile masz dziś sił?'), h('p', busy ? 'Za moment dopasuję trening.' : 'Podaj Body Battery, a trening dopasuje się do tego, co dziś dasz radę zrobić.'));
+    const v = knows(r) ? judge(r) : null;
+    const head = v ? h('div.sec', h('h2', v.name), h('p', v.why)) : h('div.sec', h('h2', busy ? 'Chwila…' : 'Ile masz dziś sił?'), h('p', busy ? 'Za moment dopasuję trening.' : 'Powiedz, jak się czujesz, a trening dopasuje się do tego, co dziś dasz radę zrobić.'));
     if (test) {
       const easy = v && v.level < 2, instead = easy && fit(workoutById('baza'), v.level);
       return [head, easy ? h('p.note', 'Test na zmęczonych nogach pokaże mniej, niż naprawdę potrafisz, i ustawi za łatwe treningi.') : null, h('div.actions',
@@ -140,5 +143,5 @@ export function watch(app) {
       h('div.actions', h('button.btn.main', { onclick: check, disabled: Boolean(app.demo) }, 'Sprawdź i zapisz'), saved ? h('button.btn.warn', { onclick: drop }, 'Odłącz zegarek') : null),
       state,
       options('Pytaj o siły przed treningiem', [{ id: true, name: 'Tak' }, { id: false, name: 'Nie' }], p.settings.check, v => { p.settings.check = v; app.save(); app.show('watch'); }),
-      h('p', { style: { color: 'var(--ink-2)' } }, 'Bez połączenia też się da: przed treningiem wpiszesz Body Battery ręcznie. Odczyty zostają tylko na tym urządzeniu.'))));
+      h('p', { style: { color: 'var(--ink-2)' } }, 'Bez połączenia też się da: przed treningiem powiesz, jak się czujesz, albo wpiszesz Body Battery ręcznie. Odczyty zostają tylko na tym urządzeniu.'))));
 }

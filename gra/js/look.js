@@ -190,7 +190,7 @@ export function lookFor(biome, aura = 'dzien') {
     ambient: { sky: 0xc6d4e0, ground: mix(ambient.ground, 0x6f7a78, 0.4), power: ambient.power * 1.15 }, fog: [24, 460], haze: 0.4, wet: 1.5, rain: 1, dust: { kind: 'deszcz', color: 0xdfe9f2, n: 460 } };
   if (aura === 'tecza') return { ...L,
     sky: { ...sky, top: mix(sky.top, 0x3f6488, 0.5), mid: mix(sky.mid, 0xa4c2d6, 0.5), clouds: 0.6 }, sun: { color: 0xffe9c0, power: sun.power, az: 2.9, alt: 0.4 }, wet: 1, rain: 0.8, rainbow: 1 };
-  if (aura === 'slonce') return { ...L,
+  if (aura === 'slonce') return { ...L, lamps: null, // w pełnym słońcu latarnie nie świecą
     sky: { top: 0x2a6cc4, mid: 0x9ccdf2, low: 0xeaf3fb, clouds: 0.36 }, sun: { color: 0xfff3dc, power: 3.1, az: 0.9, alt: 0.5 }, ambient: { sky: 0xcfe0ff, ground: 0xb0bede, power: 1.75 }, dust: { ...L.dust, n: 90 } };
   if (aura === 'zamiec') return { ...L,
     sky: { top: 0x8794b4, mid: 0xb4bfd6, low: 0xd3dbea, clouds: 1 }, sun: { color: 0xeaf0ff, power: 1.1, az: 0.6, alt: 0.6 }, ambient: { sky: 0xd2dcf2, ground: 0xb4bfdc, power: 2.1 }, fog: [10, 300], haze: 0.45, dust: { ...L.dust, n: 620, speed: [7, -2.4, 1.6] } };

@@ -3,7 +3,7 @@
 // oddech i machanie robi wtedy sama karta graficzna, a przerysowuje się tylko mrugnięcie i ruch ust.
 
 import { count, num, plural } from './util.js';
-import { h, icon, lineChart, meter } from './ui.js';
+import { h, icon, lineChart, meter, tidy } from './ui.js';
 import { workoutById, workoutSeconds } from './training.js';
 import { GOALS, MINUTES, PHASES, SKILLS, another, asTip, coach, cycleGoal, fitness, hello, insights, kindName, sessions, swap, tasks, today, weekPlan } from './trener.js';
 import { options, sheet, shortDay, stepBars } from './screens.js';
@@ -122,7 +122,8 @@ function live(box) {
 
 /** Tekst w dymku pojawia się literka po literce, a Halina rusza ustami. Miejsce na cały tekst jest zajęte od razu. */
 let spoken = '';
-export function speech(who, text, { again = false } = {}) {
+export function speech(who, words, { again = false } = {}) {
+  const text = tidy(words);
   const seen = h('span'), rest = h('span.reszta', text), line = h('p.mowa', { 'aria-label': text }, seen, rest);
   if (still() || (text === spoken && !again)) { seen.textContent = text; rest.textContent = ''; return line; }
   spoken = text;

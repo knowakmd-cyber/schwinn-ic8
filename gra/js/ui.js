@@ -3,6 +3,9 @@
 import { clamp, clock, lerp, num } from './util.js';
 import { LOOK } from './look.js';
 
+/** Krótkie słowa nie zostają na końcu wiersza, a liczba nie rozstaje się ze swoją jednostką. */
+export const tidy = text => text.replace(/(^|[\s(„])([aiouwz]) (?=\S)/gi, '$1$2\u00a0').replace(/(\d) (?=(?:minut\p{L}?|km|m|W|min|s|h|kg|ms|obr|kcal|pkt)(?![\p{L}\d]))/gu, '$1\u00a0').replace(/\bok\. (?=\d)/g, 'ok.\u00a0').replace(/ × (?=\d)/g, '\u00a0×\u00a0');
+
 /** h('button.btn.main', { onclick }, 'Jedź') */
 export function h(spec, props, ...kids) {
   if (props === null || typeof props !== 'object' || props instanceof Node || Array.isArray(props)) { kids.unshift(props); props = {}; }
@@ -16,7 +19,7 @@ export function h(spec, props, ...kids) {
     else if (k in el && typeof v !== 'string') el[k] = v;
     else el.setAttribute(k, v);
   }
-  for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(typeof kid === 'string' ? tidy(kid) : kid);
   return el;
 }
 
@@ -188,7 +191,7 @@ function withTip(box, svg, W, points, show) {
 const table = (head, rows) => h('details', h('summary', 'Pokaż liczby'), h('table', h('thead', h('tr', head.map((t, i) => h(i ? 'th.r' : 'th', t)))), h('tbody', rows.map(r => h('tr', r.map((t, i) => h(i ? 'td.r' : 'td', t)))))));
 
 /** Linia w czasie: points [{ label, value }] */
-export function lineChart(points, { unit, digits = 0, label, head = 'Data' }) {
+export function lineChart(points, { unit, digits = 0, label, head = 'Data', ticks = 0 }) {
   const W = 640, H = 250, pad = { l: 46, r: 58, t: 22, b: 30 };
   const vs = points.map(p => p.value), min = Math.min(...vs), max = Math.max(...vs), room = Math.max((max - min) * 0.25, max * 0.06);
   const { svg, Y } = frame(W, H, Math.max(0, min - room), max + room, pad, unit);
@@ -197,8 +200,9 @@ export function lineChart(points, { unit, digits = 0, label, head = 'Data' }) {
   const at = points.map((p, i) => ({ ...p, x: X(i), y: Y(p.value), base: H - pad.b }));
   svg.append(s('path', { d: at.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(''), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
   at.forEach((p, i) => { if (at.length <= 14 || i === at.length - 1) svg.append(s('circle', { cx: p.x, cy: p.y, r: 4.5, fill: 'var(--series-1)', stroke: '#fff', 'stroke-width': 2 })); });
-  const every = Math.ceil(at.length / 6);
-  at.forEach((p, i) => { if ((at.length - 1 - i) % every === 0) svg.append(s('text', { x: p.x, y: H - 9, 'text-anchor': 'middle' }, p.label)); });
+  // ticks: co który punkt podpisać, licząc od początku. Bez tego podpisy liczą się od ostatniego punktu.
+  const every = ticks || Math.ceil(at.length / 6);
+  at.forEach((p, i) => { if ((ticks ? i : at.length - 1 - i) % every === 0) svg.append(s('text', { x: p.x, y: H - 9, 'text-anchor': 'middle' }, p.label)); });
   const last = at.at(-1);
   svg.append(s('text', { x: last.x + 10, y: last.y + 5, class: 'val' }, num(last.value, digits)));
   return h('div', withTip(h('div.chart'), svg, W, at, p => `${head === 'Data' ? '' : `${head} `}${p.label}: ${num(p.value, digits)} ${unit}`), table([head, unit], points.map(p => [p.label, num(p.value, digits)])));

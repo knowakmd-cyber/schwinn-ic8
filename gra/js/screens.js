@@ -10,7 +10,7 @@ import { album, postcards } from './pocztowki.js';
 import { auraName } from './look.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
-import { current, fit, judge, mayAdd } from './gotowosc.js';
+import { current, fit, judge, knows, mayAdd } from './gotowosc.js';
 import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
 import { MEDALS } from './ride.js';
@@ -66,7 +66,7 @@ export function welcome(app, { more = false } = {}) {
     h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
       more ? h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Nowa osoba'), h('p', { style: { marginTop: '.6rem' } }, 'Będzie mieć osobną historię, poziom, ligę i trasy. Kalibracja oporu jest wspólna, bo rower jest ten sam.'))
         : h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
-      h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', oninput: e => { f.name = e.target.value.trim(); } })),
+      h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', enterkeyhint: 'done', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
       h('p.small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.'),
       h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals),
@@ -76,7 +76,7 @@ export function welcome(app, { more = false } = {}) {
 
 // ---------- ekran główny ----------
 export function home(app) {
-  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = pickToday(p, now), body = current(p), fresh = body && judge(body);
+  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = pickToday(p, now), body = current(p), fresh = knows(body) ? judge(body) : null;
   const daily = getRoute(P.routeOfDay(p, now)), week = weekKey(now);
   const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now);
   const stage = nextStage(p), table = P.leagueTable(p), raced = Object.keys(p.league.stages).length;
@@ -107,7 +107,7 @@ export function home(app) {
 /** Siły na dziś. Zegarek należy do wybranej osoby, więc jego dane pobierają się zaraz po wyborze profilu. */
 function shapePlate(app, body, fresh) {
   if (app.reading?.p === app.p) return h('div.plate.shape', { role: 'status' }, h('span.num', '…'), h('span', h('b', 'Pobieram dane z zegarka'), h('small', 'Zaraz dopasuję do nich trening.')));
-  if (!fresh) return app.trouble && !app.demo && P.watch() ? h('button.plate.shape', { onclick: () => { app.syncAt = 0; app.sync(true); app.show('home'); } }, h('span.num', '!'), h('span', h('b', 'Nie mam danych z zegarka'), h('small', `${app.trouble} Dotknij, żeby spróbować ponownie.`))) : null;
+  if (!fresh || (body.battery === null && !body.hrv)) return app.trouble && !app.demo && P.watch() ? h('button.plate.shape', { onclick: () => { app.syncAt = 0; app.sync(true); app.show('home'); } }, h('span.num', '!'), h('span', h('b', 'Nie mam danych z zegarka'), h('small', `${app.trouble} Dotknij, żeby spróbować ponownie.`))) : null;
   return h('button.plate.shape', { onclick: () => app.show('watch') }, h('span.num', body.battery === null ? '–' : String(body.battery)), h('span', h('b', fresh.name), h('small', `Body Battery o ${new Date(body.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`)));
 }
 /** Siedem dni bieżącego tygodnia. Dotknięcie otwiera kalendarz. */
@@ -234,7 +234,7 @@ function fitness(app) {
       box('FTP w czasie', null, p.ftpHistory.length ? lineChart(p.ftpHistory.slice(-24).map(f => ({ label: shortDay(f.day), value: f.ftp })), { unit: 'W', label: 'FTP w czasie' }) : h('p.empty', 'Pierwszy punkt pojawi się po teście poziomu.')),
       box('Minuty w tygodniu', 'Ptaszek oznacza osiągnięty cel tygodnia.', barChart(weeks, { unit: 'min', label: 'Minuty jazdy w kolejnych tygodniach' })),
       box('Najlepsza moc', 'Ile watów udało się utrzymać przez dany czas.', p.rides.length ? pairChart(['5 s', '1 min', '5 min', '20 min'], windows.map(w => p.bests[w]?.v ?? 0), windows.map(w => Math.max(0, ...recent.map(r => r[`p${w}`] ?? 0))), { unit: 'W', names: ['Rekord', 'Ostatnie 28 dni'], label: 'Najlepsza moc dla różnych czasów' }) : h('p.empty', 'Wykres powstanie po pierwszej jeździe.')),
-      box('Waty na uderzenie serca', 'Gdy linia rośnie, ta sama moc kosztuje Cię mniej wysiłku.', heart.length > 2 ? lineChart(heart.map(r => ({ label: shortDay(r.day), value: r.eff })), { unit: 'W/ud.', digits: 2, label: 'Waty na uderzenie serca' }) : h('p.empty', 'Potrzebne są co najmniej trzy jazdy po 15 minut z czujnikiem tętna. Podłączysz go w ustawieniach.'))),
+      box('Waty na uderzenie serca', 'Gdy linia rośnie, ta sama moc kosztuje Cię mniej wysiłku.', heart.length > 2 ? lineChart(heart.map(r => ({ label: shortDay(r.day), value: r.eff })), { unit: 'W', digits: 2, label: 'Waty na uderzenie serca' }) : h('p.empty', 'Potrzebne są co najmniej trzy jazdy po 15 minut z czujnikiem tętna. Podłączysz go w ustawieniach.'))),
     h('p.note', 'Rower sam szacuje moc, więc porównuj się przede wszystkim ze sobą, a nie z wynikami z innych rowerów.'));
 }
 function badges(p) {
@@ -351,6 +351,7 @@ const WINDOW = { 5: '5 sekund', 60: '1 minutę', 300: '5 minut', 1200: '20 minut
 export function summary(app, out, { recovered = false } = {}) {
   const { p } = app, { ride, result } = out, wins = [], win = (art, title, note) => wins.push(h('div.win', art, h('div', h('b', title), h('small', note))));
   if (out.ftp) win(pin('strzalka', out.ftp.after > out.ftp.before ? 3 : 1), `FTP: ${num(out.ftp.after)} W`, out.ftp.first && out.ftp.source === 'test' ? 'To Twój punkt wyjścia. Rywale i treningi już się dopasowały.' : out.ftp.after === out.ftp.before ? 'Tyle samo co poprzednio' : `${out.ftp.after > out.ftp.before ? '+' : '−'}${num(Math.abs(out.ftp.after - out.ftp.before))} W względem poprzedniej wartości`);
+  if (out.league) { const i = out.league.findIndex(r => r.me), n = Object.keys(p.league.stages).length; win(pin('puchar', 3), `Liga: ${i + 1}. miejsce`, `${count(out.league[i].points, 'punkt', 'punkty', 'punktów')} po ${n} z ${P.STAGES.length} etapów`); }
   for (const b of out.badges) win(pin(b.badge.icon, b.tier), `${b.title} ${P.TIERS[b.tier - 1]}`, 'Nowa odznaka');
   for (const r of out.records) win(pin('zegar', 3), r.kind === 'moc' ? `Rekord mocy: ${num(r.value)} W` : `Rekord: ${r.name}`, r.kind === 'moc' ? `Przez ${WINDOW[r.window]}, poprzednio ${num(r.before)} W` : `${clock(r.value)}, poprzednio ${clock(r.before)}`);
   for (const n of out.news) n.kind === 'komplet' ? win(pin('pocztowka', 5), `Komplet: ${n.name}`, 'Wszystkie pocztówki z tego miasta') : n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
@@ -371,7 +372,7 @@ export function summary(app, out, { recovered = false } = {}) {
   const trace = powerTrace(result.samples);
   const again = () => app.startRide(app.last);
   return h('section.sum',
-    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
+    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
@@ -390,7 +391,8 @@ function lead(p, out) {
 }
 function powerTrace(samples) {
   if (samples.length < 60) return null;
-  const size = Math.max(10, Math.ceil(samples.length / 60)), pts = [];
-  for (let i = 0; i + size / 2 < samples.length; i += size) { const part = samples.slice(i, i + size); pts.push({ label: clock(samples[i].t), value: part.reduce((a, s) => a + s.p, 0) / part.length }); }
-  return lineChart(pts, { unit: 'W', label: 'Moc podczas jazdy' });
+  // Punkty i podpisy osi wypadają na okrągłych minutach.
+  const size = [10, 15, 20, 30, 60, 120].find(k => samples.length / k <= 60) ?? 300, mark = [60, 120, 300, 600, 1200, 1800].find(k => k % size === 0 && samples.length / k <= 7) ?? 3600, pts = [];
+  for (let i = 0; i + size / 2 < samples.length; i += size) { const part = samples.slice(i, i + size); pts.push({ label: clock(i), value: part.reduce((a, s) => a + s.p, 0) / part.length }); }
+  return lineChart(pts, { unit: 'W', label: 'Moc podczas jazdy', head: 'Czas', ticks: mark / size });
 }

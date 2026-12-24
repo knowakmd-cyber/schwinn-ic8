@@ -5,11 +5,16 @@ import { clamp, count, dayKey, lerp } from './util.js';
 import { trainingLoad, workoutById } from './training.js';
 
 export const LEVELS = ['Dzień na odpoczynek', 'Dziś lżej', 'Siły w normie', 'Dobry dzień na mocną jazdę'];
+/** Samopoczucie do wyboru, gdy ktoś nie ma zegarka. Numer to od razu poziom sił. */
+export const FEEL = ['Bez sił', 'Zmęczenie', 'Normalnie', 'Świetnie'];
 export const HRV = { BALANCED: 'zrównoważony', UNBALANCED: 'niezrównoważony', LOW: 'niski', POOR: 'słaby' };
 const FRESH = 3 * 3600e3;
 
 /** Odczyt sprzed kilku godzin nic już nie mówi o tym, ile sił jest teraz. */
 export const current = (p, now = Date.now()) => (p.shape && now - p.shape.at < FRESH && dayKey(new Date(p.shape.at)) === dayKey(new Date(now)) ? p.shape : null);
+
+/** Czy odczyt mówi cokolwiek o siłach. */
+export const knows = r => Boolean(r && ((r.battery !== null && r.battery !== undefined) || r.hrv || r.feel !== undefined));
 
 /** Body Battery spada przez cały dzień, więc rano wymagamy więcej niż wieczorem. */
 export function enough(at) {
@@ -24,6 +29,10 @@ export function judge(r) {
   if (battery !== null && battery !== undefined) {
     level = battery >= need + 15 ? 3 : battery >= need ? 2 : battery >= need - 15 ? 1 : 0;
     why.push(`Body Battery ${battery} to ${['bardzo mało', 'niewiele', 'w sam raz', 'dużo'][level]} jak na tę porę dnia.`);
+    if (r.feel < 2 && r.feel < level) { level = r.feel; why.push('Czujesz się jednak słabiej, a to ważniejsze niż liczby.'); }
+  } else if (r.feel !== undefined) {
+    level = r.feel;
+    why.push(['Bez sił najlepiej odpocząć albo pokręcić całkiem lekko.', 'Na zmęczone nogi najlepsza jest krótsza i lżejsza jazda.', 'Jedziesz według planu.', 'Dobry dzień, żeby dać z siebie trochę więcej.'][level]);
   }
   // Mocne odcinki tylko wtedy, gdy średnia HRV z tygodnia mieści się w Twojej normie.
   if (hrv?.status === 'LOW' || hrv?.status === 'POOR') { level = Math.min(level - 1, 1); why.push(`Stan HRV jest ${HRV[hrv.status]}, więc ciało jeszcze się regeneruje.`); }
@@ -57,15 +66,17 @@ export function fit(w, level, { bonus = false } = {}) {
   if (level === 3) {
     if (!set || !hard) return { ...w, change: null };
     const times = set.times + (set.times > 6 ? 2 : 1);
-    return { ...w, steps: repeatTo(w.steps, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}, moc bez zmian.` };
+    return { ...w, name: renamed(w, set, times), steps: repeatTo(w.steps, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}, moc bez zmian.` };
   }
   const softer = hard ? w.steps.map(s => (s.pct > 0.75 ? { ...s, pct: Math.round(s.pct * 92) / 100 } : s)) : w.steps;
   if (set) {
     const times = Math.max(2, Math.round(set.times * 0.67));
-    return { ...w, steps: repeatTo(softer, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}${hard ? ', a mocne odcinki lżejsze o 8%' : ''}.` };
+    return { ...w, name: renamed(w, set, times), steps: repeatTo(softer, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}${hard ? ', a mocne odcinki lżejsze o 8%' : ''}.` };
   }
   return { ...w, steps: softer.map(s => (s.sec >= 240 && !isWarm(s) ? { ...s, sec: Math.round((s.sec * 0.75) / 30) * 30 } : s)), change: hard ? 'Krótsze odcinki, a mocne lżejsze o 8%.' : 'Krótsze odcinki, to samo spokojne tempo.' };
 }
+/** Liczba powtórzeń w nazwie idzie za skróconym albo wydłużonym planem. */
+const renamed = (w, set, times) => w.name.replace(`${set.times} ×`, `${times} ×`);
 const repeatTo = (steps, { from, size, times }, n) => [...steps.slice(0, from), ...Array.from({ length: n }, () => steps.slice(from, from + size)).flat(), ...steps.slice(from + size * times)];
 
 /** Dokładamy tylko osobom, które już jeżdżą, i nie po cięższym tygodniu. */

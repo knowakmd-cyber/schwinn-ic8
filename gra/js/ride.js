@@ -18,6 +18,10 @@ export const BOOSTS = {
 };
 
 const DRAFT_NEAR = 0.9, DRAFT_FAR = 9;
+/** Granice mocy, w których krok się liczy, jako ułamek celu. Lekki krok ma szersze, a sprint nie ma górnej. */
+const band = st => (st.warm || (st.pct ?? 1) < 0.6 ? [0.75, 1.3] : [0.9, st.pct > 1.4 ? 9 : 1.15]);
+/** Dopuszczalna odchyłka w zadaniu „Równe tempo”, w watach. */
+const slack = watts => Math.max(10, watts * 0.08);
 
 export class Ride {
   /**
@@ -51,7 +55,7 @@ export class Ride {
     this.minute = { sum: 0, buf: [], best: 0 };
     this.stepIndex = -1; this.stepLeft = 0; this.hit = 0; this.judged = 0;
     this.ease = 1;           // trener może złagodzić dalsze mocne odcinki
-    this.under = 0;
+    this.under = 0; this.short = 0; this.over = 0; // sekundy poniżej i powyżej celu
     this.told = new Set();
     this.seen = [];          // zabytki minięte na tej trasie
     this.segments = route.segments; // układane raz, bo sprawdzamy je w każdym kroku
@@ -109,11 +113,11 @@ export class Ride {
   /** Cel mocy dla bieżącej chwili albo null, gdy jedziesz, jak chcesz. */
   get target() {
     const st = this.steps?.[this.stepIndex];
-    if (st) return { watts: this.goalOf(st), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm };
+    if (st) return { watts: this.goalOf(st), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm, band: band(st) };
     const a = this.active;
-    if (a?.type === 'zajac') return { watts: a.watts, label: 'Zając', left: a.left };
-    if (a?.type === 'rowno') return { watts: a.watts, label: 'Równe tempo', left: Math.min(a.left, a.sec) };
-    if (a?.type === 'zrywy' && a.on) return { watts: a.watts, label: `Zryw ${a.n} z 3`, left: a.wait, cad: 100 };
+    if (a?.type === 'zajac') return { watts: a.watts, label: 'Zając', left: a.left, band: [0.9, 9] };
+    if (a?.type === 'rowno') return { watts: a.watts, label: 'Równe tempo', left: Math.min(a.left, a.sec), band: [1 - slack(a.watts) / a.watts, 1 + slack(a.watts) / a.watts] };
+    if (a?.type === 'zrywy' && a.on) return { watts: a.watts, label: `Zryw ${a.n} z 3`, left: a.wait, cad: 100, band: [0.9, 9] };
     return null;
   }
 
@@ -360,10 +364,9 @@ export class Ride {
     if (this.mode === 'trening') {
       const settled = st.sec - this.stepLeft > (st.sec > 30 ? 8 : 3); // czas na zmianę oporu
       if (settled) {
-        const easy = (st.pct ?? 1) < 0.6;
-        const ok = p >= goal * (easy ? 0.75 : 0.9) && p <= goal * (easy ? 1.3 : st.pct > 1.4 ? 9 : 1.15);
+        const [lo, hi] = band(st), ok = p >= goal * lo && p <= goal * hi;
         this.judged += dt;
-        if (ok) { this.hit += dt; this.xp += dt * 0.12; }
+        if (ok) { this.hit += dt; this.xp += dt * 0.12; } else if (p < goal) this.short += dt; else this.over += dt;
         this.onTarget = ok;
       }
     } else if (!st.warm) {
@@ -474,7 +477,7 @@ export class Ride {
     } else if (a.type === 'mlynek') {
       if (live && this.input.cadence >= a.cad) a.ok += dt;
     } else if (a.type === 'rowno') {
-      if (live && Math.abs(me.power - a.watts) <= Math.max(10, a.watts * 0.08)) a.ok += dt;
+      if (live && Math.abs(me.power - a.watts) <= slack(a.watts)) a.ok += dt;
     } else if (a.type === 'zrywy') {
       a.wait -= dt;
       // Pierwsze dwie sekundy to rozpęd, więc się nie liczą.
@@ -545,6 +548,7 @@ export class Ride {
       xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
       accuracy: this.judged > 20 ? this.hit / this.judged : null, rampMinute: this.mode === 'test' ? this.minute.best : null,
+      miss: this.over > this.short * 1.5 ? 'mocno' : this.short > this.over * 1.5 ? 'slabo' : 'nierowno', // w którą stronę uciekała moc
       eased: this.ease < 1, sights: this.seen, samples: this.samples,
     };
   }

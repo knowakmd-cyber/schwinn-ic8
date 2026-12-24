@@ -239,7 +239,7 @@ const app = {
     }
     const { p } = this, rider = { ftp: p.ftp, mass: P.massOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
-    if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check) return this.show('before', cfg);
+    if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check && (P.watch() || !['start', 'luz'].includes(cfg.workout))) return this.show('before', cfg); // w najlżejszych jazdach bez zegarka nie ma czego dopasowywać
     this.starting = true;
     try { await this.launch(cfg, p, rider, opts, extra); } catch (e) {
       console.error(e);
@@ -277,7 +277,7 @@ const app = {
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
     this.stage.setRoute(route);
     const ride = new Ride(opts);
-    this.guide = new RideCoach(p, ride, { others: this.others() });
+    this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start' });
     this.extra = extra; this.held = false; this.dry = 0;
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
