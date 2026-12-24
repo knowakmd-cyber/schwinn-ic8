@@ -5,7 +5,7 @@
 // trzy tygodnie pracy, a czwarty lżejszy i zakończony testem. Stopień rośnie po udanym treningu i spada po nieudanym.
 
 import { clamp, clock, count, dayKey, hash, num, plural, rng, shiftWeek, weekKey } from './util.js';
-import { LADDERS, daysBetween, fitnessLevel, kindOfId, rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
+import { FORMS, LADDERS, daysBetween, fitnessLevel, isKey, kindOfId, rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
 import { current, judge, knows } from './gotowosc.js';
 import { BIOMES, KINDS, getRoute, specFromKey } from './route.js';
 import { CITIES, LANDMARKS, isCity } from './miasta.js';
@@ -37,6 +37,7 @@ const WHY = {
   wyscig: 'Rywale wyciągną z Ciebie więcej niż stoper.',
   trasa: 'Dłuższa jazda swoim tempem. Tu buduje się wytrzymałość.',
 };
+const BASE_MINUTES = LADDERS.baza.forms.a.rungs;
 const near5 = v => Math.round(v / 5) * 5;
 const inDays = (p, now, n) => p.rides.filter(r => { const a = daysBetween(r.day, dayKey(now)); return a >= 0 && a < n; });
 const top = (list, f) => list.reduce((a, x) => Math.max(a, f(x) ?? 0), 0);
@@ -49,7 +50,7 @@ export function coach(p) {
   if (p.coach) return p.coach;
   const usual = p.rides.slice(-10).map(r => r.sec / 60).sort((a, b) => a - b), middle = usual[Math.floor(usual.length / 2)] ?? 30;
   const level = p.ftpSource === 'szacunek' ? 1 : clamp(1 + fitnessLevel(P.wkgOf(p)).index, 1, 4), longest = top(p.rides.slice(-15), r => r.sec / 60);
-  const base = Math.max(1, LADDERS.baza.rungs.filter(m => m <= longest + 1).length);
+  const base = Math.max(1, BASE_MINUTES.filter(m => m <= longest + 1).length);
   p.coach = {
     met: false,          // czy już się poznaliście
     goal: 'kondycja', minutes: MINUTES.reduce((a, m) => (Math.abs(m - middle) < Math.abs(a - middle) ? m : a), 30), hints: true,
@@ -64,20 +65,22 @@ export function coach(p) {
 }
 
 // ---------- plan tygodnia ----------
-export const kindName = kind => LABEL[kind] ?? LADDERS[kind].name(LADDERS[kind].rungs[0]).replace(/ \d.*/, '');
+export const kindName = kind => LABEL[kind] ?? rung(kind, 1).name.replace(/ \d.*/, '');
 /** Rodzaj przejechanej jazdy w języku planu. */
 const kindOf = r => (r.workout ? kindOfId(r.workout) : r.mode === 'wolna' ? 'trasa' : r.mode);
 const wasHard = r => (r.eased ? false : HARD.has(kindOf(r)) || r.intensity >= 0.85);
 /** Trening przerwany przed 60% czasu i test bez wyniku nie zaliczają jazdy z planu. */
 const cutShort = r => Boolean(r.cut) || Boolean(r.workout) && r.accuracy === undefined && r.sec < workoutSeconds(workoutById(r.workout)) * (r.eased ? 0.4 : 0.6);
 
+/** Która wersja treningu wypada teraz: po każdym przejechanym kolejna, żeby ten sam stopień się nie nudził. */
+const nextForm = (p, kind) => FORMS[p.rides.filter(r => kindOfId(r.workout) === kind).length % FORMS.length];
 /** Najwyższy zdobyty stopień, który mieści się w czasie tej osoby. */
-export function workoutFor(p, kind, minutes = coach(p).minutes) {
+export function workoutFor(p, kind, minutes = coach(p).minutes, form = nextForm(p, kind)) {
   if (!LADDERS[kind]) return workoutById(kind);
   const limit = minutes * 75; // sekundy: czas tej osoby z zapasem jednej czwartej
-  for (let l = coach(p).skill[kind]; l >= 1; l--) { const w = rung(kind, l); if (workoutSeconds(w) <= limit) return w; }
-  for (let n = 4; n > 2; n--) { const w = rung(kind, 1, n); if (workoutSeconds(w) <= limit) return w; }
-  return rung(kind, 1, 2);
+  for (let l = coach(p).skill[kind]; l >= 1; l--) { const w = rung(kind, l, undefined, form); if (workoutSeconds(w) <= limit) return w; }
+  for (let n = rung(kind, 1, undefined, form).times - 1; n > 2; n--) { const w = rung(kind, 1, n, form); if (workoutSeconds(w) <= limit) return w; }
+  return rung(kind, 1, 2, form);
 }
 
 function compose(p, c, phase, now) {
@@ -131,11 +134,10 @@ export function swap(p, index, now = new Date()) {
 
 /** Jazda z planu jako propozycja, którą umie uruchomić ekran główny. */
 export function asTip(p, s, why = '') {
-  const text = `${why ? `${why} ` : ''}${WHY[s.kind] ?? LADDERS[s.kind].why}`;
+  const w = LADDERS[s.kind] || s.kind === 'start' || s.kind === 'luz' ? workoutFor(p, s.kind, s.minutes) : null, text = `${why ? `${why} ` : ''}${WHY[s.kind] ?? w.why}`;
   if (s.kind === 'test') return { type: 'test', kindId: 'test', title: p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Sprawdź, ile przybyło', why: text };
   if (s.kind === 'wyscig') return { type: 'wyscig', kindId: 'wyscig', title: 'Czas na wyścig', why: text };
   if (s.kind === 'trasa') return { type: 'wolna', kindId: 'trasa', minutes: s.minutes, kind: s.terrain, title: `${KINDS[s.terrain].name}, ${s.minutes} minut`, why: text };
-  const w = workoutFor(p, s.kind, s.minutes);
   return { type: 'trening', kindId: s.kind, workout: w.id, title: w.name, why: text };
 }
 
@@ -327,12 +329,12 @@ export function debrief(p, ride, out, xp, now = new Date(), others = []) {
   const kind = kindOf(ride), before = p.rides.at(-2), pause = before ? daysBetween(before.day, ride.day) : 0;
   if (pause >= 14) for (const k of Object.keys(c.skill)) c.skill[k] = Math.max(1, c.skill[k] - (pause >= 28 ? 2 : 1));
   if (LADDERS[kind] && ride.accuracy !== undefined && !ride.eased) {
-    const had = c.skill[kind], level = ride.workout.includes('@') ? Number(ride.workout.split('@')[1].split('/')[0]) : 3;
+    const had = c.skill[kind], level = workoutById(ride.workout).level;
     const next = ride.accuracy >= 0.8 && level >= had ? Math.min(10, had + 1) : ride.accuracy < 0.55 && level <= had && ride.miss !== 'mocno' ? Math.max(1, had - 1) : had; // za mocna jazda to nie powód, żeby schodzić niżej
     if (next !== had) { c.skill[kind] = next; res.skill = { kind, from: had, to: next }; }
   }
   // Wytrzymałość rośnie też na zwykłych trasach, gdy jazda trwa tyle, co następny stopień.
-  if (kind === 'trasa' && ride.sec / 60 >= (LADDERS.baza.rungs[c.skill.baza] ?? Infinity)) { res.skill = { kind: 'baza', from: c.skill.baza, to: ++c.skill.baza }; }
+  if (kind === 'trasa' && ride.sec / 60 >= (BASE_MINUTES[c.skill.baza] ?? Infinity)) { res.skill = { kind: 'baza', from: c.skill.baza, to: ++c.skill.baza }; }
   // Po wyraźnym wzroście FTP te same stopnie są cięższe, więc mocne schodzą o jeden.
   if (out.ftp && !out.ftp.first && out.ftp.after >= out.ftp.before * 1.04) for (const k of ['tempo', 'podjazdy', 'prog', 'vo2']) c.skill[k] = Math.max(1, c.skill[k] - 1);
 
@@ -361,12 +363,18 @@ function verdict(p, ride, out, now) {
   else if (ride.workout && acc === null && !cutShort(ride)) say.push(`Zrobione ${Math.min(99, Math.round((ride.sec / workoutSeconds(workoutById(ride.workout))) * 100))}% treningu, więc do planu się liczy.`);
   else if (ride.workout && acc === null) say.push('Przerwany trening to nie porażka. Następnym razem zacznij od niższej mocy, a dokończysz.');
   else if (kind === 'start' && acc !== null) say.push(`Pierwsze kilometry za Tobą. ${acc >= 70 ? `Trafienie ${acc}%, a to dopiero początek.` : 'Trafianie w cel przychodzi z czasem, na razie wystarczy, że znasz już rower.'}`);
-  else if (acc !== null) say.push(ride.eased ? `Lżejsza wersja zrobiona, trafienie ${acc}%. Rozsądek też jest treningiem.` : acc >= 90 ? `Trafienie ${acc}%. ${r.pick(['Zegarmistrzowska robota.', 'Aż mi rogi z wrażenia stanęły.', 'Tak się jeździ.'])}` : acc >= 70 ? `Trafienie ${acc}%, solidna praca. ${r.pick(['Zmieniaj opór chwilę wcześniej, a będzie jeszcze równiej.', 'Końcówki odcinków są jeszcze do poprawy.'])}` : `Trafienie ${acc}%. ${{ mocno: 'Moc była częściej za duża niż za mała. W lekkich odcinkach zmniejsz opór, bo to one dają siły na mocne.', nierowno: 'Moc uciekała w obie strony. Zmień opór zaraz po zapowiedzi odcinka i kręć równo.' }[ride.miss] ?? 'Ten trening był dziś za ciężki i to jest w porządku.'}`);
+  else if (acc !== null) say.push(ride.eased ? `Lżejsza wersja zrobiona, trafienie ${acc}%. Rozsądek też jest treningiem.` : acc >= 90 ? `Trafienie ${acc}%. ${r.pick(['Zegarmistrzowska robota.', 'Aż mi rogi z wrażenia stanęły.', 'Tak się jeździ.'])}` : acc >= 70 ? `Trafienie ${acc}%, solidna praca. ${r.pick(['Zmieniaj opór chwilę wcześniej, a będzie jeszcze równiej.', 'Końcówki odcinków są jeszcze do poprawy.'])}` : `Trafienie ${acc}%. ${{ mocno: 'Moc była częściej za duża niż za mała. W lekkich odcinkach zmniejsz opór, bo to one dają siły na mocne.', nierowno: 'Moc uciekała w obie strony. Zmień opór zaraz po zapowiedzi odcinka i kręć równo.', ...(kind === 'kadencja' ? { mocno: 'Nogi kręciły szybciej, niż trzeba. Trzymaj się obrotów z góry ekranu.', nierowno: 'Obroty skakały. Zmniejsz opór i zmieniaj tempo nóg stopniowo.', slabo: 'Obroty były częściej za niskie. Zmniejsz opór, a nogi same przyspieszą.' } : {}) }[ride.miss] ?? 'Ten trening był dziś za ciężki i to jest w porządku.'}`);
   else if (ride.place) say.push(ride.place === 1 ? 'Wygrana! Będę o tym opowiadać na całej grani.' : ride.place <= 3 ? `${ride.place}. miejsce, podium. ${r.pick(['Rywale już się zastanawiają, kto Cię trenuje.', 'Zapach zwycięstwa był blisko.'])}` : `${ride.place}. miejsce. ${r.pick(['Schowaj się za kimś w pierwszej połowie, a sił starczy na finisz.', 'Wyścig to najlepszy mocny trening, więc nic się nie zmarnowało.'])}`);
   else {
     const minutes = Math.round(ride.sec / 60), usual = inDays(p, now, 28).filter(x => x !== ride), avg = usual.length ? minutesOf(usual) / usual.length : 0;
     say.push(ride.intensity <= 0.72 ? `${count(minutes, 'minuta', 'minuty', 'minut')} spokojnej jazdy. ${r.pick(['Właśnie z takich dni rośnie kondycja.', 'Nogi Ci za to podziękują.'])}` : ride.intensity >= 0.88 ? `Mocne ${count(minutes, 'minuta', 'minuty', 'minut')}, blisko Twojej granicy.` : `${count(minutes, 'minuta', 'minuty', 'minut')} w dobrym tempie${avg && minutes > avg * 1.25 ? ', wyraźnie dłużej niż zwykle' : ''}.`);
     if (ride.split >= 1.05) say.push('Druga połowa mocniejsza od pierwszej, to znak dobrego rozłożenia sił.'); else if (ride.split && ride.split < 0.85) say.push('Początek był za szybki i końcówka to odczuła. Pierwsze pięć minut jedź lżej.');
+  }
+  if (acc !== null && ride.parts?.length > 2) {
+    const q = ride.parts, n = Math.floor(q.length / 3), first = sum(q.slice(0, n), x => x) / n, last = sum(q.slice(-n), x => x) / n;
+    if (last < first - 7) say.push('Ostatnie odcinki były słabsze od pierwszych. Zacznij następnym razem odrobinę lżej, a starczy sił do końca.');
+    else if (last > first + 7) say.push('Końcówka mocniejsza od początku, czyli siły rozłożone wzorowo.');
+    else if (acc >= 80 && Math.max(...q) - Math.min(...q) <= 5) say.push('Wszystkie odcinki prawie identyczne, a to najtrudniejsza sztuka.');
   }
   const power = out.records.find(x => x.kind === 'moc' && x.window >= 60);
   if (power && ride.mode !== 'test') say.push(`Do tego rekord: ${power.value} W przez ${{ 60: 'minutę', 300: '5 minut', 1200: '20 minut' }[power.window]}.`);
@@ -477,10 +485,12 @@ export function fits(p, m, route) {
 }
 /** Trener na trasie: patrzy na jazdę i od czasu do czasu coś mówi. Niczego nie rysuje, tick() zwraca tekst albo null. */
 export class RideCoach {
-  constructor(p, ride, { now = new Date(), others = [], first = false } = {}) {
-    Object.assign(this, { p, ride, first: first ? [...FIRST] : null, at: 16, count: 0, climbed: 0, slow: 0, fails: 0, said: new Set(), random: rng(hash(`trasa/${now.getTime()}`)) });
+  constructor(p, ride, { now = new Date(), others = [], first = false, tip = null } = {}) {
+    Object.assign(this, { p, ride, tip, first: first ? [...FIRST] : null, seen: 0, hits: 0, weak: 0, at: 16, count: 0, climbed: 0, slow: 0, fails: 0, said: new Set(), random: rng(hash(`trasa/${now.getTime()}`)) });
     this.tasks = tasks(p, now, others);
-    this.hard = ride.steps ? ride.steps.filter(s => s.pct > 0.75).length : 0;
+    const mighty = (ride.steps ?? []).filter(s => isKey(s) && s.pct > 0.75);
+    this.hard = Math.max(0, ...mighty.map(s => s.block)); // tyle jest mocnych serii
+    this.sets = mighty.length > this.hard * 3;            // seria to wiele krótkich odcinków, a nie jeden
     this.chat = this.random.shuffle(CHAT); this.praise = this.random.shuffle(PRAISE);
     ride.on('krok', k => this.#step(k));
   }
@@ -492,13 +502,13 @@ export class RideCoach {
   #step({ step, index }) {
     const { ride } = this, prev = ride.steps[index - 1];
     if (ride.mode !== 'trening' || this.first) return;
-    // Ocena odcinka, który właśnie się skończył.
-    if (prev?.pct > 0.75) { this.count++; this.fails = this.good !== undefined && this.good < 0.45 && this.weak > this.seen * 0.3 ? this.fails + 1 : 0; }
-    this.good = undefined; this.seen = 0; this.hits = 0; this.weak = 0;
+    // Ocena serii, która właśnie się skończyła.
+    const over = this.hard > 0 && prev?.block && prev.block !== step.block, fresh = step.block && prev?.block !== step.block;
+    if (over) { this.count++; this.fails = this.good !== undefined && this.good < 0.45 && this.weak > this.seen * 0.3 ? this.fails + 1 : 0; this.good = undefined; this.seen = 0; this.hits = 0; this.weak = 0; }
     if (this.fails >= 2 && ride.ease > 0.88 && this.count < this.hard) { ride.ease = Math.round((ride.ease - 0.06) * 100) / 100; this.fails = 0; this.queue = { text: `Dziś jest ciężej niż zwykle, więc schodzimy o ${Math.round((1 - ride.ease) * 100)}%. Lepiej dokończyć lżej niż przerwać.`, mood: 'troska' }; }
-    else if (step.pct > 0.75 && this.count === this.hard - 1 && this.hard > 1) this.queue = { text: 'Ostatni mocny odcinek. Wszystko, co zostało w nogach, jest na niego.', mood: 'radosc', wait: 4 };
-    else if (step.pct <= 0.75 && this.hard >= 4 && this.count === Math.ceil(this.hard / 2) && this.#once('polowa')) this.queue = { text: 'Połowa mocnych odcinków za Tobą. Oddychaj spokojnie i kręć lekko.', mood: 'radosc', wait: 4 };
-    else if (index === ride.steps.length - 1) this.queue = { text: this.hard ? 'Najgorsze za nami. Teraz tylko lekko, niech tętno opadnie.' : 'Zostało schłodzenie. Kręć coraz lżej, zaraz koniec.', mood: 'duma', wait: 4 };
+    else if (fresh && step.block === this.hard && this.hard > 1) this.queue = { text: this.sets ? 'Ostatnia seria. Wszystko, co zostało w nogach, jest na nią.' : 'Ostatni mocny odcinek. Wszystko, co zostało w nogach, jest na niego.', mood: 'radosc', wait: 4 };
+    else if (over && this.hard >= 4 && this.count === Math.ceil(this.hard / 2) && this.#once('polowa')) this.queue = { text: 'Połowa mocnych odcinków za Tobą. Oddychaj spokojnie i kręć lekko.', mood: 'radosc', wait: 4 };
+    else if (step.label === 'Schłodzenie' && this.#once('koniec')) this.queue = { text: this.hard ? 'Najtrudniejsze za nami. Teraz tylko lekko, niech tętno opadnie.' : 'Zostało schłodzenie. Kręć coraz lżej, zaraz koniec.', mood: 'duma', wait: 4 };
     if (this.queue) this.queueAt = ride.time + (this.queue.wait ?? 3);
   }
 
@@ -506,7 +516,8 @@ export class RideCoach {
     const { ride, p } = this, { me } = ride, t = ride.time;
     if (ride.phase !== 'jazda' || ride.paused) return null;
     if (me.grade > 0 && me.v > 0.5) this.climbed += me.grade * me.v * dt;
-    if (ride.steps && ride.onTarget !== undefined && ride.steps[ride.stepIndex]?.pct > 0.75) { this.seen += dt; if (ride.onTarget) this.hits += dt; else if (me.power < ride.target.watts) this.weak += dt; if (this.seen > 6) this.good = this.hits / this.seen; }
+    const now = ride.steps?.[ride.stepIndex], hard = now && isKey(now) && now.pct > 0.75;
+    if (hard && ride.onTarget !== undefined) { this.seen += dt; if (ride.onTarget) this.hits += dt; else if (me.power < ride.target.watts) this.weak += dt; if (this.seen > 6) this.good = this.hits / this.seen; }
     this.slow = me.cadence > 20 && me.cadence < 60 && me.power > ride.rider.ftp * 0.6 ? this.slow + dt : 0;
     if (this.first) {
       if (!this.first.length || t < this.first[0][0]) return null;
@@ -527,6 +538,9 @@ export class RideCoach {
       }
     }
     if (t < this.at || !p.coach.hints) return null;
+    // Zapowiedź następnego kroku jest ważniejsza niż pogawędka.
+    if (now && ride.mode === 'trening' && (ride.stepLeft < 16 || now.sec - ride.stepLeft < 5)) return null;
+    if (this.tip && ride.mode === 'trening' && this.#once('rada')) return this.#say(this.tip, 'spokoj', 70);
     if (this.slow > 25) { this.slow = -60; return this.#say('Nogi kręcą ciężko i wolno. Zmniejsz opór i celuj w 80 obrotów, kolana Ci podziękują.', 'troska'); }
     if (ride.mode !== 'trening') {
       const goal = this.said.has('start') ? null : this.tasks.find(x => !x.weekly && x.share < 1 && fits(p, x.m, ride.route));
@@ -536,7 +550,7 @@ export class RideCoach {
       if (left < 1000 && left > 300 && ride.route.length > 3000 && this.#once('koniec')) return this.#say(ride.mode === 'wyscig' ? 'Ostatni kilometr. Teraz albo nigdy!' : 'Ostatni kilometr. Zobaczmy, co jeszcze masz w nogach.', 'radosc');
     }
     // W mocnym odcinku tylko pochwała, i to zasłużona.
-    if (ride.steps?.[ride.stepIndex]?.pct > 0.75) return this.good > 0.85 && this.seen > 40 && this.praise.length ? this.#say(this.praise.pop(), 'radosc', 230) : null;
+    if (hard) return this.good > 0.85 && this.seen > 40 && this.praise.length ? this.#say(this.praise.pop(), 'radosc', 230) : null;
     if (t > 150 && this.chat.length) return this.#say(this.chat.pop(), 'spokoj', ride.mode === 'wyscig' ? 200 : 230);
     return null;
   }

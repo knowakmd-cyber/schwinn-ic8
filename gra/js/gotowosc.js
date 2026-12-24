@@ -2,7 +2,7 @@
 // Odczyt: { at, source, battery, wake, rest, usual, sync, hrv: { status, night, week, low, high }, sleep: { sec, score } }
 
 import { clamp, count, dayKey, lerp } from './util.js';
-import { trainingLoad, workoutById } from './training.js';
+import { rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
 
 export const LEVELS = ['Dzień na odpoczynek', 'Dziś lżej', 'Siły w normie', 'Dobry dzień na mocną jazdę'];
 /** Samopoczucie do wyboru, gdy ktoś nie ma zegarka. Numer to od razu poziom sił. */
@@ -46,38 +46,31 @@ export function judge(r) {
   return { level, name: LEVELS[level], why: why.join(' ') };
 }
 
-/** Miejsce, w którym w planie powtarza się ten sam zestaw odcinków. */
-function series(steps) {
-  const same = (a, b) => a && b && a.sec === b.sec && a.pct === b.pct && a.label === b.label;
-  for (let from = 0; from < steps.length; from++) for (const size of [2, 3]) {
-    let times = 1;
-    while (Array.from({ length: size }, (_, i) => same(steps[from + i], steps[from + times * size + i])).every(Boolean)) times++;
-    if (times > 2) return { from, size, times };
-  }
-  return null;
-}
 const isWarm = s => s.label === 'Rozgrzewka' || s.label === 'Schłodzenie';
+const minutes = w => Math.round(workoutSeconds(w) / 60);
+/** Ten sam trening z inną liczbą powtórzeń. Nazwa i odpoczynki układają się od nowa. */
+const resized = (w, n) => { const { name, steps } = rung(w.kind, w.level, n, w.form); return { ...w, name, steps, times: n }; };
+/** Mocne odcinki lżejsze o 8%. */
+const soften = steps => steps.map(s => (s.pct > 0.75 ? { ...s, pct: Math.round(s.pct * 92) / 100 } : s));
+/** Krótsze odcinki, gdy powtórzeń i tak jest mało. Zrywy i odpoczynki zostają. */
+const shorten = steps => steps.map(s => (s.sec >= 60 && !isWarm(s) && s.label !== 'Odpocznij' ? { ...s, sec: Math.round((s.sec * 0.75) / 5) * 5 } : s));
 
 /** Trening przycięty do sił. change mówi, co się zmieniło, a null oznacza plan bez zmian. */
 export function fit(w, level, { bonus = false } = {}) {
   if (level === 0 && w.id !== 'luz') return { ...workoutById('luz'), change: `Zamiast: ${w.name}. Dwadzieścia minut bez wysiłku, żeby rozruszać nogi.` };
-  if (level === 2 || w.id === 'luz' || w.id === 'start' || (level === 3 && !bonus)) return { ...w, change: null };
-  const set = series(w.steps), hard = w.steps.some(s => s.pct > 0.75);
+  const n = w.times ?? 0, hard = w.steps.some(s => s.block && s.pct > 0.75);
+  if (level === 2 || !w.kind || (level === 3 && !bonus)) return { ...w, change: null };
   if (level === 3) {
-    if (!set || !hard) return { ...w, change: null };
-    const times = set.times + (set.times > 6 ? 2 : 1);
-    return { ...w, name: renamed(w, set, times), steps: repeatTo(w.steps, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}, moc bez zmian.` };
+    // Czwarty długi odcinek do trzech to już o jedną trzecią więcej pracy, więc dokładamy tylko do krótszych.
+    const one = w.steps.filter(s => s.block === 1).reduce((a, s) => a + s.sec, 0);
+    if (!hard || n < 3 || (n === 3 && one > 360)) return { ...w, change: null };
+    const more = n + (n > 6 ? 2 : 1);
+    return { ...resized(w, more), change: `${count(more, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${n}, moc bez zmian.` };
   }
-  const softer = hard ? w.steps.map(s => (s.pct > 0.75 ? { ...s, pct: Math.round(s.pct * 92) / 100 } : s)) : w.steps;
-  if (set) {
-    const times = Math.max(2, Math.round(set.times * 0.67));
-    return { ...w, name: renamed(w, set, times), steps: repeatTo(softer, set, times), change: `${count(times, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${set.times}${hard ? ', a mocne odcinki lżejsze o 8%' : ''}.` };
-  }
-  return { ...w, steps: softer.map(s => (s.sec >= 240 && !isWarm(s) ? { ...s, sec: Math.round((s.sec * 0.75) / 30) * 30 } : s)), change: hard ? 'Krótsze odcinki, a mocne lżejsze o 8%.' : 'Krótsze odcinki, to samo spokojne tempo.' };
+  const fewer = Math.max(2, Math.round(n * 0.67)), less = n > 2 ? resized(w, fewer) : { ...w, steps: shorten(w.steps) };
+  if (!hard) return { ...less, change: `Krócej: ${minutes(less)} min zamiast ${minutes(w)}, to samo spokojne tempo.` };
+  return { ...less, steps: soften(less.steps), change: n > 2 ? `${count(fewer, 'powtórzenie', 'powtórzenia', 'powtórzeń')} zamiast ${n}, a mocne odcinki lżejsze o 8%.` : 'Krótsze odcinki, a mocne lżejsze o 8%.' };
 }
-/** Liczba powtórzeń w nazwie idzie za skróconym albo wydłużonym planem. */
-const renamed = (w, set, times) => w.name.replace(`${set.times} ×`, `${times} ×`);
-const repeatTo = (steps, { from, size, times }, n) => [...steps.slice(0, from), ...Array.from({ length: n }, () => steps.slice(from, from + size)).flat(), ...steps.slice(from + size * times)];
 
 /** Dokładamy tylko osobom, które już jeżdżą, i nie po cięższym tygodniu. */
 export function mayAdd(p, now = new Date()) {

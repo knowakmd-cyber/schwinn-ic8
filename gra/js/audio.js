@@ -29,6 +29,7 @@ export const audio = {
   },
   coin() { this.tone(988, { len: 0.07, gain: 0.2 }); this.tone(1319, { at: 0.06, len: 0.2, gain: 0.22 }); },
   beep(last) { this.tone(last ? 880 : 440, { len: last ? 0.5 : 0.16, type: 'square', gain: 0.12 }); },
+  tick() { this.tone(659, { len: 0.07, gain: 0.16 }); },
   step() { this.tone(523, { len: 0.12 }); this.tone(784, { at: 0.12, len: 0.22 }); },
   start() { [392, 523, 659].forEach((f, i) => this.tone(f, { at: i * 0.09, len: 0.2 })); },
   medal(level) { [523, 659, 784, 1047].slice(0, level + 1).forEach((f, i) => this.tone(f, { at: i * 0.1, len: 0.28 })); },

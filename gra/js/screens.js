@@ -13,11 +13,13 @@ import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, ramp
 import { current, fit, judge, knows, mayAdd } from './gotowosc.js';
 import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
+import { partsLine, partsTable } from './trening.js';
 import { MEDALS } from './ride.js';
 import * as P from './profile.js';
 export { resistance } from './kalibracja.js';
 export { before, watch } from './zegarek.js';
 export { trainer } from './trenerka.js';
+export { workout } from './trening.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
@@ -171,15 +173,15 @@ function toCollect(p, r) {
 }
 
 // ---------- treningi ----------
-export const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h('span.wsteps', { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
+export const stepBars = steps => { const total = steps.reduce((a, s) => a + s.sec, 0); return h(`span.wsteps${steps.length > 30 ? '.gesto' : ''}`, { 'aria-hidden': 'true' }, steps.map(s => h('i', { style: { width: `${(s.sec / total) * 100}%`, height: `${clamp(s.pct / 1.3, 0.15, 1) * 100}%`, '--c': ZONES[zoneOf(s.pct)].color } }))); };
 export function training(app) {
   const { p } = app, ramp = rampTest(p.ftp), { skill, minutes } = coach(p);
   const list = [workoutById('start'), ...Object.keys(LADDERS).map(k => workoutFor(p, k)), workoutById('luz')];
   return sheet(app, 'Treningi', null,
     h('div.stack', { style: { maxWidth: '66rem' } },
       h('div.sec', h('h2', 'Test poziomu'), h('p', `Ok. 15 minut. Zaczynasz lekko od ${ramp[1].watts} W, a co minutę robi się o ${ramp[2].watts - ramp[1].watts} W ciężej. Wynik ustawia trasy, rywali i treningi.`), h('div.actions', { style: { marginTop: '.8rem' } }, h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test'))),
-      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'} Stopnie zmieniają się razem z Tobą, a długość pasuje do ${minutes} minut, które podajesz trenerce.`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
-        h('div.list', list.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', `${w.kind ? `Stopień ${skill[w.kind]} z 10. ` : ''}${w.why}`)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start')))))));
+      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'} Stopnie zmieniają się razem z Tobą, po każdej jeździe czeka inna wersja treningu, a długość pasuje do ${minutes} minut, które podajesz trenerce.`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
+        h('div.list', list.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', `${w.kind ? `Stopień ${skill[w.kind]} z 10. ` : ''}${w.why}`)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('span.actions', h('button.btn', { onclick: () => app.show('workout', w.id) }, 'Plan'), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start'))))))));
 }
 export function askTest(app) {
   const ramp = rampTest(app.p.ftp);
@@ -369,7 +371,7 @@ export function summary(app, out, { recovered = false } = {}) {
   const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? 'Meta!' : 'Jazda zapisana';
   const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });
   setTimeout(() => { bar.style.transform = `scaleX(${next.into / next.need})`; }, 350);
-  const trace = powerTrace(result.samples);
+  const trace = powerTrace(result.samples, result.plan), parts = partsTable(result);
   const again = () => app.startRide(app.last);
   return h('section.sum',
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
@@ -381,6 +383,7 @@ export function summary(app, out, { recovered = false } = {}) {
     out.postcards.length ? h('div.sec', h('h2', out.postcards.length > 1 ? 'Nowe pocztówki' : 'Nowa pocztówka'), postcards(app, out.postcards)) : null,
     h('div.cols',
       result.order?.length ? h('div.sec', h('h2', 'Kolejność na mecie'), h('table', h('tbody', result.order.map((o, i) => h(`tr${o.id === 'ja' ? '.me' : ''}`, h('td', `${i + 1}.`), h('td', o.id === 'ja' ? p.name || 'Ty' : o.name), h('td.r', i ? `+${clock(o.time - result.order[0].time)}` : clock(o.time))))))) : null,
+      parts ? h('div.sec', h('h2', 'Odcinek po odcinku'), h('p', partsLine(result)), parts) : null,
       trace ? h('div.sec', h('h2', 'Moc podczas jazdy'), trace) : null));
 }
 function lead(p, out) {
@@ -389,10 +392,11 @@ function lead(p, out) {
   if (left > 0) return `Do celu tygodnia ${left === 1 ? 'brakuje jednej jazdy' : `brakuje ${count(left, 'jazdy', 'jazd', 'jazd')}`}.`;
   return near ? `Najbliższa odznaka: ${near.badge.name}, masz już ${Math.round(near.share * 100)}%.` : 'Cel tygodnia zrobiony.';
 }
-function powerTrace(samples) {
+/** plan: przejechane kroki treningu z celem w watach. Dają drugą linię, żeby było widać, gdzie moc uciekała. */
+function powerTrace(samples, plan) {
   if (samples.length < 60) return null;
   // Punkty i podpisy osi wypadają na okrągłych minutach.
-  const size = [10, 15, 20, 30, 60, 120].find(k => samples.length / k <= 60) ?? 300, mark = [60, 120, 300, 600, 1200, 1800].find(k => k % size === 0 && samples.length / k <= 7) ?? 3600, pts = [];
-  for (let i = 0; i + size / 2 < samples.length; i += size) { const part = samples.slice(i, i + size); pts.push({ label: clock(i), value: part.reduce((a, s) => a + s.p, 0) / part.length }); }
+  const size = [10, 15, 20, 30, 60, 120].find(k => samples.length / k <= 60) ?? 300, goals = plan?.flatMap(s => Array(s.sec).fill(s.watts)), mark = [60, 120, 300, 600, 1200, 1800].find(k => k % size === 0 && samples.length / k <= 7) ?? 3600, pts = [];
+  for (let i = 0; i + size / 2 < samples.length; i += size) { const part = samples.slice(i, i + size); const want = goals?.slice(i, i + size); pts.push({ label: clock(i), value: part.reduce((a, s) => a + s.p, 0) / part.length, ...(want?.length ? { goal: want.reduce((a, b) => a + b, 0) / want.length } : {}) }); }
   return lineChart(pts, { unit: 'W', label: 'Moc podczas jazdy', head: 'Czas', ticks: mark / size });
 }

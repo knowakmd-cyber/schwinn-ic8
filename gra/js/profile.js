@@ -418,6 +418,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   // Trening
   if (result.accuracy !== null && result.reason === 'trening') {
     ride.accuracy = result.accuracy;
+    if (result.parts?.length) ride.parts = result.parts.map(q => Math.round((q.got / q.goal) * 100)); // ile procent celu wyszło w kolejnych seriach
     if (result.miss && result.accuracy < 0.7) ride.miss = result.miss;
     out.stars = result.accuracy >= 0.9 ? 3 : result.accuracy >= 0.75 ? 2 : 1;
     if (out.stars === 3) t.perfect++;

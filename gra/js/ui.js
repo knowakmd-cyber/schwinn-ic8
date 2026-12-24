@@ -190,14 +190,15 @@ function withTip(box, svg, W, points, show) {
 }
 const table = (head, rows) => h('details', h('summary', 'Pokaż liczby'), h('table', h('thead', h('tr', head.map((t, i) => h(i ? 'th.r' : 'th', t)))), h('tbody', rows.map(r => h('tr', r.map((t, i) => h(i ? 'td.r' : 'td', t)))))));
 
-/** Linia w czasie: points [{ label, value }] */
+/** Linia w czasie: points [{ label, value, goal }]. goal jest nieobowiązkowy i daje drugą, przerywaną linię. */
 export function lineChart(points, { unit, digits = 0, label, head = 'Data', ticks = 0 }) {
   const W = 640, H = 250, pad = { l: 46, r: 58, t: 22, b: 30 };
-  const vs = points.map(p => p.value), min = Math.min(...vs), max = Math.max(...vs), room = Math.max((max - min) * 0.25, max * 0.06);
+  const aim = points.some(p => p.goal !== undefined), vs = points.flatMap(p => (p.goal === undefined ? [p.value] : [p.value, p.goal])), min = Math.min(...vs), max = Math.max(...vs), room = Math.max((max - min) * 0.25, max * 0.06);
   const { svg, Y } = frame(W, H, Math.max(0, min - room), max + room, pad, unit);
   svg.setAttribute('aria-label', label);
   const X = i => (points.length === 1 ? (pad.l + W - pad.r) / 2 : pad.l + 12 + (i / (points.length - 1)) * (W - pad.l - pad.r - 12));
   const at = points.map((p, i) => ({ ...p, x: X(i), y: Y(p.value), base: H - pad.b }));
+  if (aim) svg.append(s('path', { d: at.filter(p => p.goal !== undefined).map((p, i) => `${i ? 'L' : 'M'}${p.x} ${Y(p.goal)}`).join(''), fill: 'none', stroke: 'var(--ink-2)', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round' }));
   svg.append(s('path', { d: at.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(''), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
   at.forEach((p, i) => { if (at.length <= 14 || i === at.length - 1) svg.append(s('circle', { cx: p.x, cy: p.y, r: 4.5, fill: 'var(--series-1)', stroke: '#fff', 'stroke-width': 2 })); });
   // ticks: co który punkt podpisać, licząc od początku. Bez tego podpisy liczą się od ostatniego punktu.
@@ -205,7 +206,9 @@ export function lineChart(points, { unit, digits = 0, label, head = 'Data', tick
   at.forEach((p, i) => { if ((ticks ? i : at.length - 1 - i) % every === 0) svg.append(s('text', { x: p.x, y: H - 9, 'text-anchor': 'middle' }, p.label)); });
   const last = at.at(-1);
   svg.append(s('text', { x: last.x + 10, y: last.y + 5, class: 'val' }, num(last.value, digits)));
-  return h('div', withTip(h('div.chart'), svg, W, at, p => `${head === 'Data' ? '' : `${head} `}${p.label}: ${num(p.value, digits)} ${unit}`), table([head, unit], points.map(p => [p.label, num(p.value, digits)])));
+  return h('div', aim ? h('div.legend', h('span', h('i', { style: { '--c': 'var(--series-1)' } }), 'Twoja moc'), h('span', h('i.plan'), 'Cel')) : null,
+    withTip(h('div.chart'), svg, W, at, p => `${head === 'Data' ? '' : `${head} `}${p.label}: ${num(p.value, digits)} ${unit}${p.goal === undefined ? '' : `, cel ${num(p.goal, digits)} ${unit}`}`),
+    table(aim ? [head, `Moc (${unit})`, `Cel (${unit})`] : [head, unit], points.map(p => [p.label, num(p.value, digits), ...(aim ? [p.goal === undefined ? '' : num(p.goal, digits)] : [])])));
 }
 
 /** Słupki tygodni; ptaszek nad słupkiem oznacza osiągnięty cel. */

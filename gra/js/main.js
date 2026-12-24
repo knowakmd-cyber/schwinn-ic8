@@ -79,8 +79,11 @@ const app = {
   },
   /** Pozostałe osoby z tego urządzenia. W pokazie nikogo nie pokazujemy. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
-  /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. */
-  back() { this.show(this.p ? 'home' : P.people().length ? 'people' : 'welcome'); },
+  /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. Plan treningu wraca tam, skąd go otwarto. */
+  back() {
+    const { from } = this;
+    if (from && this.p) { this.show(from.name, ...from.args); const body = $('screen').querySelector('.body'); if (body) body.scrollTop = from.top; } else this.show(this.p ? 'home' : P.people().length ? 'people' : 'welcome');
+  },
 
   // ---------- powrót ----------
   // Wszystko poza ekranem głównym to jeden wpis w historii przeglądarki. Dzięki temu przycisk wstecz na tablecie
@@ -110,7 +113,8 @@ const app = {
     if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
-    this.screen = name; this.track();
+    if (name !== 'workout') this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
+    this.screen = name; this.args = args; this.track();
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
@@ -205,7 +209,7 @@ const app = {
   stopDemo() {
     this.demo.disconnect(); this.demo = null; this.p = this.real; this.last = null;
     this.link = this.bikeLink; // prawdziwy rower mógł być połączony przez cały pokaz
-    if (this.p) { this.applySettings(); this.backdrop(); } this.back();
+    this.from = null; if (this.p) { this.applySettings(); this.backdrop(); } this.back();
   },
 
   // ---------- jazda ----------
@@ -249,7 +253,7 @@ const app = {
     } finally { this.starting = false; }
   },
   async launch(cfg, p, rider, opts, extra) {
-    let spec = cfg.spec;
+    let spec = cfg.spec, tip = null;
     if (cfg.mode === 'wyscig') {
       const L = p.league;
       spec = P.stageSpec(p, cfg.stage);
@@ -258,7 +262,7 @@ const app = {
     } else if (cfg.mode === 'trening' || cfg.mode === 'test') {
       const w = cfg.mode === 'trening' ? fit(workoutById(cfg.workout), cfg.level ?? 2, { bonus: mayAdd(p) }) : null, open = P.openBiomes(p);
       opts.steps = w ? w.steps : rampTest(p.ftp);
-      if (w) extra.workout = w.id;
+      if (w) { extra.workout = w.id; tip = w.tip ?? null; }
       if (w?.change && cfg.level < 2) extra.eased = true;
       extra.title = !w ? 'Test poziomu' : w.change && w.id === cfg.workout ? `${w.name}, ${cfg.level === 3 ? 'dłużej' : 'lżej'}` : w.name;
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
@@ -277,7 +281,7 @@ const app = {
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
     this.stage.setRoute(route);
     const ride = new Ride(opts);
-    this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start' });
+    this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start', tip });
     this.extra = extra; this.held = false; this.dry = 0;
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });

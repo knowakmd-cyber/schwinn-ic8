@@ -56,7 +56,7 @@ export function before(app, cfg) {
   let r = current(p), hand = r?.source === 'reczne' || (!link && !app.demo), busy = false, problem = '';
   if (hand && r?.source !== 'reczne') r = null;
 
-  const go = level => { if (r) { p.shape = r; app.save(); } app.startRide({ ...cfg, level }); };
+  const keep = () => { if (r) { p.shape = r; app.save(); } }, go = level => { keep(); app.startRide({ ...cfg, level }); };
   async function load() {
     busy = true; problem = ''; draw();
     try { r = await app.readWatch(); hand = false; } catch (e) { problem = e.message; if (!r) hand = true; }
@@ -101,7 +101,8 @@ export function before(app, cfg) {
     const bars = (q, label) => h('div.planrow', stepBars(q.steps), h('span', h('b', q.name), h('small', label)), h('span.big', minutes(q)));
     return [head, bars(mine, mine.change ?? w.why), mine.change ? bars(w, 'Pierwotny plan') : null, h('div.actions',
       h('button.btn.main', { disabled: busy, onclick: () => go(v?.level ?? 2) }, mine.change ? 'Jedź dopasowany' : 'Jedziemy'),
-      mine.change ? h('button.btn', { onclick: () => go(2) }, 'Jedź według planu') : null)];
+      mine.change ? h('button.btn', { onclick: () => go(2) }, 'Jedź według planu') : null,
+      h('button.btn', { onclick: () => { keep(); app.show('workout', w.id); } }, 'Zobacz plan'))];
   }
   if (link && !hand && (!r || Date.now() - r.at > 5 * 60e3)) load(); else draw();
   return sheet(app, 'Przed startem', null, h('div.cols', left, right));

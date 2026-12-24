@@ -5,6 +5,7 @@ import { clamp, hash, rng, noise2 } from './util.js';
 import { stepSpeed, steadySpeed, BIKE_KG } from './physics.js';
 import { styleFactor, RIVALS } from './rivals.js';
 import { LANDMARKS } from './miasta.js';
+import { isKey, stepName } from './training.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
 const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
@@ -18,8 +19,15 @@ export const BOOSTS = {
 };
 
 const DRAFT_NEAR = 0.9, DRAFT_FAR = 9;
-/** Granice mocy, w których krok się liczy, jako ułamek celu. Lekki krok ma szersze, a sprint nie ma górnej. */
-const band = st => (st.warm || (st.pct ?? 1) < 0.6 ? [0.75, 1.3] : [0.9, st.pct > 1.4 ? 9 : 1.15]);
+/**
+ * Granice, w których krok się liczy, jako ułamek celu. Lekki krok ma szersze, krótki ma większy zapas w górę, a sprint nie ma górnej.
+ * W krokach na szybkie nogi (spin) celem są obroty, a nie moc.
+ */
+const band = st => (st.spin ? [1 - 5 / st.cad, 1 + 10 / st.cad] : st.warm || (st.pct ?? 1) < 0.6 ? [0.75, 1.3] : [0.9, st.pct > 1.4 ? 9 : st.sec <= 30 ? 1.35 : 1.15]);
+/** Krótkie przerwy i rozpędy są za krótkie na zmianę oporu, więc się nie liczą. */
+const counts = st => isKey(st) || st.sec > 30;
+/** Część oceny za odcinki, o które chodzi w treningu. Reszta to rozgrzewka i odpoczynek. */
+const KEY_SHARE = 0.7;
 /** Dopuszczalna odchyłka w zadaniu „Równe tempo”, w watach. */
 const slack = watts => Math.max(10, watts * 0.08);
 
@@ -53,9 +61,12 @@ export class Ride {
     this.riders = [this.me];
     this.finishers = [];
     this.minute = { sum: 0, buf: [], best: 0 };
-    this.stepIndex = -1; this.stepLeft = 0; this.hit = 0; this.judged = 0;
+    this.stepIndex = -1; this.stepLeft = 0;
     this.ease = 1;           // trener może złagodzić dalsze mocne odcinki
-    this.under = 0; this.short = 0; this.over = 0; // sekundy poniżej i powyżej celu
+    this.under = 0;          // w teście: sekundy poniżej celu
+    this.marks = { key: { t: 0, hit: 0, short: 0, over: 0 }, easy: { t: 0, hit: 0, short: 0, over: 0 } }; // sekundy ocenione, w celu, poniżej i powyżej
+    this.parts = [];         // wynik kolejnych serii treningu
+    this.plan = [];          // przejechane kroki z celem w watach, do wykresu
     this.told = new Set();
     this.seen = [];          // zabytki minięte na tej trasie
     this.segments = route.segments; // układane raz, bo sprawdzamy je w każdym kroku
@@ -113,7 +124,7 @@ export class Ride {
   /** Cel mocy dla bieżącej chwili albo null, gdy jedziesz, jak chcesz. */
   get target() {
     const st = this.steps?.[this.stepIndex];
-    if (st) return { watts: this.goalOf(st), cad: st.cad, label: st.label, left: this.stepLeft, warm: st.warm, band: band(st) };
+    if (st) return { watts: this.goalOf(st), cad: st.cad, label: stepName(st), left: this.stepLeft, warm: st.warm, spin: Boolean(st.spin), band: band(st) };
     const a = this.active;
     if (a?.type === 'zajac') return { watts: a.watts, label: 'Zając', left: a.left, band: [0.9, 9] };
     if (a?.type === 'rowno') return { watts: a.watts, label: 'Równe tempo', left: Math.min(a.left, a.sec), band: [1 - slack(a.watts) / a.watts, 1 + slack(a.watts) / a.watts] };
@@ -326,7 +337,9 @@ export class Ride {
   #rhythm(dt) {
     const { input, rider } = this;
     const before = this.multiplier;
-    const good = input.cadence >= 68 && input.cadence <= 112 && input.power >= rider.ftp * 0.45;
+    // W treningu równe kręcenie to także takie, jakiego chce plan: wolniejsze pod górę i w krótkich przerwach.
+    const st = this.mode === 'trening' ? this.steps[this.stepIndex] : null, floor = rider.ftp * 0.45;
+    const legs = (input.cadence >= 68 && input.cadence <= 112) || Boolean(st?.cad && Math.abs(input.cadence - st.cad) <= 8), good = legs && input.power >= (st ? Math.min(floor, this.goalOf(st) * 0.75) : floor);
     this.flow = clamp(this.flow + (good ? 2.1 : input.cadence > 40 ? -2.5 : -7) * dt, 0, 100);
     if (this.multiplier === 3) this.flowBest += dt;
     if (this.multiplier !== before) this.#emit('rytm', { multiplier: this.multiplier, up: this.multiplier > before });
@@ -360,14 +373,19 @@ export class Ride {
     if (paused || !this.steps[this.stepIndex]) return;
     const st = this.steps[this.stepIndex], goal = this.goalOf(st);
     this.stepLeft -= dt;
+    this.plan.at(-1).watts = goal;
     const p = this.me.power;
     if (this.mode === 'trening') {
-      const settled = st.sec - this.stepLeft > (st.sec > 30 ? 8 : 3); // czas na zmianę oporu
-      if (settled) {
-        const [lo, hi] = band(st), ok = p >= goal * lo && p <= goal * hi;
-        this.judged += dt;
-        if (ok) { this.hit += dt; this.xp += dt * 0.12; } else if (p < goal) this.short += dt; else this.over += dt;
+      const settled = st.sec - this.stepLeft > (st.sec > 30 ? 8 : st.sec === 30 ? 5 : 3); // czas na zmianę oporu
+      if (settled && counts(st)) {
+        const [lo, hi] = band(st), v = st.spin ? this.me.cadence / st.cad : p / goal, ok = v >= lo && v <= hi, key = isKey(st), m = this.marks[key ? 'key' : 'easy'];
+        m.t += dt; m[ok ? 'hit' : v < 1 ? 'short' : 'over'] += dt;
+        if (ok) this.xp += dt * 0.12;
         this.onTarget = ok;
+        if (key) {
+          const q = (this.parts[st.block - 1] ??= { name: st.label, spin: Boolean(st.spin), t: 0, hit: 0, goal: 0, got: 0 });
+          q.t += dt; if (ok) q.hit += dt; q.goal += (st.spin ? st.cad : goal) * dt; q.got += (st.spin ? this.me.cadence : p) * dt;
+        }
       }
     } else if (!st.warm) {
       // Test kończy się sam, gdy przez 12 s nie da się utrzymać celu.
@@ -380,7 +398,8 @@ export class Ride {
     this.stepIndex++;
     const st = this.steps[this.stepIndex];
     if (!st) return this.#finish(this.mode === 'test' ? 'test' : 'trening');
-    this.stepLeft += st.sec;
+    this.stepLeft += st.sec; this.onTarget = undefined;
+    this.plan.push({ sec: st.sec, watts: this.goalOf(st) });
     this.#emit('krok', { step: st, index: this.stepIndex, watts: this.goalOf(st) });
   }
 
@@ -540,6 +559,12 @@ export class Ride {
     this.#emit('meta', this.result());
   }
 
+  /** Ocena treningu: mocne odcinki ważą więcej niż rozgrzewka i odpoczynki, choć trwają krócej. */
+  #score() {
+    const { key, easy } = this.marks, w = !key.t ? 0 : easy.t ? KEY_SHARE : 1, mix = k => (key.t ? (w * key[k]) / key.t : 0) + (easy.t ? ((1 - w) * easy[k]) / easy.t : 0), short = mix('short'), over = mix('over');
+    return { accuracy: key.t + easy.t > 20 ? mix('hit') : null, miss: over > short * 1.5 ? 'mocno' : short > over * 1.5 ? 'slabo' : 'nierowno' }; // miss: w którą stronę uciekała moc
+  }
+
   result() {
     return {
       mode: this.mode, reason: this.reason ?? 'zapis', routeKey: this.route.key, routeName: this.route.name, biome: this.route.biome,
@@ -547,8 +572,8 @@ export class Ride {
       climbed: climbed(this.samples), kj: this.kj, maxPower: Math.round(this.maxPower), maxSpeed: this.maxSpeed * 3.6,
       xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
-      accuracy: this.judged > 20 ? this.hit / this.judged : null, rampMinute: this.mode === 'test' ? this.minute.best : null,
-      miss: this.over > this.short * 1.5 ? 'mocno' : this.short > this.over * 1.5 ? 'slabo' : 'nierowno', // w którą stronę uciekała moc
+      ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
+      parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
       eased: this.ease < 1, sights: this.seen, samples: this.samples,
     };
   }

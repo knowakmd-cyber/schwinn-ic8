@@ -1,9 +1,9 @@
 // Ekran jazdy: liczby, cel, profil trasy, kolejność i komunikaty.
 // Teksty zmieniają się najwyżej kilka razy na sekundę i tylko wtedy, gdy wartość jest inna.
 
-import { clamp, clock, num, rng } from './util.js';
+import { clamp, clock, num, plural, rng } from './util.js';
 import { h, icon, medal, drawProfile, meter } from './ui.js';
-import { ZONES, zoneOf } from './training.js';
+import { ZONES, isKey, stepName, zoneOf } from './training.js';
 import { BOOSTS, MEDALS } from './ride.js';
 import { SURFACES } from './plan.js';
 import { LANDMARKS } from './miasta.js';
@@ -32,7 +32,7 @@ export class Hud {
         h('div.watts', el('power', h('b', '0')), h('span', 'W')),
         el('zones', h('div.zone', ZONES.map(() => h('i')))),
         el('zone', h('p.zonename', '')),
-        h(`div.pair${knob ? '.three' : ''}`, h('div', el('cadence', h('b', '0')), h('span', 'obr./min')), knob ? h('div', el('knob', h('b', '–')), h('span', 'opór')) : null, h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
+        h(`div.pair${knob ? '.three' : ''}`, h('div', el('cadence', h('b', '0')), el('legs', h('span', 'obr./min'))), knob ? h('div', el('knob', h('b', '–')), h('span', 'opór')) : null, h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
       el('goal', h('section.pl.goal', { hidden: true })),
       h('section.pl.trip',
         h('div.speed', el('speed', h('b', '0')), h('span', ' km/h')),
@@ -71,7 +71,7 @@ export class Hud {
       const pct = s => s.pct ?? s.watts / ride.rider.ftp, steps = ride.mode === 'test' ? ride.steps.slice(0, 15) : ride.steps;
       const total = steps.reduce((a, s) => a + s.sec, 0), top = Math.max(1.25, ...steps.map(pct).filter(p => p < 1.6));
       canvas.remove();
-      profile.prepend(h('div', { style: { position: 'absolute', inset: '0', display: 'flex', alignItems: 'flex-end', gap: '2px' } }, steps.map(s => h('i', { style: { display: 'block', width: `${(s.sec / total) * 100}%`, height: `${clamp(pct(s) / top, 0.12, 1) * 100}%`, background: ZONES[zoneOf(pct(s))].color } }))));
+      profile.prepend(h('div', { style: { position: 'absolute', inset: '0', display: 'flex', alignItems: 'flex-end', gap: steps.length > 30 ? '0' : '2px' } }, steps.map(s => h('i', { style: { display: 'block', width: `${(s.sec / total) * 100}%`, height: `${clamp(pct(s) / top, 0.12, 1) * 100}%`, background: ZONES[zoneOf(pct(s))].color } }))));
       this.total = total;
     }
     // Pełny ekran i obrót tabletu przychodzą już po starcie jazdy, więc szerokości śledzi obserwator.
@@ -121,7 +121,13 @@ export class Hud {
       A.say(text[0]); this.toast(text[0], text[1], { sec: 5 });
     });
     ride.on('zryw', () => { A.start(); A.say('Teraz'); });
-    ride.on('krok', ({ step, index, watts }) => { const set = this.setting(watts, step.cad); A.step(); if (index) this.toast(step.label, `${watts} W${set}, ${clock(step.sec)}`); A.say(`${step.label}, ${watts} watów${set.replace('ok.', 'około')}`); });
+    ride.on('krok', ({ step, index }) => {
+      // W serii krótkich odcinków wystarcza jedno słowo, bo resztę pokazuje panel u góry.
+      const prev = ride.steps[index - 1], again = step.sec <= 30 && step.block && ride.steps[index - 2]?.block === step.block, title = step.set && step.no[0] === 1 ? `Seria ${step.set[0]} z ${step.set[1]}` : stepName(step), told = this.told === index;
+      A.step();
+      if (index && !again) this.toast(title, `${this.aim(step, isKey(step))}, ${clock(step.sec)}`);
+      A.say(again ? step.label : told ? (step.set && step.no[0] === 1 ? title : prev.label === step.label ? 'Teraz' : step.label) : `${title}, ${this.aloud(step)}`);
+    });
     ride.on('wyprzedzenie', ({ rider, up }) => {
       if (ride.time < 12) return;
       if (up) { A.soft(); if (ride.mode === 'wyscig') this.toast('Wyprzedzasz', rider.name, { sec: 2.2 }); }
@@ -152,6 +158,15 @@ export class Hud {
   }
   /** „, opór ok. 42” albo nic, gdy nie ma kalibracji. */
   setting(watts, cad = 85) { return this.knob ? `, opór ok. ${this.knob.need(watts, cad)}` : ''; }
+  /** Cel kroku w kilku słowach: moc albo obroty, a przy znanym oporze także liczba z konsoli. */
+  aim(st, full = false) {
+    const watts = this.ride.goalOf(st);
+    return `${st.spin ? `${st.cad} obr./min` : `${num(watts)} W${full && st.cad ? `, ${st.cad} obr./min` : ''}`}${st.keep ? '' : this.setting(watts, st.cad)}`;
+  }
+  aloud(st) {
+    const v = st.spin ? st.cad : this.ride.goalOf(st);
+    return `${v} ${st.spin ? plural(v, 'obrót', 'obroty', 'obrotów') : plural(v, 'wat', 'waty', 'watów')}${st.keep ? '' : this.setting(this.ride.goalOf(st), st.cad).replace('ok.', 'około')}`;
+  }
   turn(text, watts, cad = 85) { return this.knob ? `${text} do ok. ${this.knob.need(watts, cad)}` : text; }
   setLink(text) { put(this.E.link, text ?? ''); show(this.E.link, Boolean(text)); }
 
@@ -162,6 +177,7 @@ export class Hud {
     this.wait = 0.2;
     const { ride, E } = this, { me } = ride, ftp = ride.rider.ftp;
     put(E.power, num(Math.round(me.power))); put(E.cadence, num(Math.round(me.cadence)));
+    if (ride.mode === 'trening') put(E.legs, ride.target?.cad ? `obr., cel ${ride.target.cad}` : 'obr./min');
     put(E.heart, ride.input.heartRate ? String(ride.input.heartRate) : '–');
     const z = me.power < 5 ? -1 : zoneOf(me.power / ftp);
     if (z !== this.zone) { this.zone = z; [...E.zones.children].forEach((c, i) => { c.style.background = i <= z ? ZONES[z].color : ''; }); put(E.zone, z < 0 ? 'Zacznij kręcić' : ZONES[z].name); }
@@ -175,7 +191,7 @@ export class Hud {
     put(E.mult, `×${ride.multiplier}`); E.mult.classList.toggle('x3', ride.multiplier === 3);
     scale(E.flowBar, ride.flow / 100); put(E.xp, `${num(Math.round(ride.xp))} pkt`); put(E.coins, num(ride.coins));
     if (this.knob) this.#resistance(grade / 100);
-    this.#boost(); this.#goal(); this.#count();
+    this.#boost(); this.#goal(); this.#count(); this.#soon();
     if (!ride.steps) { this.#rank(); this.#marks(); }
     else { const p = clamp(ride.time / this.total, 0, 1); scale(this.done, p); this.#mark(0, p, 0.05); }
   }
@@ -198,6 +214,18 @@ export class Hud {
     if (ride.boost) put(E.boost.lastChild, `${BOOSTS[ride.boost.type].name} ${Math.ceil(ride.boost.left)} s`);
   }
 
+  /** Uprzedza o następnym kroku: dziesięć sekund wcześniej głosem, a na trzy ostatnie tyka. Ręka zdąży wtedy na pokrętło. */
+  #soon() {
+    const { ride, E } = this, st = ride.steps?.[ride.stepIndex], next = ride.steps?.[ride.stepIndex + 1], A = this.actions.audio;
+    if (!st || ride.phase !== 'jazda') return;
+    const left = Math.ceil(ride.stepLeft);
+    if (left === this.left) return;
+    this.left = left;
+    if (ride.mode === 'trening') E.gNext?.classList.toggle('zaraz', left <= 10 && Boolean(next));
+    if (ride.mode === 'trening' && left === 10 && st.sec >= 45 && next) { this.told = ride.stepIndex + 1; A.say(`Za chwilę ${next.label === st.label ? '' : `${next.label.toLowerCase()}, `}${this.aloud(next)}`); }
+    if (left > 0 && left <= 3 && st.sec > 10) A.tick();
+  }
+
   /** Panel u góry: cel mocy, młynek, trzymanie koła albo sprint. */
   #goal() {
     const { ride, E } = this, t = ride.target, a = ride.active, seg = ['sprint', 'bruk'].includes(ride.segment?.seg.type) ? ride.segment : null;
@@ -214,16 +242,22 @@ export class Hud {
     // Zielone pole pokazuje dokładnie te granice, w których odcinek się liczy.
     const green = (from, to) => { const key = `${from}/${to}`; if (key === this.green) return; this.green = key; E.gauge.style.setProperty('--od', `${(clamp(from, 0, 1) * 100).toFixed(1)}%`); E.gauge.style.setProperty('--do', `${(clamp(to, 0, 1) * 100).toFixed(1)}%`); };
     const { me } = ride;
-    if (kind === 'moc') {
+    const next = t && ride.mode === 'trening' ? ride.steps[ride.stepIndex + 1] : null, then = next ? `Potem: ${this.knob ? '' : `${next.label}, `}${this.aim(next).replace('obr./min', 'obr.')}` : '';
+    if (kind === 'moc' && t.spin) {
+      const r = me.cadence / t.cad, [lo, hi] = t.band, place = v => 0.5 + (v - 1) * 2;
+      put(E.gHead, `${t.label}: ${t.cad} obr./min`); put(E.gRight, clock(Math.max(0, t.left)));
+      needle(place(r)); green(place(lo), place(hi));
+      put(E.gSay, r > hi ? 'Trochę wolniej' : r >= lo ? 'Dobrze, trzymaj tak' : me.power > t.watts * 1.25 ? this.turn('Zmniejsz opór', t.watts, t.cad) : 'Kręć szybciej');
+      put(E.gNext, then);
+    } else if (kind === 'moc') {
       put(E.gHead, `${t.label}: ${num(t.watts)} W`); put(E.gRight, clock(Math.max(0, t.left)));
       const r = me.power / t.watts, [lo, hi] = t.band, place = v => 0.5 + (v - 1) * 1.2;
       needle(place(r)); green(place(lo), place(hi));
-      const low = r < lo, high = r > hi, cad = t.cad ?? 84, want = this.knob?.need(t.watts, cad), more = this.turn('Dokręć opór', t.watts, cad), less = this.turn('Zmniejsz opór', t.watts, cad);
+      const low = r < lo, high = r > hi, cad = t.cad ?? 84, want = this.knob?.need(t.watts, cad), more = this.turn('Dokręć opór', t.watts, cad), less = this.turn('Zmniejsz opór', t.watts, cad), legs = ride.mode === 'trening' && t.watts > ride.rider.ftp * 0.7 ? me.cadence - cad : 0;
       put(E.gSay, a?.type === 'zajac' ? (a.s - me.s > 22 ? 'Zając ucieka, przyspiesz' : low ? 'Trochę mocniej' : 'Świetnie, zbieraj dukaty')
         : ride.mode === 'test' && ride.under > 3 ? `Moc za niska, koniec testu za ${Math.max(1, Math.ceil(12 - ride.under))} s`
-        : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : hi > 2 ? 'Tak jest, do końca!' : 'Dobrze, trzymaj tak');
-      const next = ride.steps?.[ride.stepIndex + 1];
-      put(E.gNext, next && ride.mode === 'trening' ? `Potem: ${this.knob ? '' : `${next.label}, `}${num(ride.goalOf(next))} W${this.setting(ride.goalOf(next), next.cad)}` : t.cad ? `kadencja ok. ${t.cad}` : '');
+        : low ? (t.cad && me.cadence < t.cad - 7 && (!want || want <= this.felt + 1.5) ? 'Kręć szybciej' : more) : high ? (r < 1.35 && t.cad && me.cadence > t.cad + 9 && (!want || want >= this.felt - 1.5) ? 'Kręć wolniej' : less) : hi > 2 ? 'Tak jest, do końca!' : legs < -8 ? 'Moc dobra, szybsze nogi' : legs > 9 ? 'Moc dobra, wolniejsze nogi' : 'Dobrze, trzymaj tak');
+      put(E.gNext, then || (t.cad ? `kadencja ok. ${t.cad}` : ''));
     } else if (kind === 'mlynek') {
       put(E.gHead, `Młynek: ${a.cad} obr./min`); put(E.gRight, `${Math.max(0, Math.ceil(a.left))} s`);
       needle(0.5 + (me.cadence - a.cad - 4) / 40); green(0.4, 1);
@@ -317,5 +351,5 @@ export class Hud {
       tag.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`;
     });
   }
-  reset() { this.shown = null; this.span = null; this.pw = this.gw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
+  reset() { this.told = this.left = undefined; this.shown = null; this.span = null; this.pw = this.gw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }
 }
