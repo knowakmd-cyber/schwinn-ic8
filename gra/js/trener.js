@@ -481,7 +481,7 @@ export function fits(p, m, route) {
   if (m.id === 'medal' && m.type === 'podjazd') return route.climbs.length > 0;
   if (m.id === 'medal' && m.type === 'sprint') return route.sprints.length > 0;
   const need = m.id === 'spokoj' ? m.min : m.id === 'dlugo' || m.id === 'rytm' ? m.target : NEEDS[m.id] ?? 0;
-  return estimateTime(route, p.ftp * 0.72, P.massOf(p)) / 60 >= need;
+  return estimateTime(route, p.ftp * 0.72, P.bodyOf(p)) / 60 >= need;
 }
 /** Trener na trasie: patrzy na jazdę i od czasu do czasu coś mówi. Niczego nie rysuje, tick() zwraca tekst albo null. */
 export class RideCoach {

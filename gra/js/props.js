@@ -89,15 +89,21 @@ export class Builder {
   }
 
   /** Powtarzające się wierzchołki są łączone, żeby karta graficzna liczyła je raz. Zabytek stoi w jednym egzemplarzu, więc tam szkoda na to czasu. */
-  build(weld = true) {
-    const seen = new Map(), index = [], p = [], n = [], c = [], e = [], s = [], count = this.p.length / 3, rich = this.s.some(v => v);
-    const near = (v, k) => Math.round(v * k), pick = (from, i, m, to) => { for (let k = 0; k < m; k++) to.push(from[i * m + k]); };
+  build(weld = true, detail = 1000) { // detail: na ile części metra zaokrągla się położenie przy łączeniu
+    const index = [], p = [], n = [], c = [], e = [], s = [], count = this.p.length / 3, rich = this.s.some(v => v), pick = (from, i, m, to) => { for (let k = 0; k < m; k++) to.push(from[i * m + k]); };
+    // Tablica mieszająca na zaokrąglonych liczbach: 16 na wierzchołek, w kolejce od `first`.
+    const size = 2 ** Math.ceil(Math.log2(count * 2 + 2)), table = new Int32Array(size), first = new Int32Array(weld ? count * 16 : 0), now = new Int32Array(16);
+    let total = 0;
     for (let i = 0; i < count; i++) {
-      let key = weld ? '' : i;
-      if (weld) for (let k = 0; k < 3; k++) key += `${near(this.p[i * 3 + k], 1000)},${near(this.n[i * 3 + k], 100)},${near(this.c[i * 3 + k], 100)},${rich ? near(this.s[i * 3 + k], 500) : 0},`;
-      if (weld) for (let k = 0; k < 4; k++) key += `${near(this.e[i * 4 + k], 100)},`;
-      let k = seen.get(key);
-      if (k === undefined) { k = seen.size; seen.set(key, k); pick(this.p, i, 3, p); pick(this.n, i, 3, n); pick(this.c, i, 3, c); pick(this.e, i, 4, e); if (rich) pick(this.s, i, 3, s); }
+      let k = -1, slot = 0;
+      if (weld) {
+        let h = 17;
+        for (let q = 0; q < 3; q++) { const w = i * 3 + q; now[q] = Math.round(this.p[w] * detail); now[q + 3] = Math.round(this.n[w] * 100); now[q + 6] = Math.round(this.c[w] * 100); now[q + 9] = rich ? Math.round(this.s[w] * 500) : 0; }
+        for (let q = 0; q < 4; q++) now[q + 12] = Math.round(this.e[i * 4 + q] * 100);
+        for (let q = 0; q < 16; q++) { h = Math.imul(h ^ now[q], 0x5bd1e995); h ^= h >>> 15; }
+        for (slot = h & (size - 1); table[slot]; slot = (slot + 1) & (size - 1)) { const at = (table[slot] - 1) * 16; let q = 0; while (q < 16 && first[at + q] === now[q]) q++; if (q === 16) { k = table[slot] - 1; break; } }
+      }
+      if (k < 0) { k = total++; if (weld) { table[slot] = total; first.set(now, k * 16); } pick(this.p, i, 3, p); pick(this.n, i, 3, n); pick(this.c, i, 3, c); pick(this.e, i, 4, e); if (rich) pick(this.s, i, 3, s); }
       index.push(k);
     }
     const g = new THREE.BufferGeometry();
@@ -118,21 +124,22 @@ export const cone = (r, h, n = 7, open = false) => new THREE.ConeGeometry(r, h, 
 export const ball = (r, d = 1) => new THREE.IcosahedronGeometry(r, d);
 const plane = (w, h) => new THREE.PlaneGeometry(w, h);
 
+/** Zagęszcza listę wierszy liczb gładką krzywą, która przechodzi przez każdy z nich. */
+const dense = (R, sub) => (sub < 2 ? R : [...R.slice(0, -1).flatMap((a, i) => { const p = R[i - 1] ?? a, b = R[i + 1], q = R[i + 2] ?? b; return Array.from({ length: sub }, (_, k) => { const t = k / sub; return a.map((v, j) => 0.5 * (2 * v + (b[j] - p[j]) * t + (2 * p[j] - 5 * v + 4 * b[j] - q[j]) * t * t + (3 * v - p[j] - 3 * b[j] + q[j]) * t ** 3)); }); }), R.at(-1)]);
 /**
  * Gładka bryła przez kolejne przekroje: mięśnie, pyski, buty. rings: [x, y, przód, bok, tył, z] wzdłuż ścieżki w płaszczyźnie XY.
  * „Przód” leży po prawej stronie kierunku ścieżki: dla idącej w górę to +X, dla idącej w stronę +X to dół.
  * caps: zaokrąglenie początku i końca w ułamku promienia, null zostawia otwór. sub: ile razy zagęścić przekroje.
  */
 export function loft(rings, n = 10, { sub = 1, caps = [0.6, 0.6] } = {}) {
-  let R = rings.map(([x, y, front, side = front, back = front, z = 0]) => [x, y, z, front, side, back]);
-  if (sub > 1) R = [...R.slice(0, -1).flatMap((a, i) => { const p = R[i - 1] ?? a, b = R[i + 1], q = R[i + 2] ?? b; return Array.from({ length: sub }, (_, k) => { const t = k / sub; return a.map((v, j) => 0.5 * (2 * v + (b[j] - p[j]) * t + (2 * p[j] - 5 * v + 4 * b[j] - q[j]) * t * t + (3 * v - p[j] - 3 * b[j] + q[j]) * t ** 3)); }); }), R.at(-1)];
+  let R = dense(rings.map(([x, y, front, side = front, back = front, z = 0]) => [x, y, z, front, side, back]), sub);
   const tip = (a, b, cap) => { const d = [0, 1, 2].map(k => a[k] - b[k]), L = Math.hypot(...d) || 1, r = ((a[3] + a[4] + a[5]) / 3) * cap, at = (f, k) => [...[0, 1, 2].map(i => a[i] + (d[i] / L) * r * f), a[3] * k, a[4] * k, a[5] * k]; return cap ? [at(0.72, 0.68), at(1, 0.001)] : [at(0, 0.001)]; };
   const A = caps[0] === null ? [] : tip(R[0], R[1], caps[0]).reverse(), B = caps[1] === null ? [] : tip(R.at(-1), R.at(-2), caps[1]);
   R = [...A, ...R, ...B];
   const m = R.length, P = [], T = [], pos = [], nor = [], idx = [], rows = [];
   for (let i = 0; i < m; i++) {
-    const a = R[Math.max(0, i - 1)], b = R[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = L > 1e-6 ? dy / L : 1, uy = L > 1e-6 ? -dx / L : 0, [x, y, z, f, s, k] = R[i], W = Math.hypot(L, b[2] - a[2]) || 1;
-    T.push([dx / W, dy / W, (b[2] - a[2]) / W]);
+    const a = R[Math.max(0, i - 1)], b = R[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = L > 1e-6 ? dy / L : 1, uy = L > 1e-6 ? -dx / L : 0, [x, y, z, f, s, k] = R[i], W = Math.hypot(L, b[2] - a[2]);
+    T.push(W > 1e-6 ? [dx / W, dy / W, (b[2] - a[2]) / W] : T.at(-1) ?? [0, 1, 0]); // płaskie denko świeci w tę samą stronę co koniec bryły
     for (let j = 0; j < n; j++) { const t = (j / n) * 6.283185, c = Math.cos(t), q = c * (c > 0 ? f : k); P.push([x + ux * q, y + uy * q, z + Math.sin(t) * s]); }
   }
   for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
@@ -146,15 +153,48 @@ export function loft(rings, n = 10, { sub = 1, caps = [0.6, 0.6] } = {}) {
   g.userData.rows = rows;
   return g;
 }
-/** Przemalowuje trójkąty dodane od wierzchołka `from`. fn dostaje środek trójkąta, numer przekroju i kąt od przodu, a zwraca [kolor, barwienie, połysk] albo nic. */
+/** Przemalowuje trójkąty dodane od wierzchołka `from`. fn dostaje środek trójkąta (albo całego pola, jeśli podają go rows), numer przekroju i kąt od przodu, a zwraca [kolor, barwienie, połysk] albo nic. */
 export function repaint(b, from, fn, rows = []) {
   const c = new THREE.Color();
   for (let i = from; i < b.p.length / 3; i += 3) {
-    const hit = fn(...[0, 1, 2].map(k => (b.p[i * 3 + k] + b.p[i * 3 + 3 + k] + b.p[i * 3 + 6 + k]) / 3), ...(rows[(i - from) / 3] ?? []));
+    const row = rows[(i - from) / 3], hit = row?.length > 2 ? fn(row[2], row[3], row[4], row[0], row[1]) : fn(...[0, 1, 2].map(k => (b.p[i * 3 + k] + b.p[i * 3 + 3 + k] + b.p[i * 3 + 6 + k]) / 3), ...(row ?? []));
     if (!hit) continue;
     c.set(hit[0]);
     for (let v = i; v < i + 3; v++) { b.c[v * 3] = c.r; b.c[v * 3 + 1] = c.g; b.c[v * 3 + 2] = c.b; b.e[v * 4] = hit[1]; b.e[v * 4 + 3] = hit[2] ?? 0.06; }
   }
+}
+
+/**
+ * Rura wzdłuż ścieżki, zawsze zamknięta na końcach, więc w miejscach łączenia nie ma dziur. pts: [x, y, z], size: promień albo [przód, bok, tył] dla każdego punktu.
+ * „Bok” leży w stronę ref, a „przód” po prawej stronie kierunku ścieżki: dla idącej w dół to +X. caps: jak bardzo wypukły jest koniec, 0 to płaskie denko.
+ * plain: tańsze, spiczaste końce. paint dostaje to samo co w repaint: środek pola, numer punktu i kąt od przodu.
+ */
+export function sweep(b, pts, size, color, { sides = 8, sub = 1, ref = [0, 0, 1], caps = [1, 1], plain = false, paint = null, ...opt } = {}) {
+  const R = dense(pts.map((p, i) => { const s = Array.isArray(size) ? (Array.isArray(size[0]) ? size[i] : size) : [size], [f, w = f, k = f] = s; return [p[0], p[1], p[2] ?? 0, f, w, k]; }), sub), m = R.length, rings = [];
+  let side = ref;
+  R.forEach((r, i) => {
+    const a = R[Math.max(0, i - 1)], c = R[Math.min(m - 1, i + 1)], T = norm([0, 1, 2].map(k => c[k] - a[k])), d = side[0] * T[0] + side[1] * T[1] + side[2] * T[2]; side = norm(side.map((v, k) => v - d * T[k]));
+    const N = cross(side, T), ring = (off, k, t) => rings.push({ at: [0, 1, 2].map(q => r[q] + T[q] * off), N, B: side, f: r[3] * k, w: r[4] * k, k: r[5] * k, t: t ?? i / sub });
+    const end = (s, cap) => { const q = Math.min(r[4], (r[3] + r[5]) / 2) * cap, dome = cap ? (plain ? [[0.5, 0]] : [[1, 0], [0.86, 0.5], [0.5, 0.86]]) : plain ? [] : [[0, 0], [0, 0.999]]; (s < 0 ? dome : [...dome].reverse()).forEach(([o, k]) => ring(s * q * o, k)); };
+    if (i === 0) end(-1, caps[0]);
+    ring(0, 1);
+    if (i === m - 1) end(1, caps[1]);
+  });
+  const pos = [], idx = [], rows = [], turn = 6.283185 / sides, open = caps.map(c => plain && !c); // w szprychach i linkach końce siedzą w innej części
+  for (const g of rings) for (let j = 0; j < sides; j++) { const c = Math.cos(j * turn), s = Math.sin(j * turn) * g.w, q = c * (c > 0 ? g.f : g.k); for (let k = 0; k < 3; k++) pos.push(g.at[k] + g.N[k] * q + g.B[k] * s); }
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < sides; j++) { const p = i * sides + j, q = i * sides + ((j + 1) % sides), a = (j + 0.5) * turn, row = [(rings[i].t + rings[i + 1].t) / 2, Math.min(a, 6.283185 - a)]; if (paint) for (let k = 0; k < 3; k++) row.push((pos[p * 3 + k] + pos[q * 3 + k] + pos[(p + sides) * 3 + k] + pos[(q + sides) * 3 + k]) / 4); if (i || open[0]) { idx.push(p, q, p + sides); rows.push(row); } if (i < rings.length - 2 || open[1]) { idx.push(q, q + sides, p + sides); rows.push(row); } }
+  const g = new THREE.BufferGeometry(), from = b.p.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  b.add(g, color, { soft: 'gladko', ...opt });
+  if (paint) repaint(b, from, paint, rows);
+  return b;
+}
+/** Bryła obrotowa wokół osi Z. profile: zamknięty obrys [promień, z] przeciwnie do ruchu wskazówek zegara. */
+export function spin(b, profile, color, { sides = 24, at = [0, 0, 0], paint = null, ...opt } = {}) {
+  const from = b.p.length / 3, g = new THREE.LatheGeometry(profile.map(([r, z]) => new THREE.Vector2(Math.max(r, 1e-5), z)), sides).rotateX(Math.PI / 2);
+  b.add(g, color, { soft: 'gladko', at, ...opt });
+  // Obrys daje pola z dwóch kolejnych trójkątów, a oba muszą dostać ten sam kolor.
+  if (paint) { const rows = []; for (let i = from; i < b.p.length / 3; i += 6) { const mid = [0, 1, 2].map(k => { let v = 0; for (let j = 0; j < 6; j++) v += b.p[(i + j) * 3 + k]; return v / 6; }); rows.push([0, 0, ...mid], [0, 0, ...mid]); } repaint(b, from, paint, rows); }
+  return b;
 }
 
 /** Walec od punktu do punktu, zwężany: r0 na początku, r1 na końcu. */

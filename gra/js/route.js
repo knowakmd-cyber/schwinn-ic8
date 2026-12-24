@@ -370,11 +370,11 @@ export function getRoute(spec) {
 export const steepFor = wkg => Math.round(clamp(0.5 + wkg * 0.17, 0.65, 1.15) * 20) / 20;
 
 /** Dobiera długość tak, żeby jazda trwała mniej więcej tyle minut. */
-export function specForTime({ seed, kind, biome, minutes, ftp, mass, wkg, effort = 0.72 }) {
+export function specForTime({ seed, kind, biome, minutes, ftp, mass, body = { mass }, wkg, effort = 0.72 }) {
   const steep = steepFor(wkg);
   let km = minutes * { plaska: 0.42, pagorki: 0.34, gory: 0.22, scianki: 0.3, serpentyny: 0.24, wyprawa: 0.32 }[kind];
   for (let i = 0; i < 3; i++) {
-    const t = estimateTime(new Route({ seed, kind, biome, steep, km: Math.max(1.5, km), v: VERSION }), ftp * effort, mass) / 60;
+    const t = estimateTime(new Route({ seed, kind, biome, steep, km: Math.max(1.5, km), v: VERSION }), ftp * effort, body) / 60;
     km *= clamp(minutes / t, 0.4, 2.2);
   }
   return { seed, kind, biome, steep, km: Math.round(clamp(km, 1.5, 60) * 2) / 2, v: VERSION };

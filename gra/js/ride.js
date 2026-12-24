@@ -2,7 +2,7 @@
 // Nie zna ekranu ani grafiki. Zmiany zgłasza przez on(typ, dane).
 
 import { clamp, hash, rng, noise2 } from './util.js';
-import { stepSpeed, steadySpeed, BIKE_KG } from './physics.js';
+import { stepSpeed, steadySpeed, estimateTime, rolling, BIKE_KG } from './physics.js';
 import { styleFactor, RIVALS } from './rivals.js';
 import { LANDMARKS } from './miasta.js';
 import { isKey, stepName } from './training.js';
@@ -34,10 +34,10 @@ const slack = watts => Math.max(10, watts * 0.08);
 export class Ride {
   /**
    * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
-   * rider: { ftp, mass }, rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
+   * rider: { ftp, mass } i to, co daje rower z warsztatu (bikeBody w czesci.js), rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
    */
   constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null }) {
-    Object.assign(this, { mode, route, rider, ghost, steps, best });
+    Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best });
     this.listeners = {};
     this.random = rng(hash(`${route.key}/${Date.now()}`));
     this.input = { power: 0, cadence: 0, heartRate: null };
@@ -112,7 +112,7 @@ export class Ride {
     return {
       ...r, mass: total, s, v: 6, lane: -0.4, laneTo: this.random.range(-1.6, 1.3), cadence: 85, crank: this.random() * 6, draft: 0,
       phase: this.random() * 100, now: 0, passed: s < 0,
-      power: this.rider.ftp * this.random.range(0.56, 0.86) * (total / this.rider.mass) ** 0.72,
+      power: this.rider.ftp * this.random.range(0.56, 0.86) * (total / this.rider.base) ** 0.72,
     };
   }
 
@@ -189,7 +189,7 @@ export class Ride {
     const wind = this.boost?.type === 'wiatr', feather = this.boost?.type === 'piorko';
     me.draft = this.#draftFor(me);
     me.v = stepSpeed(me.v, me.power, grade, dt, {
-      mass: rider.mass - (feather ? 9 : 0), draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: route.crrAt(me.s),
+      mass: rider.mass - (feather ? 9 : 0), cda: rider.cda, eff: rider.eff, draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: rolling(route.crrAt(me.s), rider),
     });
     me.rough = route.sectorAt(me.s)?.surface ?? null;
     if (this.phase === 'meta') me.v = Math.min(me.v, 9);
@@ -340,7 +340,7 @@ export class Ride {
     // W treningu równe kręcenie to także takie, jakiego chce plan: wolniejsze pod górę i w krótkich przerwach.
     const st = this.mode === 'trening' ? this.steps[this.stepIndex] : null, floor = rider.ftp * 0.45;
     const legs = (input.cadence >= 68 && input.cadence <= 112) || Boolean(st?.cad && Math.abs(input.cadence - st.cad) <= 8), good = legs && input.power >= (st ? Math.min(floor, this.goalOf(st) * 0.75) : floor);
-    this.flow = clamp(this.flow + (good ? 2.1 : input.cadence > 40 ? -2.5 : -7) * dt, 0, 100);
+    this.flow = clamp(this.flow + (good ? 2.1 : (input.cadence > 40 ? -2.5 : -7) * rider.calm) * dt, 0, 100);
     if (this.multiplier === 3) this.flowBest += dt;
     if (this.multiplier !== before) this.#emit('rytm', { multiplier: this.multiplier, up: this.multiplier > before });
   }
@@ -448,7 +448,7 @@ export class Ride {
   /** Prędkość na końcu odcinka przy stałej mocy: miara dla radaru. */
   #speedAfter(s0, s1, v, watts) {
     const { route, rider } = this;
-    for (let s = s0, dt = 0.25; s < s1; s += Math.max(v, 1) * dt) v = stepSpeed(v, watts, route.gradeAt(s), dt, { mass: rider.mass });
+    for (let s = s0, dt = 0.25; s < s1; s += Math.max(v, 1) * dt) v = stepSpeed(v, watts, route.gradeAt(s), dt, rider);
     return v;
   }
 
@@ -475,7 +475,7 @@ export class Ride {
       const others = this.riders.filter(r => !r.me);
       const near = others.filter(r => r.s < me.s - 8).sort((a, b) => b.s - a.s)[0] ?? others.sort((a, b) => b.s - a.s)[0];
       Object.assign(near, { s: me.s - 14, v: me.v + 1.5, lane: -1, laneTo: -0.9, passed: true });
-      near.attack = { watts: clamp(Math.max(rider.ftp * this.random.range(0.96, 1.05), me.power * 1.12), 0, rider.ftp * 1.22) * (near.mass / rider.mass) ** 0.72 };
+      near.attack = { watts: clamp(Math.max(rider.ftp * this.random.range(0.96, 1.05), me.power * 1.12), 0, rider.ftp * 1.22) * (near.mass / rider.base) ** 0.72 };
       this.active = { type: 'kontra', name: 'Trzymaj koło', left: 42, sec: 38, rider: near, ok: 0, wait: 4 };
     }
     this.#emit('zadanie', this.active);
@@ -486,7 +486,7 @@ export class Ride {
     a.left -= dt;
     const live = a.sec !== undefined && a.left <= (a.type === 'zajac' ? 45 : a.sec);
     if (a.type === 'zajac') {
-      const goal = steadySpeed(a.watts, route.gradeAt(a.s), { mass: this.rider.mass });
+      const goal = steadySpeed(a.watts, route.gradeAt(a.s), this.rider);
       const gap = a.s - me.s;
       const v = gap < 5 ? Math.max(goal, me.v + 1.2) : gap > 60 ? Math.min(goal, me.v + 0.4) : goal;
       a.v += (v - a.v) * Math.min(1, dt * 1.5);
@@ -565,6 +565,12 @@ export class Ride {
     return { accuracy: key.t + easy.t > 20 ? mix('hit') : null, miss: over > short * 1.5 ? 'mocno' : short > over * 1.5 ? 'slabo' : 'nierowno' }; // miss: w którą stronę uciekała moc
   }
 
+  /** Ile sekund dały na tej trasie części z warsztatu: ta sama średnia moc na rowerze startowym i na własnym. */
+  #saved() {
+    if (this.reason !== 'meta' || this.steps || this.moving < 60) return 0;
+    const watts = (this.kj * 1000) / this.moving;
+    return Math.round(estimateTime(this.route, watts, this.rider.base) - estimateTime(this.route, watts, this.rider));
+  }
   result() {
     return {
       mode: this.mode, reason: this.reason ?? 'zapis', routeKey: this.route.key, routeName: this.route.name, biome: this.route.biome,
@@ -574,7 +580,7 @@ export class Ride {
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
       ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
       parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
-      eased: this.ease < 1, sights: this.seen, samples: this.samples,
+      eased: this.ease < 1, saved: this.#saved(), sights: this.seen, samples: this.samples,
     };
   }
 }

@@ -139,7 +139,7 @@ export class Stage {
     a.stand += (wants - a.stand) * Math.min(1, dt * 2.2);
     a.x = p.x - Math.sin(p.heading) * r.lane; a.y = p.y; a.z = p.z + Math.cos(p.heading) * r.lane;
     a.heading = p.heading + clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08); a.pitch = Math.atan(p.grade);
-    a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color; a.body = r.body;
+    a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color; a.body = r.body; a.gear = r.gear;
     a.look = r.me ? 0 : Math.sin(this.time / 3 + (r.phase ?? 0)) * 0.15;
     a.grade = p.grade;
     return a;

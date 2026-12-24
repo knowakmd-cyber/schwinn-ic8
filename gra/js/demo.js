@@ -94,8 +94,9 @@ export function sampleProfile(now = new Date()) {
     c.log.push({ week: key, planned: 3, done: Math.min(3, list.length), rides: list.length, min: Math.round(list.reduce((a, q) => a + q.sec / 60, 0)), load: Math.round(list.reduce((a, q) => a + q.load, 0)), ftp: p.ftpHistory.filter(f => f.day <= key).at(-1).ftp });
   }
   for (const [i, id] of ['ratusz', 'grunwaldzki', 'krasnale', 'eiffel', 'triumf', 'pagoda'].entries()) p.postcards[id] = shiftWeek(week, i - 6);
+  p.owned.push('j-blekit', 'r-turkus', 'c-karbon', 'c-kola35', 'c-op28', 'c-jastrzab', 'c-czarny'); p.wish = 'c-kola50';
   awardBadges(p, week); // odznaki za tę historię są już zdobyte, więc po pierwszej jeździe w pokazie wpadają tylko nowe
-  p.owned.push('j-blekit'); p.kit.jersey = 'j-blekit';
+  Object.assign(p.kit, { jersey: 'j-blekit', bike: 'r-turkus', rama: 'c-karbon', kola: 'c-kola35', opony: 'c-op28', naped: 'c-jastrzab', lancuch: 'c-czarny' });
   // Trochę mniej sił niż zwykle, żeby było widać, jak gra przycina trening.
   p.shape = { at: now.getTime(), source: 'zegarek', battery: enough(now) - 8, wake: 74, rest: 54, usual: 52, sync: now.getTime() - 9 * 60e3, hrv: { status: 'BALANCED', night: 47, week: 49, low: 44, high: 58 }, sleep: { sec: 23400, score: 71 } };
   p.opor = { points: [15, 25, 35, 45].map(v => ({ r: v, p: demoWatts(v, 80), c: 80 })), day: shiftWeek(week, -1) };

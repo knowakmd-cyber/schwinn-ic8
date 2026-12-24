@@ -16,6 +16,15 @@ const VIEWS = {
   jersey: { at: [0.08, 1.34], tall: 1.3, wide: 1.35, turn: -0.5 },
   bike: { at: [0, 0.82], tall: 1.7, wide: 2.05, turn: -0.3 },
   helmet: { at: [0.24, 1.6], tall: 0.86, wide: 0.95, turn: -0.7 },
+  // W warsztacie rower stoi sam, żeby nogi niczego nie zasłaniały.
+  rama: { at: [0, 0.74], tall: 1.3, wide: 1.95, turn: -0.3, solo: true },
+  kola: { at: [0, 0.6], tall: 1.05, wide: 1.95, turn: -0.42, solo: true },
+  opony: { at: [0.5, 0.56], tall: 0.86, wide: 0.92, turn: -0.7, solo: true },
+  naped: { at: [-0.3, 0.52], tall: 0.62, wide: 0.82, turn: -0.22, solo: true },
+  lancuch: { at: [-0.28, 0.5], tall: 0.5, wide: 0.78, turn: -0.3, solo: true },
+  kolka: { at: [-0.44, 0.47], tall: 0.36, wide: 0.42, turn: -0.3, solo: true },
+  kierownica: { at: [0.46, 1.1], tall: 0.62, wide: 0.72, turn: -0.95, solo: true },
+  siodlo: { at: [-0.28, 1.14], tall: 0.5, wide: 0.6, turn: 0.75, solo: true },
 };
 /** Światło w garażu nie zależy od pogody i pory dnia na trasie, więc na czas rysowania podmienia wspólne wartości. */
 const AIR = { uCloud: 0, uCold: 0, uNight: 0, uGrain: 1 }, SKY = new THREE.Color(0xc9dcea), GRADE = new THREE.Vector3(1.04, 0.2, 0);
@@ -77,7 +86,7 @@ export class Salon {
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.3, 30);
     const props = propMaterial(), walls = new THREE.Mesh(room(), props), table = (this.table = new THREE.Group()), base = new THREE.Mesh(stand(), props);
     walls.receiveShadow = base.receiveShadow = base.castShadow = true; table.add(base);
-    this.riders = new Peloton(table, propMaterial({}, 'kolarz'), { max: 1, blobs: false });
+    this.riders = new Peloton(table, propMaterial({}, 'kolarz'), { max: 1, blobs: false, fine: true });
     table.traverse(o => { if (o.isInstancedMesh) o.castShadow = o.receiveShadow = true; });
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.065, 0.012, 6, 96).rotateX(PI / 2), new THREE.MeshBasicMaterial()); this.ring.position.y = TOP + 0.004; table.add(this.ring);
     this.key = new THREE.DirectionalLight(0xfff1dc, 2.7); this.key.position.set(-2.2, 5.2, 4.4); this.key.castShadow = true;
@@ -85,6 +94,7 @@ export class Salon {
     const rim = new THREE.DirectionalLight(0xbfe0ff, 1.5); rim.position.set(3.2, 2.6, -1.9);
     scene.add(walls, table, this.key, rim, new THREE.HemisphereLight(0xf1f5f7, 0x8a7a68, 1.35));
     this.rider = { x: SHIFT, y: LIFT, z: 0, heading: 0, pitch: 0, lean: 0, crank: 0.9, wheel: 0, stand: 0, look: 0.5 };
+    this.lift = 0; // ile pikseli u dołu okna zasłania tabliczka z ceną
     this.eye = { x: 0, y: 0, tall: 0, wide: 0 }; this.time = 0; this.tilt = 0.11;
     // Barwniki kompilują się w tle, a do tego czasu okno jest zasłonięte.
     const ready = () => { this.ready = true; };
@@ -93,8 +103,8 @@ export class Salon {
 
   /** Wstawia model w okno `box`. Rysowanie kończy się samo, gdy okno zniknie z ekranu. */
   open(box, kit) {
-    this.box = box; this.flash = 0; this.rest = 0; this.near = false; this.held = false; this.tilt = 0.11; this.dress(kit, false);
-    const v = VIEWS.calosc; this.view = 'calosc'; this.base = v.turn; this.turn = this.calm ? v.turn : v.turn - 1.7; Object.assign(this.eye, { x: v.at[0], y: v.at[1], tall: v.tall, wide: v.wide });
+    this.box = box; this.flash = 0; this.rest = 0; this.near = false; this.held = false; this.tilt = 0.11; this.riders.bare = false; this.dress(kit, false);
+    const v = VIEWS.calosc; this.view = 'calosc'; this.lift = 0; this.base = v.turn; this.turn = this.calm ? v.turn : v.turn - 1.7; Object.assign(this.eye, { x: v.at[0], y: v.at[1], tall: v.tall, wide: v.wide });
     this.#grab(box);
     return this;
   }
@@ -102,6 +112,7 @@ export class Salon {
   dress(kit, blink = true) { Object.assign(this.rider, kit); if (blink) this.flash = 1; }
   /** Kamera zagląda tam, gdzie coś się zmienia, a podest ustawia się tą stroną. */
   look(view, near = true) {
+    const solo = Boolean(VIEWS[view].solo); if (solo && !this.riders.bare) Object.assign(this.rider, { crank: 0.9, lean: 0 }); this.riders.bare = solo;
     this.view = view; this.near = near && view !== 'calosc'; this.base = VIEWS[view].turn; this.rest = 0; this.tilt = 0.11;
     this.turn -= Math.round((this.turn - this.base) / (2 * PI)) * 2 * PI; // najkrótszą drogą
   }
@@ -131,17 +142,18 @@ export class Salon {
   close() { if (!this.box) return; this.box = null; this.held = false; this.stage.resize(); }
 
   #step(dt) {
-    const { rider: r, eye } = this, v = VIEWS[this.near ? this.view : 'calosc'], move = this.calm ? 1 : 1 - Math.exp(-dt * 4.2);
+    const { rider: r, eye } = this, v = VIEWS[this.near ? this.view : this.riders.bare ? 'rama' : 'calosc'], move = this.calm ? 1 : 1 - Math.exp(-dt * 4.2);
     this.time += dt; this.rest += dt; this.flash = Math.max(0, this.flash - dt * 1.7);
     // Puszczony podest kołysze się na boki, więc widać też boki modelu, a wybrana część nie ucieka z oczu.
     const sway = this.calm || this.held ? 0 : S(this.rest * 0.55) * 0.34 * Math.min(1, this.rest / 3);
     this.turn += (this.base + sway - this.turn) * (this.calm ? 1 : 1 - Math.exp(-dt * (this.held ? 18 : 3.4)));
     this.table.rotation.y = this.turn;
-    if (!this.calm) { r.crank += dt * 5.2; r.wheel += dt * 9; r.lean = S(this.time * 1.1) * 0.014; }
+    if (!this.calm && !this.riders.bare) { r.crank += dt * 5.2; r.wheel += dt * 9; r.lean = S(this.time * 1.1) * 0.014; }
     // Głowa zwraca się w stronę patrzącego, na ile pozwala szyja.
     const to = Math.atan2(Math.cos(this.turn), -S(this.turn)), want = v.ahead || Math.abs(to) > 2.3 ? 0 : clamp(to * 0.62, -0.72, 0.72); r.look += (want - r.look) * (this.calm ? 1 : 1 - Math.exp(-dt * 3));
     this.riders.update([r]);
     eye.x += (v.at[0] - eye.x) * move; eye.y += (v.at[1] - eye.y) * move; eye.tall += (v.tall - eye.tall) * move; eye.wide += (v.wide - eye.wide) * move;
+    const plate = this.box.querySelector('.przymiarka'); this.lift += ((plate && !plate.hidden ? plate.offsetHeight : 0) - this.lift) * move;
     const f = this.flash * this.flash; this.key.intensity = 2.7 * (1 + f * 0.3); this.ring.material.color.setRGB(1, 0.55, 0.01).multiplyScalar(0.45 + f * 1.4);
   }
   #draw(box) {
@@ -149,8 +161,10 @@ export class Salon {
     if (!at.width || !at.height) return;
     if (Math.abs(renderer.domElement.width - Math.floor(w * k)) > 1 || Math.abs(renderer.domElement.height - Math.floor(h * k)) > 1) { renderer.setPixelRatio(k); renderer.setSize(w, h, false); }
     c.aspect = at.width / at.height;
-    const far = Math.max(eye.tall, eye.wide / c.aspect) / 2 / Math.tan((FOV * PI) / 360), x = eye.x * Math.cos(this.turn) * 0.9, z = -eye.x * S(this.turn), y = eye.y - (far - 1.5) * 0.012;
-    c.position.set(x * 0.96, Math.max(0.16, y + S(tilt) * far), z + Math.cos(tilt) * far); c.lookAt(x, y, z); c.updateProjectionMatrix();
+    const free = Math.max(0.5, 1 - this.lift / at.height), far = Math.max(eye.tall / free, eye.wide / c.aspect) / 2 / Math.tan((FOV * PI) / 360), x = eye.x * Math.cos(this.turn) * (1 - 0.1 * clamp(eye.tall - 0.6, 0, 1)), z = -eye.x * S(this.turn), y = eye.y - (far - 1.5) * 0.012;
+    c.position.set(x * (1 - 0.04 * clamp(eye.tall - 0.6, 0, 1)), Math.max(0.16, y + S(tilt) * far), z + Math.cos(tilt) * far); c.lookAt(x, y, z);
+    if (this.lift > 1) c.setViewOffset(at.width, at.height, 0, this.lift / 2, at.width, at.height); else c.clearViewOffset(); // model stoi na środku wolnego miejsca
+    c.updateProjectionMatrix();
     renderer.setViewport(at.left, h - at.bottom, at.width, at.height); renderer.setScissor(at.left, h - at.bottom, at.width, at.height); renderer.setScissorTest(true);
     this.#light(() => renderer.render(this.scene, c));
     renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);

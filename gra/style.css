@@ -230,6 +230,10 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .szafa { background: var(--paper); overflow: auto; overscroll-behavior: contain; padding: 0 1.6rem 2rem; display: grid; align-content: start; gap: 1.3rem; }
 .dzialy { position: sticky; top: 0; z-index: 1; background: var(--paper); padding: 1.2rem 0 .9rem; border-bottom: .1rem solid var(--line); flex-wrap: nowrap; } .dzialy .opt { flex: 1 1 auto; justify-content: center; }
 .szafa .shirt { width: 4.6rem !important; height: 3.4rem; }
+.dzialy .opt { padding-inline: .7rem; }
+.regal { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem; } .regal .item { align-content: start; gap: .2rem; } .regal .item b { font: 700 1.45rem/1.1 var(--head); } .regal .item span { line-height: 1.25; } .regal .item .cechy { font-weight: 600; } .regal .item small { margin-top: auto; padding-top: .35rem; }
+.proby { display: grid; margin: .3rem 0 .8rem; } .proby div { display: grid; grid-template-columns: 1fr auto minmax(9.5rem, auto); gap: 1rem; align-items: baseline; padding: .5rem 0; border-bottom: .1rem solid var(--line); } .proby dd { font: 700 1.45rem/1 var(--head); } .proby em { font-style: normal; font-weight: 600; text-align: right; grid-column: 3; } .lepiej { color: var(--green); } .gorzej { color: var(--red); }
+.przymiarka .zysk { color: var(--ink); font-weight: 600; } .przymiarka:has(.zysk):has(.btn + .btn) { flex-wrap: wrap; justify-content: flex-end; } .przymiarka:has(.zysk):has(.btn + .btn) > span { flex: 1 0 100%; }
 
 .form { display: grid; gap: .95rem; max-width: 34rem; }
 .field { display: grid; gap: .35rem; }

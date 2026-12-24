@@ -46,7 +46,8 @@ const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
  * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi. 7 to dach domu, 8 dach chaty.
  */
 const TONES = {
-  kolarz: `if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc, iSkin.w);
+  kolarz: `if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc * (0.72 + 0.56 * fract(sin(dot(position.yz, vec2(1291.7, 7823.3))) * 437.585)), iSkin.w * min(1.0, extra.x * 2.0 - 7.0)); // ułamek numeru to gęstość zarostu
+
     else if (extra.x < 8.5) tone = abs(extra.x - 5.0 - iSkin.w) < 0.5 ? iAcc : instanceColor.rgb;
     else tone = uCold < 0.5 ? iSkin.rgb : extra.x < 9.5 ? instanceColor.rgb * 0.8 : vec3(0.012, 0.014, 0.018);`,
   model: `float part = extra.x > 7.5 ? 8.0 : extra.x > 6.5 ? 7.0 : extra.x > 5.5 ? (uCold > 0.5 ? 4.0 : 2.0) : extra.x > 4.5 ? (uCold > 0.5 ? 1.0 : 2.0) : floor(extra.x + 0.5);
@@ -254,6 +255,7 @@ function patch(material, kind) {
         #endif
         objectNormal.xy = mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * objectNormal.xy;`);
       v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${kind === 'kolarz' ? 'if (extra.x > 3.5 && extra.x < 4.5) transformed += objectNormal * iSkin.w * iSkin.w * min(1.0, extra.x * 2.0 - 7.0) * 0.005; // broda ma grubość' : ''}
         #ifdef USE_INSTANCING
           if (bend != 0.0) transformed.xy = pivot + mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * (transformed.xy - pivot);
           if (extra.y > 25.0) { // śmigła wiatraków

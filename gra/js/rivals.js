@@ -59,9 +59,10 @@ const SPREAD = [1.09, 1.05, 1.02, 0.99, 0.965, 0.94, 0.91, 0.87, 0.82];
 
 /**
  * Ustawia siłę rywali względem Ciebie. Kto jest mocniejszy, zależy od postaci i dnia,
- * a poziom całej stawki od ligi i ostatnich wyników (scale).
+ * a poziom całej stawki od ligi i ostatnich wyników (scale). base: Twoja masa na zwykłym rowerze,
+ * żeby lżejszy rower nie wzmacniał rywali.
  */
-export function lineup({ rivals, seed, ftp, mass, scale, minutes }) {
+export function lineup({ rivals, seed, ftp, mass, base = mass, scale, minutes }) {
   const r = rng(hash(`forma/${seed}`));
   const order = rivals
     .map(v => ({ v, form: (hash(v.id) % 100) / 100 + r() * 0.9 }))
@@ -72,7 +73,7 @@ export function lineup({ rivals, seed, ftp, mass, scale, minutes }) {
     return {
       ...v,
       mass: total,
-      power: ftp * effort * scale * SPREAD[Math.min(i, SPREAD.length - 1)] * (total / mass) ** 0.72,
+      power: ftp * effort * scale * SPREAD[Math.min(i, SPREAD.length - 1)] * (total / base) ** 0.72,
     };
   });
 }

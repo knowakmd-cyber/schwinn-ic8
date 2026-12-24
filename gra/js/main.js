@@ -241,7 +241,7 @@ const app = {
       this.afterLink = () => this.startRide(cfg);
       return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Zobacz pokaz', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]], () => { this.afterLink = null; });
     }
-    const { p } = this, rider = { ftp: p.ftp, mass: P.massOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
+    const { p } = this, rider = { ftp: p.ftp, ...P.bodyOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
     if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check && (P.watch() || !['start', 'luz'].includes(cfg.workout))) return this.show('before', cfg); // w najlżejszych jazdach bez zegarka nie ma czego dopasowywać
     this.starting = true;

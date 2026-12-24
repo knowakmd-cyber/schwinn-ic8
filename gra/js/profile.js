@@ -6,7 +6,7 @@ import { BIOMES, specForTime, routeKey, getRoute } from './route.js';
 import { bestAverage, normalizedPower } from './ride.js';
 import { ftpFromRamp, guessFtp } from './training.js';
 import { DIVISIONS, HAIRS, leagueRivals, POINTS, SKINS } from './rivals.js';
-import { BIKE_KG } from './physics.js';
+import { PARTS, PART_SLOTS, START_PARTS, bikeBody, gearOf, startKit } from './czesci.js';
 import { LANDMARKS, landmarksOf, suits } from './miasta.js';
 
 const KEY = 'szprycha.profil.v1';
@@ -50,7 +50,8 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
     coach: null, // plan, stopnie i zadania od trenera, opis w trener.js
-    owned: [jersey, 'r-czarny', 'k-bialy'], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy' },
+    owned: [jersey, 'r-czarny', 'k-bialy', ...START_PARTS], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy', ...startKit() },
+    wish: null, // część, na którą odkłada dukaty
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true },
   };
@@ -62,7 +63,7 @@ export function load(id = who) {
     if (p?.v !== 1) return null;
     // Pola dodane w nowszej wersji gry dostają wartości domyślne.
     const fresh = newProfile(p);
-    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, look: { ...fresh.look, ...p.look }, opor: brake() ?? p.opor ?? null };
+    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, look: { ...fresh.look, ...p.look }, kit: { ...fresh.kit, ...p.kit }, owned: [...new Set([...p.owned, ...START_PARTS])], opor: brake() ?? p.opor ?? null };
     return merged;
   } catch { return null; }
 }
@@ -93,7 +94,8 @@ export function takePending() {
   try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
 }
 
-export const massOf = p => p.kg + BIKE_KG;
+/** Kolarz razem z rowerem, tak jak liczy go physics.js. kit: części do porównania, domyślnie te zamontowane. */
+export const bodyOf = (p, kit = p.kit) => bikeBody(p.kg, kit);
 export const wkgOf = p => p.ftp / p.kg;
 
 // ---------- poziom gracza ----------
@@ -133,8 +135,19 @@ export const SHOP = [
   { id: 'k-turkus', slot: 'helmet', name: 'Turkusowy', color: 0x12b5a6, price: 120, level: 5 },
   { id: 'k-zloty', slot: 'helmet', name: 'Złoty', color: 0xd99a00, price: 400, level: 10 },
   { id: 'k-kozica', slot: 'helmet', name: 'Kozica', color: 0xb8793f, price: 0, level: 1, stars: 5 },
+  ...PARTS,
 ];
 export const shopItem = id => SHOP.find(i => i.id === id);
+/** Nazwa z rodzajem części, bo samo „Czarny powlekany” nie mówi, że chodzi o łańcuch. */
+export const fullName = i => { const s = PART_SLOTS.find(q => q.id === i.slot); return !s ? i.name : `${s.name} ${s.id === 'naped' ? i.name : i.name[0].toLowerCase() + i.name.slice(1)}`; };
+/** Średnia liczba dukatów z ostatnich jazd. Na początku zgaduje. */
+const perRide = p => { const last = p.rides.map(r => r.coins).filter(v => v > 0).slice(-5); return last.length ? Math.max(5, last.reduce((a, b) => a + b, 0) / last.length) : 30; };
+/** Ile brakuje do tej rzeczy i ile to mniej więcej jazd. */
+export const lacking = (p, item) => { const left = Math.max(0, item.price - p.coins); return { item, left, rides: Math.ceil(left / perRide(p)) }; };
+/** Rzecz, na którą ktoś zbiera dukaty, albo null. */
+export const wishOf = p => { const item = p.wish && !p.owned.includes(p.wish) ? shopItem(p.wish) : null; return item ? lacking(p, item) : null; };
+/** Części w zasięgu: jest na nie poziom i dukaty. */
+const affordable = p => PARTS.filter(i => !p.owned.includes(i.id) && i.price <= p.coins && i.level <= levelOf(p.xp).level);
 /** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera. */
 export const earned = (p, item) => !item.stars || (p.coach?.stars ?? 0) >= item.stars;
 export function kitColors(p) {
@@ -142,7 +155,7 @@ export function kitColors(p) {
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
   const accent = ['j-biala', 'j-zolta', 'j-zloto'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
   const body = { skin: SKINS[skin], hair: HAIRS[hair], tail, beard, design, accent, girth: clamp(1 + (p.kg - 74) * 0.004, 0.93, 1.12) };
-  return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body };
+  return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body, gear: gearOf(p.kit) };
 }
 export function buyOrWear(p, id) {
   const item = shopItem(id);
@@ -152,6 +165,7 @@ export function buyOrWear(p, id) {
     p.owned.push(id);
   }
   p.kit[item.slot] = id;
+  if (p.wish === id) p.wish = null;
   return true;
 }
 
@@ -236,6 +250,7 @@ export const BADGES = [
   { id: 'liga', icon: 'schody', name: 'Coraz wyżej', unit: '', note: n => `Awansuj do ${DIVISIONS[n].replace('Liga', 'Ligi').replace(/a$/, 'ej')}`, tiers: [1, 2, 3, 4, 5], value: p => p.league.best },
   { id: 'moc', icon: 'strzalka', name: 'Mocniej niż na starcie', unit: '%', note: n => `Podnieś FTP o ${n}% od pierwszego testu`, tiers: [3, 7, 12, 20, 35], value: p => (p.firstFtp ? (p.ftp / p.firstFtp - 1) * 100 : 0) },
   { id: 'celnie', icon: 'tarcza', name: 'W punkt', unit: '', note: n => `Zrób ${count(n, 'trening', 'treningi', 'treningów')} z trafieniem 90% lub lepszym`, tiers: [1, 5, 15, 40], value: p => p.totals.perfect },
+  { id: 'mechanik', icon: 'klucz', name: 'Mechanik', unit: '', note: n => `Zdobądź ${count(n, 'część', 'części', 'części')} do roweru w warsztacie`, tiers: [1, 4, 8, 14, 21], value: p => PARTS.filter(i => i.price && p.owned.includes(i.id)).length },
 ];
 export function badgeState(p, b) {
   const have = p.badges[b.id]?.tier ?? 0, value = b.value(p);
@@ -261,7 +276,7 @@ export function awardBadges(p, day = dayKey()) {
 
 // ---------- trasy ----------
 export function makeSpec(p, { seed, kind, biome, minutes }) {
-  return specForTime({ seed, kind, biome, minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p) });
+  return specForTime({ seed, kind, biome, minutes, ftp: p.ftp, body: bodyOf(p), wkg: wkgOf(p) });
 }
 /** Z kilku tras po mieście wybiera tę, na której jest najwięcej brakujących pocztówek. */
 export function cityRoute(p, city, minutes = 25) {
@@ -290,7 +305,7 @@ export function stageSpec(p, i) {
   const saved = p.league.specs?.[i];
   if (saved) return saved;
   const r = rng(hash(`etap/${week}/${division}/${i}`));
-  const spec = specForTime({ seed: `l${week.replaceAll('-', '')}${i}`, kind: STAGES[i].kind, biome: r.pick(openBiomes(p, STAGES[i].kind)), minutes: STAGES[i].minutes, ftp: p.ftp, mass: massOf(p), wkg: wkgOf(p), effort: 0.98 });
+  const spec = specForTime({ seed: `l${week.replaceAll('-', '')}${i}`, kind: STAGES[i].kind, biome: r.pick(openBiomes(p, STAGES[i].kind)), minutes: STAGES[i].minutes, ftp: p.ftp, body: bodyOf(p), wkg: wkgOf(p), effort: 0.98 });
   (p.league.specs ??= {})[i] = spec;
   return spec;
 }
@@ -332,7 +347,7 @@ const BEST_WINDOWS = [5, 60, 300, 1200];
 /** Dopisuje jazdę do profilu i zwraca wszystko, co warto świętować. coach(ride, out, xp) ocenia jazdę tuż przed podliczeniem punktów. */
 export function finishRide(p, result, now = new Date(), coach = null) {
   const day = dayKey(now), week = weekKey(now);
-  const levelBefore = levelOf(p.xp).level, openBefore = openBiomes(p);
+  const levelBefore = levelOf(p.xp).level, openBefore = openBiomes(p), coinsBefore = p.coins, inReach = affordable(p);
   const xp = [{ label: 'Jazda', value: result.xp }];
   const out = { result, records: [], news: [], postcards: [], xp };
   const { samples } = result;
@@ -490,6 +505,10 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   out.level = levelOf(p.xp);
   out.unlocked = openBiomes(p).filter(id => !openBefore.includes(id));
   out.newItems = SHOP.filter(i => !i.stars && i.level > levelBefore && i.level <= out.level.level);
+  ride.coins = p.coins - coinsBefore;
+  if (result.saved > 0) { ride.saved = result.saved; t.saved = (t.saved ?? 0) + result.saved; }
+  out.wish = wishOf(p);
+  out.reach = affordable(p).filter(i => !inReach.includes(i)).sort((a, b) => b.price - a.price)[0] ?? null; // najlepsza część, na którą od teraz wystarcza
   return out;
 }
 

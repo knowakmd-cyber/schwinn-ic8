@@ -3,7 +3,8 @@
 import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
 import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
-import { estimateTime } from './physics.js';
+import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
+import { PART_SLOTS, wattsOf } from './czesci.js';
 import { SURFACES, highlights } from './plan.js';
 import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
 import { album, postcards } from './pocztowki.js';
@@ -23,7 +24,7 @@ export { workout } from './trening.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
-const estimate = (p, route) => estimateTime(route, p.ftp * 0.72, P.massOf(p));
+const estimate = (p, route) => estimateTime(route, p.ftp * 0.72, P.bodyOf(p));
 const routeLine = route => `${num(route.length / 1000, 1)} km, ${num(route.ascent)} m w górę`;
 const randomSeed = () => Math.random().toString(36).slice(2, 7);
 
@@ -78,7 +79,7 @@ export function welcome(app, { more = false } = {}) {
 
 // ---------- ekran główny ----------
 export function home(app) {
-  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), tip = pickToday(p, now), body = current(p), fresh = knows(body) ? judge(body) : null;
+  const { p } = app, now = new Date(), lvl = P.levelOf(p.xp), wish = P.wishOf(p), tip = pickToday(p, now), body = current(p), fresh = knows(body) ? judge(body) : null;
   const daily = getRoute(P.routeOfDay(p, now)), week = weekKey(now);
   const doneRides = P.ridesInWeek(p, week).filter(P.countsForGoal).length, weeks = P.streak(p, now);
   const stage = nextStage(p), table = P.leagueTable(p), raced = Object.keys(p.league.stages).length;
@@ -89,7 +90,7 @@ export function home(app) {
     h('div.top', h('div.brand', 'Szprycha'),
       app.demo ? null : h('button.chip.who', { onclick: () => app.show('people'), 'aria-label': 'Zmień osobę' }, face(p), p.name || 'Osoby'),
       h('div.chip', `Poziom ${lvl.level}`, h('span', { style: { width: '6rem' } }, meter(lvl.into / lvl.need, 'xp'))),
-      h('div.chip', icon('moneta'), num(p.coins)),
+      wish ? h('button.chip', { onclick: () => app.show('garage', wish.item.id), 'aria-label': wish.left ? `Zbierasz na: ${P.fullName(wish.item)}. Masz ${num(p.coins)} z ${num(wish.item.price)} dukatów` : `Stać Cię na: ${P.fullName(wish.item)}` }, icon('moneta'), wish.left ? `${num(p.coins)} z ${num(wish.item.price)}` : `${num(p.coins)}, czas na zakup`) : h('div.chip', icon('moneta'), num(p.coins)),
       app.linkChip(),
       h('button.chip', { onclick: () => app.fullscreen(true), 'aria-label': 'Pełny ekran' }, icon('pelny')),
       h('button.chip', { onclick: () => app.show('settings'), 'aria-label': 'Ustawienia' }, icon('ustawienia'))),
@@ -298,22 +299,31 @@ function rides(app) {
 }
 
 // ---------- garaż ----------
-const ROOMS = [{ id: 'postac', name: 'Postać' }, { id: 'jersey', name: 'Koszulka' }, { id: 'bike', name: 'Rama' }, { id: 'helmet', name: 'Kask' }];
-/** Po lewej kolarz w 3D, po prawej szafa. Każde dotknięcie od razu przebiera model. Rzeczy, których jeszcze nie ma, można przymierzyć. */
-export function garage(app) {
+const ROOMS = [{ id: 'postac', name: 'Postać' }, { id: 'jersey', name: 'Koszulka' }, { id: 'helmet', name: 'Kask' }, { id: 'bike', name: 'Lakier' }, { id: 'warsztat', name: 'Warsztat' }];
+/** Odcinki próbne: nazwa, metry, nachylenie i ile razy mocniej trzyma nawierzchnia. */
+const TRIALS = [['10 km po płaskim', 10000, 0, 1, 'na 10 km płaskiego'], ['5 km podjazdu 6%', 5000, 0.06, 1, 'na 5 km podjazdu'], ['1 km po bruku', 1000, 0, SURFACES.bruk.crr, 'na 1 km bruku']], PACE = 0.75;
+/** Czasy tej osoby na odcinkach próbnych z danymi częściami. Liczy je ta sama fizyka co jazdę. */
+export const trial = (p, kit) => { const body = P.bodyOf(p, kit); return TRIALS.map(([, m, grade, road]) => m / steadySpeed(p.ftp * PACE, grade, { ...body, crr: rolling(FLAT.crr * road, body) })); };
+const traits = i => { const w = wattsOf(i); return [w ? `${w > 0 ? 'oszczędza' : 'kosztuje'} ${Math.abs(w)} W` : '', i.kg ? `${i.kg > 0 ? '+' : '−'}${num(Math.abs(i.kg) * 1000)} g` : '', i.rough ? 'lekko po bruku' : '', i.calm ? 'Rytm trzyma dłużej' : ''].filter(Boolean).join(', ') || 'część startowa'; };
+/** Po lewej kolarz w 3D, po prawej szafa. Każde dotknięcie od razu przebiera model. Rzeczy, których jeszcze nie ma, można przymierzyć. want: rzecz, od której zacząć. */
+export function garage(app, want = null) {
   const { p } = app, tried = {}, coins = h('span'), plate = h('div.przymiarka', { hidden: true, role: 'status' }), drawer = h('div.szafa');
   const view = h('div.pokaz', { role: 'img', tabindex: '0' }, h('p.rada', 'Obróć palcem. Dotknij, żeby zobaczyć z bliska.'), plate);
   const kit = () => P.kitColors({ ...p, kit: { ...p.kit, ...tried } }), says = i => P.shopItem(i).name.toLowerCase();
-  let room = 'postac';
+  const first = want && P.shopItem(want);
+  let part = 'rama', room = 'postac';
+  if (first) { if (PART_SLOTS.some(s => s.id === first.slot)) { part = first.slot; room = 'warsztat'; } else room = first.slot; if (!p.owned.includes(first.id)) tried[first.slot] = first.id; }
+  /** Rodzaj rzeczy na otwartej półce. */
+  const slotNow = () => (room === 'warsztat' ? part : room);
   const model = app.stage.garage(view, kit());
   /** see: część, na którą ma zajrzeć kamera. */
   const redraw = (see = null) => {
     const list = [...drawer.querySelectorAll('button')], at = list.indexOf(document.activeElement);
     coins.textContent = num(p.coins); model.dress(kit(), Boolean(see)); if (see) model.look(see);
-    drawer.replaceChildren(h('div.opts.dzialy', { role: 'group', 'aria-label': 'Co zmieniasz' }, ROOMS.map(o => h('button.opt', { 'aria-pressed': String(o.id === room), onclick: () => { room = o.id; drawer.scrollTop = 0; redraw(); model.look(room); } }, o.name))), room === 'postac' ? looks() : shelf(room));
+    drawer.replaceChildren(h('div.opts.dzialy', { role: 'group', 'aria-label': 'Co zmieniasz' }, ROOMS.map(o => h('button.opt', { 'aria-pressed': String(o.id === room), onclick: () => { room = o.id; drawer.scrollTop = 0; redraw(); model.look(slotNow()); } }, o.name))), room === 'postac' ? looks() : room === 'warsztat' ? works() : shelf(room));
     if (at >= 0) drawer.querySelectorAll('button')[at]?.focus({ preventScroll: true });
     label();
-    const worn = { ...p.kit, ...tried }; view.setAttribute('aria-label', `Model 3D: koszulka ${says(worn.jersey)}, rama ${says(worn.bike)}, kask ${says(worn.helmet)}`);
+    const worn = { ...p.kit, ...tried }; view.setAttribute('aria-label', room === 'warsztat' ? `Model 3D roweru: ${PART_SLOTS.map(s => `${s.name.toLowerCase()} ${says(worn[s.id])}`).join(', ')}` : `Model 3D: koszulka ${says(worn.jersey)}, rama ${says(worn.bike)}, kask ${says(worn.helmet)}`);
   };
   // Wygląd postaci jest za darmo, bo z jednej aplikacji korzysta kilka osób.
   const wear = (key, v, see = 'postac') => { p.look[key] = v; app.save(); redraw(see); };
@@ -323,21 +333,36 @@ export function garage(app) {
     options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
   const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
   const from = i => (i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
+  const mounted = slot => PART_SLOTS.some(s => s.id === slot);
+  /** Warsztat: rodzaj części, części do wyboru i czasy, które z nich wynikają. */
+  const works = () => {
+    const now = trial(p, p.kit), next = trial(p, { ...p.kit, ...tried }), was = P.bodyOf(p).bike, bike = P.bodyOf(p, { ...p.kit, ...tried }).bike, start = trial(p, null), all = Math.round(start[0] - next[0]);
+    const change = (d, good, bad, unit) => (Math.abs(d) < (unit === 's' ? 0.5 : 0.005) ? null : h(`em${d < 0 ? '.lepiej' : '.gorzej'}`, `${num(Math.abs(d), unit === 's' ? 0 : 2)} ${unit} ${d < 0 ? good : bad}`));
+    return h('div.stack', h('div.opts.czesci', { role: 'group', 'aria-label': 'Część roweru' }, PART_SLOTS.map(s => h('button.opt', { 'aria-pressed': String(s.id === part), onclick: () => { part = s.id; redraw(part); } }, s.name))),
+      shelf(part),
+      h('div.sec', h('h2', 'Co daje ten rower'), h('dl.proby', h('div', h('dt', 'Waga roweru'), h('dd', `${num(bike, 2)} kg`), change(bike - was, 'lżej', 'ciężej', 'kg')), TRIALS.map(([name], k) => h('div', h('dt', name), h('dd', clock(next[k])), change(next[k] - now[k], 'szybciej', 'wolniej', 's')))),
+        h('p', `Czasy przy Twojej spokojnej mocy, ${num(p.ftp * PACE)} W. Oszczędność w watach dotyczy 35 km/h i porównania z częścią startową. ${all > 0 ? `Na rowerze startowym 10 km trwałoby ${all} s dłużej.` : 'Części działają w każdej jeździe, a rywale zostają na swoich rowerach.'}${p.totals.saved ? ` Na trasach części dały Ci już ${clock(p.totals.saved)}.` : ''}`)));
+  };
   const shelf = slot => h('div.stack', slot === 'jersey' ? options('Wzór', ['pas', 'dwa kolory', 'ramiona', 'boki'].map((name, id) => ({ id, name })), p.look.design, v => wear('design', v, 'jersey')) : null,
-    h('div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
-      const { own, locked } = state(i), trial = tried[slot] === i.id, on = p.kit[slot] === i.id;
-      return h(`button.item${trial ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? trial : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
-        h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name), h('small', trial ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.stars ? 'prezent, odbierz' : price(i)));
+    h(mounted(slot) ? 'div.shop.regal' : 'div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
+      const { own, locked } = state(i), fitting = tried[slot] === i.id, on = p.kit[slot] === i.id;
+      return h(`button.item${fitting ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? fitting : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
+        ...(mounted(slot) ? [h('b', i.name), h('span', i.note), h('span.cechy', traits(i))] : [h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.stars ? 'prezent, odbierz' : price(i)));
     })));
+  /** Co zmieni się w jeździe po założeniu części. */
+  const gains = i => {
+    const a = trial(p, p.kit), b = trial(p, { ...p.kit, [i.slot]: i.id }), text = TRIALS.map((q, k) => [q[4], Math.round(a[k] - b[k]), Math.abs(a[k] - b[k]) / a[k]]).filter(([, d]) => d).sort((u, v) => v[2] - u[2]).slice(0, 2).map(([name, d]) => `${Math.abs(d)} s ${d > 0 ? 'szybciej' : 'wolniej'} ${name}`), calm = (i.calm ?? 1) - (P.shopItem(p.kit[i.slot])?.calm ?? 1);
+    return [...text, calm < 0 ? 'Rytm opada wolniej' : calm > 0 ? 'Rytm opada szybciej' : ''].filter(Boolean).join(', ') || 'Czasy zostają takie same';
+  };
   /** Tabliczka pod modelem: ile kosztuje przymierzana rzecz albo czego do niej brakuje. */
   const label = () => {
-    const i = tried[room] && P.shopItem(tried[room]); plate.hidden = !i; view.classList.toggle('mierzy', Boolean(i));
+    const i = tried[slotNow()] && P.shopItem(tried[slotNow()]); plate.hidden = !i; view.classList.toggle('mierzy', Boolean(i));
     if (!i) return;
-    const { locked, short } = state(i), buy = () => { if (!P.buyOrWear(p, i.id)) return; delete tried[i.slot]; app.audio.medal(2); app.save(); redraw(i.slot); };
-    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`)),
-      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
+    const { locked, short } = state(i), away = P.lacking(p, i).rides, saving = p.wish === i.id, buy = () => { if (!P.buyOrWear(p, i.id)) return; delete tried[i.slot]; app.audio.medal(2); app.save(); redraw(i.slot); };
+    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
+      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
   };
-  redraw();
+  redraw(); if (first) model.look(slotNow());
   const page = sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), coins), view, drawer);
   page.classList.add('garaz');
   return page;
@@ -391,7 +416,10 @@ export function summary(app, out, { recovered = false } = {}) {
   if (c?.plan) win(pin('kalendarz', 4), 'Cały plan tygodnia', 'Dwie gwiazdki od Haliny');
   if (c?.skill && c.skill.to > c.skill.from) win(pin('schody', 5), 'Stopień wyżej', skillLine(c.skill));
   for (const i of c?.gifts ?? []) win(pin('gwiazda', 5), `Prezent: ${i.name}`, 'Czeka w garażu');
-  if (out.newItems.length) win(pin('kolo', 5), 'Nowości w garażu', out.newItems.map(i => i.name).join(', '));
+  if (result.saved >= 2) win(pin('klucz', 4), `Rower dał Ci ${num(result.saved)} s`, 'Tyle dłużej trwałaby ta trasa na rowerze startowym');
+  if (out.wish) win(pin('klucz', out.wish.left ? 2 : 5), out.wish.left ? `Zbierasz na: ${P.fullName(out.wish.item)}` : `Stać Cię na: ${P.fullName(out.wish.item)}`, out.wish.left ? `Brakuje ${count(out.wish.left, 'dukata', 'dukatów', 'dukatów')}, czyli około ${count(out.wish.rides, 'jazdy', 'jazd', 'jazd')}` : 'Czeka w garażu');
+  else if (out.reach) win(pin('klucz', 3), `Stać Cię na: ${P.fullName(out.reach)}`, 'Przymierz w warsztacie');
+  if (out.newItems.length) win(pin('kolo', 5), 'Nowości w garażu', out.newItems.map(P.fullName).join(', '));
   const groups = new Map();
   for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
   for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.times > 1 ? '' : m.watts ? `, ${num(m.watts)} W` : m.kmh ? `, ${num(m.kmh, 1)} km/h` : ''}`);
@@ -400,9 +428,9 @@ export function summary(app, out, { recovered = false } = {}) {
   const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });
   setTimeout(() => { bar.style.transform = `scaleX(${next.into / next.need})`; }, 350);
   const trace = powerTrace(result.samples, result.plan), parts = partsTable(result);
-  const again = () => app.startRide(app.last);
+  const again = () => app.startRide(app.last), shopping = out.wish ? (out.wish.left ? null : out.wish.item) : out.reach;
   return h('section.sum',
-    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
+    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
