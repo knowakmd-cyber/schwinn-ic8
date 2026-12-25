@@ -45,7 +45,11 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .chip .dot { width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
 .chip.on .dot { background: var(--green); } .chip.busy .dot { background: var(--yellow); }
 .chip svg { width: 1.5rem; height: 1.5rem; flex: none; } .top .chip { white-space: nowrap; }
-.puls svg { color: var(--ink-2); } .puls.on svg { color: var(--red); } .puls span { min-width: 2.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+.puls svg { color: var(--ink-2); }
+.puls.bije { gap: .55rem; background: var(--red); color: #fff; } .puls.bije svg { width: 1.8rem; height: 1.8rem; color: #fff; animation: bicie var(--takt, .8s) ease-out infinite; }
+.puls.bije span { min-width: 3.1rem; text-align: center; font: 700 2.3rem/1 var(--head); font-variant-numeric: tabular-nums; } .puls small { font-size: 1rem; font-weight: 600; }
+.sheet > header .puls:not(.bije) { color: var(--ink); }
+@keyframes bicie { 0%, 55%, 100% { transform: none; } 18% { transform: scale(1.22); } }
 .dopisek { display: block; margin-top: .4rem; color: var(--ink-2); } .wpis .small { color: var(--ink-2); }
 .post { position: relative; display: flex; flex-direction: column; justify-content: center; gap: .95rem; padding-left: .2rem; }
 .post::before { content: ""; position: absolute; left: 3.4rem; top: 0; bottom: -1.6rem; width: 1.15rem; border-radius: .5rem .5rem 0 0; background: linear-gradient(90deg, #5f4430, var(--wood) 35%, #94704e 70%, #6b4c35); }
@@ -479,4 +483,4 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
   #toasts { top: 29.4rem; }
   .tools { bottom: 17rem; } .ster i { bottom: 12.6rem; } .tor #toasts { top: 21.6rem; }
 }
-@media (prefers-reduced-motion: reduce) { .blysk { display: none; } .toast, .trenerka svg, .trenerka g, .trenerka canvas { animation: none !important; } .board, .xpbox .meter i, .gauge i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .blysk { display: none; } .puls svg, .toast, .trenerka svg, .trenerka g, .trenerka canvas { animation: none !important; } .board, .xpbox .meter i, .gauge i { transition: none; } }

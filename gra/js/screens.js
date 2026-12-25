@@ -36,7 +36,7 @@ const routeLine = route => `${num(route.length / 1000, 1)} km, ${num(route.ascen
 const randomSeed = () => Math.random().toString(36).slice(2, 7);
 
 export const sheet = (app, title, extra, ...body) => h('section.sheet',
-  h('header', h('button.btn', { onclick: () => app.back() }, icon('wstecz'), 'Wróć'), h('h1', title), extra), h('div.body', ...body));
+  h('header', h('button.btn', { onclick: () => app.back() }, icon('wstecz'), 'Wróć'), h('h1', title), app.heartChip(true), extra), h('div.body', ...body));
 export const options = (label, list, value, set) => h('div.pick', h('span', label), h('div.opts', list.map(o =>
   h('button.opt', { 'aria-pressed': String(o.id === value), disabled: Boolean(o.locked), onclick: () => set(o.id) }, o.name, o.note ? h('small', o.note) : null))));
 const fact = (label, value) => h('div', h('dt', label), h('dd', value));

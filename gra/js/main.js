@@ -29,6 +29,8 @@ import * as S from './screens.js';
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const bike = new Bike(), strap = new Strap();
+/** Co ile sekund bije serce na tabliczce. Zaokrąglone, żeby rytm nie zacinał się przy każdym pomiarze. */
+const takt = rate => (60 / (Math.round(clamp(rate, 40, 220) / 5) * 5)).toFixed(2);
 const OFF = { state: 'off', text: 'Połącz rower' };
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
@@ -150,7 +152,7 @@ const app = {
   },
   setLink(link) {
     this.link = link;
-    $('link')?.replaceWith(this.linkChip());
+    $('link')?.replaceWith(this.linkChip()); this.beat();
     if (!this.ride) return;
     const on = link.state === 'on';
     // Okno o rozłączeniu znika samo, gdy rower wróci. Pauza włączona ręcznie zostaje.
@@ -202,13 +204,26 @@ const app = {
   },
 
   // ---------- opaska tętna ----------
-  heartChip() {
+  /** Tętno na teraz: z opaski połączonej z tabletem, a bez niej z roweru, jeśli to z nim sparowana jest opaska. */
+  heart() { return strap.state === 'on' ? strap.rate : (this.link.state === 'on' && this.input?.heartRate) || null; },
+  /** Tabliczka z tętnem. quiet: na dalszych ekranach menu pojawia się dopiero wtedy, gdy jest co pokazać. */
+  heartChip(quiet = false) {
     if (this.demo) return null;
-    const { state, rate } = strap, text = state === 'on' ? String(rate ?? '–') : state === 'busy' ? '…' : 'Tętno';
-    return h(`button.chip.puls${state === 'off' ? '' : `.${state}`}`, { id: 'opaska', onclick: () => this.heartButton(), 'aria-label': state === 'on' ? `Opaska połączona: ${strap.name}` : state === 'busy' ? 'Łączę opaskę tętna' : 'Połącz opaskę tętna' }, icon('serce'), h('span', text));
+    const { state } = strap, rate = this.heart(), id = 'opaska', kind = `${quiet ? '.cicho' : ''}${rate ? '.bije' : ''}`;
+    if (quiet && !rate && state === 'off') return h('span.cicho', { id, hidden: true });
+    return h(`button.chip.puls${kind}`, { id, onclick: () => this.heartButton(), 'aria-label': state === 'busy' ? 'Łączę opaskę tętna' : state === 'on' || rate ? 'Tętno, szczegóły' : 'Połącz opaskę tętna', style: rate ? { '--takt': `${takt(rate)}s` } : null },
+      icon('serce'), h('span', rate ? String(rate) : state === 'busy' ? 'Łączę…' : state === 'on' ? 'Czekam na tętno' : 'Tętno'), rate ? h('small', 'ud./min') : null);
+  },
+  /** Nowy pomiar: zmienia się sama liczba, a cała tabliczka tylko wtedy, gdy tętno pojawia się albo znika. */
+  beat() {
+    const chip = $('opaska'), rate = this.heart(); if (!chip || this.demo) return;
+    if (Boolean(rate) !== chip.classList.contains('bije')) return chip.replaceWith(this.heartChip(chip.classList.contains('cicho')));
+    const out = rate && chip.querySelector('span'); if (!out || out.textContent === String(rate)) return;
+    out.textContent = String(rate); chip.style.setProperty('--takt', `${takt(rate)}s`);
   },
   heartButton() {
     const { state, name, rate, battery } = strap;
+    if (state === 'off' && this.heart()) return S.dialog('Tętno z roweru', h('p', 'Opaska jest sparowana z rowerem i to on podaje tętno. Nic więcej nie trzeba łączyć.'), [['Rozumiem', null, 'main'], ['Połącz opaskę z tabletem', () => this.connectHeart()]]);
     if (state === 'off') return this.connectHeart();
     S.dialog(state === 'on' ? 'Opaska połączona' : 'Szukam opaski', h('p', state === 'on' ? `${name}. ${rate ? `Tętno teraz: ${rate}.` : 'Jeszcze bez pomiaru. Sprawdź, czy opaska dobrze przylega.'}${battery === null ? '' : ` Bateria: ${battery}%.`}` : `${name} zniknęła z zasięgu. Połączy się sama, gdy wróci.`), [['Zostaw', null, 'main'], ['Rozłącz', () => { strap.disconnect(); if (this.screen === 'settings') this.show('settings'); }]]);
   },
@@ -231,7 +246,7 @@ const app = {
   /** Opaska zmieniła stan. W czasie jazdy zerwane połączenie wraca samo, więc wystarczy krótka wiadomość. */
   setStrap() {
     const { state } = strap, was = this.strapWas; this.strapWas = state;
-    $('opaska')?.replaceWith(this.heartChip() ?? '');
+    const chip = $('opaska'); if (!this.demo) chip?.replaceWith(this.heartChip(chip.classList.contains('cicho')));
     if (!this.ride || this.demo || was === state) return;
     if (was === 'on' && state === 'busy') { this.strapLost = true; this.hud.toast('Opaska się rozłączyła', 'Jedź dalej, łączę ją ponownie', { art: icon('serce', '#d7263d') }); }
     else if (state === 'on' && this.strapLost) { this.strapLost = false; this.hud.toast('Tętno wróciło', strap.name, { art: icon('serce', '#d7263d'), sec: 3 }); }
@@ -259,7 +274,7 @@ const app = {
     this.input = data;
     if (data.cadence > 0 || data.power > 0) this.movedAt = Date.now();
     this.onInput?.(data);
-    if (!this.ride) return;
+    if (!this.ride) return this.beat();
     this.ride.setInput(data);
     // Kadencja bez mocy oznacza, że rower nie wysyła watów.
     this.dry = data.cadence > 40 && data.power === 0 ? (this.dry ?? 0) + 1 : 0;
@@ -531,7 +546,7 @@ function begin() {
   // Opaska połączona z tabletem ma pierwszeństwo przed tętnem, które podaje rower.
   bike.addEventListener('data', e => { if (!app.demo) app.feed(strap.rate ? { ...e.detail, heartRate: strap.rate } : e.detail); });
   strap.addEventListener('change', () => app.setStrap());
-  strap.addEventListener('rate', () => { const chip = $('opaska')?.querySelector('span'); if (chip && strap.state === 'on') chip.textContent = String(strap.rate ?? '–'); });
+  strap.addEventListener('rate', () => app.beat());
 
   // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
   const all = P.people();
