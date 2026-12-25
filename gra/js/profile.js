@@ -1,5 +1,5 @@
 // Profil gracza: historia jazd, poziom, FTP, odznaki, zadania tygodnia, liga i garaż.
-// Wszystko zostaje w pamięci przeglądarki na tym urządzeniu.
+// Wszystko leży w pamięci przeglądarki na tym urządzeniu, a kopię na serwerze prowadzi chmura.js.
 
 import { clamp, count, dayKey, hash, rng, shiftWeek, weekKey } from './util.js';
 import { BIOMES, Route, VERSION, specForTime, steepFor, routeKey, getRoute } from './route.js';
@@ -71,15 +71,13 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
   };
 }
 
+/** Pola dodane w nowszej wersji gry dostają wartości domyślne. */
+export function fill(p) {
+  const fresh = newProfile(p);
+  return { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, look: { ...fresh.look, ...p.look }, kit: { ...fresh.kit, ...p.kit }, owned: [...new Set([...p.owned, ...START_PARTS])] };
+}
 export function load(id = who) {
-  try {
-    const p = JSON.parse(localStorage.getItem(at(KEY, id)));
-    if (p?.v !== 1) return null;
-    // Pola dodane w nowszej wersji gry dostają wartości domyślne.
-    const fresh = newProfile(p);
-    const merged = { ...fresh, ...p, settings: { ...fresh.settings, ...p.settings }, totals: { ...fresh.totals, ...p.totals }, look: { ...fresh.look, ...p.look }, kit: { ...fresh.kit, ...p.kit }, owned: [...new Set([...p.owned, ...START_PARTS])], opor: brake() ?? p.opor ?? null };
-    return merged;
-  } catch { return null; }
+  try { const p = JSON.parse(localStorage.getItem(at(KEY, id))); return p?.v === 1 ? { ...fill(p), opor: brake() ?? p.opor ?? null } : null; } catch { return null; }
 }
 /** Gdy brakuje miejsca, ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
 export function save(p) {
@@ -87,6 +85,13 @@ export function save(p) {
   try { put(); } catch { clearPending(); trimGhosts(p, 8); trimPace(p, 20); put(); }
   if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
 }
+/** Zapisuje osobę bez przełączania na nią. Tak wchodzą dane z serwera. Kalibracja oporu ustępuje tylko nowszej. */
+export function put(id, p) {
+  const write = () => localStorage.setItem(at(KEY, id), JSON.stringify(p)), now = brake();
+  try { write(); } catch { trimGhosts(p, 8); trimPace(p, 20); write(); }
+  if (p.opor && (!now || p.opor.day > now.day)) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
+}
+export function add(p) { const id = freeId(); put(id, p); return id; }
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const p = load(id);

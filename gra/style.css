@@ -140,6 +140,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .empty { padding: 1.1rem 0; color: var(--ink-2); max-width: 36rem; }
 .note { background: var(--field); border-left: .35rem solid var(--blue); padding: .8rem 1.1rem; max-width: 48rem; }
 .note.bad { border-color: var(--red); }
+.kroki { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .5rem; margin-top: .6rem; max-width: 42rem; }
+.ludzie { display: grid; max-width: 28rem; } .ludzie li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .55rem 0; border-top: 1px solid var(--field); } .ludzie span { color: var(--ink-2); }
+.dostep { display: grid; gap: 1rem; } .dostep dd { font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; user-select: text; }
+.zapisana { color: var(--ink-2); margin-top: -.8rem; }
 
 .wsteps { display: flex; align-items: flex-end; gap: 1px; height: 3.4rem; width: 13rem; }
 .wsteps i { display: block; background: var(--c); }

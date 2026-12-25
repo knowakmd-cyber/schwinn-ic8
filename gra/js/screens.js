@@ -22,9 +22,11 @@ import { LEADERS, leaderById, tempoOf } from './grupa.js';
 import * as P from './profile.js';
 import { shirt, teaser } from './przygody.js';
 import { LEGS, RANKS } from './etapy.js';
+import { cloudState, savedLine } from './zapis.js';
 export { adventures, climb, tour } from './przygody.js';
 export { resistance } from './kalibracja.js';
 export { watch } from './zegarek.js';
+export { cloud } from './zapis.js';
 export { before, sily } from './sily.js';
 export { trainer } from './trenerka.js';
 export { workout } from './trening.js';
@@ -80,10 +82,10 @@ export function welcome(app, { more = false } = {}) {
         : h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
       h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', enterkeyhint: 'done', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
-      h('p.small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.'),
+      h('p.small', 'Od wagi zależy prędkość pod górę. ' + (app.cloud.on ? 'Dane trafią też na Twój serwer.' : 'Dane zostają na tym urządzeniu.')),
       h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals), asks,
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
-      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz'), backupButton(app, 'Mam kopię postępu')]))));
+      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz'), app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
 }
 
 // ---------- ekran główny ----------
@@ -421,9 +423,10 @@ export function settings(app) {
       options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }, { id: 'max', name: 'Najładniej', note: 'dla mocnych urządzeń' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
       P.GARMIN.on ? h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')) : null,
-      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', 'Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
+      app.demo ? null : h('div.pick', h('span', 'Zapis na serwerze'), h('div.opts', h('button.btn', { onclick: () => app.show('cloud') }, app.cloud.on ? 'Sprawdź zapis' : 'Połącz z serwerem')), h('small', app.cloud.on ? cloudState(app.cloud) : 'Osiągi przetrwają zmianę tabletu i zobaczysz je na każdym urządzeniu.')),
+      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', `Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć.${app.cloud.on ? '' : ' Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.'}`)),
       h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
-        app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki tej osoby. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
+        app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', `Znikną jazdy, odznaki, poziom i wyniki tej osoby${app.cloud.on ? ', także na serwerze i na pozostałych urządzeniach' : ''}. Tego nie da się cofnąć.`), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
 }
 /** Kilka poprawek FTP jednego dnia zostawia tylko ostatnią. */
 const dedupe = list => list.filter((x, i) => !(x.source === 'reczne' && list[i + 1]?.source === 'reczne' && list[i + 1].day === x.day));
@@ -478,6 +481,7 @@ export function summary(app, out, { recovered = false } = {}) {
   return h('section.sum',
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group && !result.course && !result.forks ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
+    app.demo ? null : savedLine(app),
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),

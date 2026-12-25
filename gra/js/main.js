@@ -23,6 +23,8 @@ import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
 import { halina } from './halina.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
+import { Cloud, readLink } from './chmura.js';
+import { store } from './magazyn.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
 
@@ -32,6 +34,11 @@ const bike = new Bike(), strap = new Strap();
 /** Co ile sekund bije serce na tabliczce. Zaokrąglone, żeby rytm nie zacinał się przy każdym pomiarze. */
 const takt = rate => (60 / (Math.round(clamp(rate, 40, 220) / 5) * 5)).toFixed(2);
 const OFF = { state: 'off', text: 'Połącz rower' };
+/** Zapis na serwerze. Dane z innych urządzeń wchodzą do gry tylko na spokojnych ekranach, nigdy w czasie jazdy. */
+const cloud = new Cloud({
+  store, live: () => { const p = app.demo ? app.real : app.p; return p ? { id: P.current(), p } : null; },
+  free: () => !app.ride && !app.demo && !topWindow() && ['home', 'people', 'settings', 'welcome', 'cloud'].includes(app.screen), swap: x => app.swap(x),
+});
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
 function veil(on) {
@@ -41,13 +48,13 @@ function veil(on) {
 }
 
 const app = {
-  p: null, stage: null, ride: null, demo: null, audio, strap,
+  p: null, stage: null, ride: null, demo: null, audio, strap, cloud,
   link: OFF, bikeLink: OFF, held: false, covered: false, inner: false, last: null, movedAt: Date.now(), day: dayKey(),
 
   save() {
     this.applySettings();
     if (this.demo) return;
-    try { P.save(this.p); this.full = false; } catch (e) {
+    try { P.save(this.p); this.full = false; cloud.touch(); } catch (e) {
       console.error(e);
       if (this.full) return;
       this.full = true; // jedno ostrzeżenie wystarczy
@@ -55,6 +62,26 @@ const app = {
     }
   },
   applySettings() { audio.on = this.p.settings.sound; audio.voice = this.p.settings.voice; },
+
+  // ---------- zapis na serwerze ----------
+  /** Inne urządzenie zmieniło, dodało albo usunęło osobę. */
+  swap({ id, kind }) {
+    const mine = Boolean(this.p) && id === P.current();
+    if (mine) { this.p = kind === 'gone' ? null : P.load(id); this.last = null; S.forget(); if (this.p) this.applySettings(); }
+    else if (this.p) this.p.opor = P.brake() ?? this.p.opor; // kalibracja jest wspólna dla wszystkich osób
+    if (this.screen === 'cloud') return;
+    if (!this.p) { this.from = null; this.back(); } else if (mine || this.screen === 'people') this.show(this.screen);
+  },
+  /** Link do zapisu na serwerze. Gra nigdy nie łączy się sama, bo adres w linku mógł podać ktoś obcy. */
+  invite() {
+    if (!location.hash.startsWith('#zapis=')) return;
+    const link = readLink(location.hash); history.replaceState(history.state, '', location.pathname + location.search); // kod nie zostaje w pasku adresu
+    if (!link || this.ride) return;
+    if (this.demo) this.stopDemo();
+    if (cloud.on && cloud.link.host === link.host && (!link.code || link.code === cloud.link.code)) return this.show('cloud');
+    S.dialog(cloud.on ? 'Zmienić serwer zapisu?' : 'Połączyć z serwerem zapisu?', h('div.stack', h('p', 'Osiągi wszystkich osób z tego urządzenia będą zapisywane pod adresem ', h('b', link.host), '.'), h('p', 'Zgódź się tylko wtedy, gdy to Twój własny serwer.')),
+      [['Połącz', () => { if (cloud.on) cloud.disconnect(); this.show('cloud', { ...link, go: true }); }, 'main'], ['Nie łącz']]);
+  },
 
   // ---------- osoby ----------
   /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
@@ -126,6 +153,7 @@ const app = {
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
+    cloud.poke();
   },
   /** Dane z zegarka wybranej osoby. Naraz trwa jedno pobieranie, a ekran przed treningiem czeka na to samo. */
   readWatch() {
@@ -431,7 +459,7 @@ const app = {
     this.backdrop();
   },
   exportRide(r) {
-    P.loadSamples(r.id).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
+    P.loadSamples(r.id).catch(() => null).then(rows => rows ?? cloud.rows(r.id, P.current())).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
   },
   async exportBackup() {
     if (this.p) this.save();
@@ -457,7 +485,7 @@ const app = {
     [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
-  async erase() { await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
+  async erase() { cloud.forget(P.current()); await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
 
   // ---------- ekran urządzenia ----------
   async fullscreen(toggle) {
@@ -486,7 +514,7 @@ const app = {
   wake() {
     audio.hush(false);
     if (LOADED !== dayKey() && !this.ride && !this.demo && !this.inner && !topWindow() && this.link.state === 'off') return location.reload();
-    this.tick();
+    this.tick(); if (!this.ride) cloud.sync();
   },
   /** Trasa dnia jako ruchome tło menu. */
   backdrop() {
@@ -551,7 +579,7 @@ function begin() {
   // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
   const all = P.people();
   if (history.state?.szprycha) history.replaceState(null, ''); // odświeżenie strony zaczyna od domu
-  watchWindows(() => app.track());
+  watchWindows(() => { app.track(); if (!topWindow()) cloud.poke(); });
   try { if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); } } catch (e) {
     console.error(e);
     $('veilText').textContent = 'Coś poszło nie tak przy starcie gry. Odśwież stronę, postęp jest nadal zapisany.';
@@ -560,8 +588,11 @@ function begin() {
   app.stage.warm(); halina(); // model trenerki też powstaje za zasłoną
   requestAnimationFrame(t => { last = t; frame(t); veil(false); });
 
+  app.invite(); cloud.sync();
   addEventListener('popstate', () => app.retreat());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { app.keep(); audio.hush(true); } else app.wake(); });
+  addEventListener('hashchange', () => app.invite());
+  addEventListener('online', () => cloud.sync());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { app.keep(); audio.hush(true); if (cloud.waiting) cloud.sync(false); } else app.wake(); });
   addEventListener('pointerdown', () => { app.movedAt = Date.now(); audio.unlock(); });
   setInterval(() => app.tick(), 5000);
   addEventListener('keydown', e => {
