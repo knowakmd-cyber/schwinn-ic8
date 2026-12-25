@@ -351,6 +351,8 @@ export class World {
     this.#makeRidge(look, route.seed);
     this.#makeDust(look.dust);
     this.markers = this.#markers(route);
+    for (const m of this.labels?.values() ?? []) { m.map.dispose(); m.dispose(); }
+    this.labels = new Map(this.markers.filter(m => m.label).map(m => [m.label, paintedMaterial({ map: bannerTexture(m.label, '#d7263d') })]));
     // Przed wysokim zabytkiem zamiast domów jest skwer, żeby było go widać wcześniej.
     this.yards = look.city ? route.sights.filter(q => q.side && LANDMARKS[q.type].at > 20).map(q => ({ side: q.side, s0: q.s - SIGHTS[q.type].size - 62, s1: q.s, x: q.x, z: q.z, size: SIGHTS[q.type].size })) : [];
     this.#makeRivers(look);
@@ -384,7 +386,7 @@ export class World {
   #markers(route) {
     const list = [{ kind: 'start', s: 0 }, { kind: 'meta', s: route.length }];
     for (const p of route.sprints) list.push({ kind: 'sprint', s: p.s0 }, { kind: 'koniec', s: p.s1 });
-    for (const c of route.climbs) if (c.s1 < route.length - 120) list.push({ kind: 'premia', s: c.s1 });
+    for (const c of route.climbs) if (c.s1 < route.length - 120) list.push({ kind: 'premia', s: c.s1, ...(route.climb ? { label: `DO SZCZYTU ${((route.length - c.s1) / 1000).toFixed(1).replace('.', ',')} KM` } : {}) });
     for (let km = 1; km * 1000 < route.length - 60; km++) list.push({ kind: 'km', s: km * 1000, km });
     return list.map(m => ({ ...m, ...route.at(m.s) }));
   }
@@ -589,7 +591,7 @@ export class World {
     for (let i = 0; i <= ROAD_STEPS; i++) {
       const s = lerp(a, b, i / ROAD_STEPS);
       route.at(s, p);
-      const nx = -Math.sin(p.heading), nz = Math.cos(p.heading), rough = route.sectorAt(s) ? 1 : 0; // w prawo
+      const nx = -Math.sin(p.heading), nz = Math.cos(p.heading), rough = route.climb ? -clamp((p.grade - 0.02) / 0.12, 0, 1) : route.sectorAt(s) ? 1 : 0; // w prawo
       STRIP.forEach(([w, dy], c) => {
         const k = i * RS + c;
         position.setXYZ(k, p.x + nx * w - ch.ox, p.y + dy, p.z + nz * w - ch.oz);
@@ -900,7 +902,7 @@ export class World {
       return b.build();
     })();
     const body = new THREE.Mesh(arch, this.mats.prop); body.castShadow = this.shadows; g.add(body);
-    for (const [x, ry] of [[-0.52, -Math.PI / 2], [0.52, Math.PI / 2]]) { const t = new THREE.Mesh(this.gateGeo.banner, this.gateMat[m.kind]); t.position.set(x, 6.1, 0); t.rotation.y = ry; g.add(t); }
+    for (const [x, ry] of [[-0.52, -Math.PI / 2], [0.52, Math.PI / 2]]) { const t = new THREE.Mesh(this.gateGeo.banner, this.labels?.get(m.label) ?? this.gateMat[m.kind]); t.position.set(x, 6.1, 0); t.rotation.y = ry; g.add(t); }
     if (m.kind === 'meta' || m.kind === 'start') {
       const l = new THREE.Mesh(this.gateGeo.flat, this.mats.checker);
       l.position.y = 0.06; l.rotation.z = Math.atan(m.grade); g.add(l);

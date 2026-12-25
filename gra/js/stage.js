@@ -112,11 +112,12 @@ export class Stage {
     }
   }
 
-  setRoute(route) {
+  /** from: miejsce startu, gdy jazda zaczyna się w połowie góry. */
+  setRoute(route, from = 0) {
     this.route = route;
     this.world.setRoute(route); this.zoo.setRoute(route);
     this.anim.clear();
-    const p = route.at(0);
+    const p = route.at(from);
     this.eye.set(p.x, p.y + 3, p.z);
     this.camera.position.copy(this.eye);
     this.world.fill(this.camera, this.eye);

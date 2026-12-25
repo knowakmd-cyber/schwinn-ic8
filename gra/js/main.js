@@ -7,7 +7,10 @@ import { Ride } from './ride.js';
 import { DemoRider, sampleProfile } from './demo.js';
 import { audio } from './audio.js';
 import { getRoute } from './route.js';
-import { leagueRivals, lineup } from './rivals.js';
+import { climbById, climbSpec, reached } from './gory.js';
+import { pacers } from './duchy.js';
+import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
+import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
 import { current, fit, mayAdd } from './gotowosc.js';
@@ -113,7 +116,7 @@ const app = {
     if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
-    if (name !== 'workout') this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
+    if (name !== 'workout' && name !== 'climb') this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
     this.screen = name; this.args = args; this.track();
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
@@ -244,6 +247,7 @@ const app = {
     const { p } = this, rider = { ftp: p.ftp, ...P.bodyOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
     if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check && (P.watch() || !['start', 'luz'].includes(cfg.workout))) return this.show('before', cfg); // w najlżejszych jazdach bez zegarka nie ma czego dopasowywać
+    if (cfg.tour !== undefined && !(p.tour && legOpen(p.tour, cfg.tour))) return this.show('tour');
     this.starting = true;
     try { await this.launch(cfg, p, rider, opts, extra); } catch (e) {
       console.error(e);
@@ -254,7 +258,15 @@ const app = {
   },
   async launch(cfg, p, rider, opts, extra) {
     let spec = cfg.spec, tip = null;
-    if (cfg.mode === 'wyscig') {
+    this.jersey = null;
+    if (cfg.tour !== undefined) {
+      const t = p.tour, leg = LEGS[cfg.tour], worn = wearers(t);
+      spec = P.tourSpec(p, cfg.tour);
+      opts.rivals = lineup({ rivals: t.rivals.map(rivalById), seed: `etapy/${t.no}/${t.start}/${cfg.tour}`, ...rider, scale: p.raceScale, minutes: leg.minutes }).map(v => { const k = RANKS[worn[v.id]]; return { ...v, power: v.power * formOn(v.type, leg.kind), ...(k ? { color: k.color, body: { ...v.body, design: k.design, accent: k.accent } } : {}) }; });
+      opts.gates = leg.final ? 'final' : true; this.jersey = worn.ja ?? null;
+      if (t.done.length) opts.general = Object.fromEntries(standings(t, 'lider').map(r => [r.id, r.value]));
+      Object.assign(extra, { tour: { no: t.no, leg: cfg.tour }, title: `Etap ${cfg.tour + 1}: ${leg.name}` });
+    } else if (cfg.mode === 'wyscig') {
       const L = p.league;
       spec = P.stageSpec(p, cfg.stage);
       opts.rivals = lineup({ rivals: leagueRivals(L.division, L.season), seed: `${L.week}/${L.division}/${cfg.stage}`, ...rider, scale: p.raceScale, minutes: P.STAGES[cfg.stage].minutes });
@@ -268,6 +280,11 @@ const app = {
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
       spec = { v: 2, seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
     }
+    if (cfg.climb) {
+      const { id, scale } = cfg.climb;
+      spec = climbSpec(id, scale); opts.climb = { id, scale }; opts.from = reached(p, id, scale);
+      extra.title = `${climbById(id).name}, ${scale}%`;
+    }
     this.fullscreen(false);
     veil(true);
     await pause(60);
@@ -277,9 +294,11 @@ const app = {
     if (opts.steps) route.plain();
     // Bez własnego rekordu ściga się duch najszybszej osoby z domu.
     const rival = known?.ghost ? null : P.othersOn(route.key, this.others()).find(o => o.ghost);
-    if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });
+    if (cfg.group) opts.group = cfg.group; // w grupie nie ma duchów ani rekordów, liczy się wspólna jazda
+    else if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
-    this.stage.setRoute(route);
+    if (cfg.mode === 'wolna' && !cfg.group) opts.pacers = pacers(p, route, this.others());
+    this.stage.setRoute(route, opts.from);
     const ride = new Ride(opts);
     this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start', tip });
     this.extra = extra; this.held = false; this.dry = 0;
@@ -290,10 +309,15 @@ const app = {
     $('screen').replaceChildren(); this.screen = 'ride'; this.covered = this.inner = false; this.onInput = null;
     this.ride = ride; this.track();
     if (this.input) ride.setInput(this.input);
-    this.stage.update(ride, P.kitColors(p), 0.016); this.stage.warm(); prepareHeads();
+    this.stage.update(ride, this.kit(), 0.016); this.stage.warm(); prepareHeads();
     this.movedAt = Date.now(); this.awake();
     await pause(120);
     veil(false);
+  },
+  /** Strój na trasie: w wyścigu wieloetapowym lider klasyfikacji jedzie w jej koszulce. */
+  kit() {
+    const own = P.kitColors(this.p), k = RANKS[this.jersey];
+    return k ? { ...own, color: k.color, body: { ...own.body, design: k.design, accent: k.accent } } : own;
   },
   keep() { if (this.ride && !this.demo && this.ride.samples.length >= 120 && this.ride.phase === 'jazda') P.keepPending({ ...this.ride.result(), ...this.extra }); },
 
@@ -422,7 +446,7 @@ function frame(now) {
     if (!app.ride) return;
     const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5));
     if (tip) app.hud.coach(tip);
-    stage.update(ride, P.kitColors(app.p), app.held ? 0 : Math.min(dt, 0.1));
+    stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt, 0.1));
     app.hud.update(dt, stage);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
@@ -464,7 +488,7 @@ function begin() {
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && topWindow()) return topWindow().cancel();
     if (!app.ride || e.repeat || topWindow()) return;
-    if (e.key === 'c') app.hud.actions.camera(); else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'Escape') app.pause();
+    if (e.key === 'c') app.hud.actions.camera(); else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'k') app.ride.group?.stop(); else if (e.key === 'Escape') app.pause();
   });
   if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

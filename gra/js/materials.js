@@ -137,7 +137,7 @@ function patch(material, kind) {
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc; varying vec3 vDot;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${rich ? `vSurf = surf;
       #ifdef USE_INSTANCING
@@ -147,7 +147,7 @@ function patch(material, kind) {
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
-      ${props ? 'varying vec2 vMat;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
+      ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? 'varying vec3 vDot;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
       ${kind === 'droga' ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}
       ${rich ? SURFACE : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
@@ -213,6 +213,10 @@ function patch(material, kind) {
       f = f.replace('#include <map_fragment>', `
         vec2 ground = vToFrag.xz + cameraPosition.xz; vec3 way = texture2D(map, vMapUv).rgb;
         if (vPave > 0.01) way = mix(way, texture2D(uPave, vMapUv).rgb, smoothstep(0.4, 0.6, vPave + (texture2D(uNoise, ground * 0.09).g - 0.5) * 0.5));
+        if (vPave < -0.01) { // słynny podjazd: im stromiej, tym ciemniejsza czerwień
+          float k = -vPave; vec3 hue = k < 0.5 ? mix(vec3(1.0, 0.5, 0.16), vec3(0.8, 0.1, 0.04), k * 2.0) : mix(vec3(0.8, 0.1, 0.04), vec3(0.24, 0.02, 0.2), k * 2.0 - 1.0);
+          way = mix(way, hue * (0.2 + 1.7 * dot(way, vec3(0.333))), 0.62 * smoothstep(0.0, 0.2, k));
+        }
         if (uRain > 0.0) { puddle = uRain * smoothstep(0.55, 0.63, texture2D(uNoise, ground * vec2(0.031, 0.044)).r + (texture2D(uNoise, ground * 0.21).g - 0.5) * 0.1) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uRain - 0.3 * puddle; }
         diffuseColor.rgb *= way;`);
     }
@@ -234,6 +238,9 @@ function patch(material, kind) {
         vec3 wide = texture2D(map, vMapUv * 0.19 + vec2(0.37, 0.11)).rgb * 2.0, close = texture2D(map, vMapUv).rgb * 2.0;
         diffuseColor.rgb *= wide * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
     }
+    // Koszulka górala w grochy. Rzędy są przesunięte o pół kropki.
+    if (kind === 'kolarz') f = f.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vDot.z > 0.6) { vec2 g = vDot.xy; g.x += 0.5 * mod(floor(g.y), 2.0); float r = length(fract(g) - 0.5), w = clamp(fwidth(g.y) * 1.2, 0.02, 0.3); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.02, 0.045) * max(diffuseColor.r, 0.35), smoothstep(0.31 + w, 0.31 - w, r) * (1.0 - 0.6 * smoothstep(0.25, 0.9, fwidth(g.y)))); }`);
     if (props) {
       v = v.replace('#include <color_vertex>', `
         vColor = vec4(color.rgb, 1.0);
@@ -241,6 +248,8 @@ function patch(material, kind) {
           vec3 tone = mix(vec3(1.0), instanceColor.rgb, extra.x);
           ${TONES[rich ? 'model' : kind] ? `if (extra.x > 1.5) { ${TONES[rich ? 'model' : kind]} }` : ''}
           vColor.rgb *= tone;
+          ${kind === 'kolarz' ? `float girth = length(position.xz), turns = girth > 0.075 ? 10.0 : 4.0;
+          vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, abs(iSkin.w - 4.0) < 0.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? 1.0 : 0.0);` : ''}
           ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif
         vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z < 0.0 ? -extra.z * uNight : extra.z, extra.w); // ujemne świecenie włącza się po zmroku`);

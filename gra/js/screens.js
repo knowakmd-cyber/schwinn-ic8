@@ -16,7 +16,11 @@ import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
 import { partsLine, partsTable } from './trening.js';
 import { MEDALS } from './ride.js';
+import { LEADERS, leaderById, tempoOf } from './grupa.js';
 import * as P from './profile.js';
+import { shirt, teaser } from './przygody.js';
+import { LEGS, RANKS } from './etapy.js';
+export { adventures, climb, tour } from './przygody.js';
 export { resistance } from './kalibracja.js';
 export { before, watch } from './zegarek.js';
 export { trainer } from './trenerka.js';
@@ -99,6 +103,7 @@ export function home(app) {
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Góry, morze albo Wrocław, Paryż, Nowy Jork i Tokio', '', () => app.show('route')),
+      board('', icon('grupa'), 'Przygody', teaser(p, now), '', () => app.show('adventures')),
       h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
     h('aside.aside',
       coachPlate(app),
@@ -122,12 +127,12 @@ function weekStrip(app, week, now) {
 export const nextStage = p => { const i = P.STAGES.findIndex((_, k) => !p.league.stages[k]); return i < 0 ? 0 : i; };
 
 // ---------- generator tras ----------
-const pick = { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null };
+const pick = { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null, group: '' };
 /** Po zmianie osoby generator zaczyna od nowa. */
-export function forget() { Object.assign(pick, { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null }); tab = 'kalendarz'; }
-export function route(app, spec) {
+export function forget() { Object.assign(pick, { minutes: 30, kind: 'pagorki', biome: null, seed: randomSeed(), spec: null, group: '' }); tab = 'kalendarz'; }
+export function route(app, spec, group = '') {
   const { p } = app;
-  if (spec) Object.assign(pick, { spec, kind: spec.kind, biome: spec.biome, minutes: null });
+  if (spec) Object.assign(pick, { spec, kind: spec.kind, biome: spec.biome, minutes: null, group });
   else if (!pick.spec) { pick.biome ??= P.openBiomes(p)[Math.floor(Math.random() * P.openBiomes(p).length)]; pick.spec = P.makeSpec(p, pick); }
   const body = h('div.cols'), others = app.others();
   // Przy trasie wziętej z listy albo dnia za punkt wyjścia służy jej własna długość.
@@ -135,7 +140,7 @@ export function route(app, spec) {
   const change = part => { pick.minutes ??= about(); Object.assign(pick, part); pick.spec = P.makeSpec(p, pick); draw(); };
   const lvl = P.levelOf(p.xp).level;
   function draw() {
-    const r = getRoute(pick.spec), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
+    const r = getRoute(pick.spec), pack = pick.group && leaderById(pick.group), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
     const map = h('canvas'), prof = h('canvas', { style: { height: '6.5rem', background: '#fff' } });
     const home = P.othersOn(r.key, others), theirs = others.flatMap(o => Object.entries(o.p.routes).filter(([, v]) => v.best).map(([key, v]) => ({ key, v, name: o.name }))).sort((a, b) => (a.v.last < b.v.last ? 1 : -1)).slice(0, 6);
     const recent = Object.entries(p.routes).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, 8);
@@ -146,21 +151,23 @@ export function route(app, spec) {
         options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: suits(pick.biome, id) ? k.hint : 'poza miastem', locked: !suits(pick.biome, id) })), pick.kind, v => change({ kind: v })),
         options('Gdzie?', Object.entries(BIOMES).filter(([id]) => !isCity(id)).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
         options('Albo w mieście', CITIES.map(id => { const { have, all } = P.cardsOf(p, id); return { id, name: BIOMES[id].name, note: have === all ? 'komplet pocztówek' : `${have} z ${all} pocztówek` }; }), pick.biome, v => change({ biome: v, kind: suits(v, pick.kind) ? pick.kind : 'pagorki' })),
+        options('Z kim?', [{ id: '', name: 'Swoim tempem', note: 'z zadaniami' }, ...LEADERS.map(q => ({ id: q.id, name: `Grupa: ${q.name.toLowerCase()}`, note: `${tempoOf(p.ftp, q)} W` }))], pick.group, v => { pick.group = v; draw(); }),
         p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
         recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null,
         theirs.length ? h('div.sec', h('h2', 'Czasy do pobicia'), h('p', 'Trasy innych osób z tego urządzenia.'), h('div.list', theirs.map(t => row(specFromKey(t.key), `${t.name} ${clock(t.v.best)}`)))) : null),
       h('div.preview', map, prof, h('div.info',
         h('h2', blaze(r), r.name),
         h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
-        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
-        h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec }) }, 'Jedź tą trasą'),
+        h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), pack ? fact('minut z grupą', num(estimateTime(r, tempoOf(p.ftp, pack), { mass: P.bodyOf(p).base, draft: 0.2 }) / 60)) : fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
+        h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec, ...(pack ? { group: pack.id } : {}) }) }, pack ? 'Dołącz do grupy' : 'Jedź tą trasą'),
           h('button.btn.line', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną'),
           h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Do ulubionych')),
         r.scenes.length ? h('p', `${capital(auraName(r.biome, r.aura))}. Po drodze: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
         toCollect(p, r),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
         r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,
-        known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null)));
+        pack ? h('p', `${pack.note} W grupie nie liczą się rekordy trasy, a zamiast zadań zbierasz dukaty z premią.`) : known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null,
+        !pack && (r.sprints.length || r.climbs.length) ? h('p.cardline', icon('duch'), h('span', p.form.sprint || p.form.podjazd ? 'Na sprintach i podjazdach ruszy z Tobą duch: Twój rekord odcinka albo średnia z ostatnich jazd.' : 'Ta jazda nauczy ducha Twojego tempa. Od następnej będzie się z Tobą ścigał na sprintach i podjazdach.')) : null)));
     requestAnimationFrame(() => { const w = map.parentElement.clientWidth; map.style.height = `${w * 0.36}px`; drawMap(map, r, { width: w, height: w * 0.36 }); drawProfile(prof, r); });
   }
   draw();
@@ -332,7 +339,7 @@ export function garage(app, want = null) {
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
     options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
   const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
-  const from = i => (i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
+  const from = i => (i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
   const mounted = slot => PART_SLOTS.some(s => s.id === slot);
   /** Warsztat: rodzaj części, części do wyboru i czasy, które z nich wynikają. */
   const works = () => {
@@ -347,7 +354,7 @@ export function garage(app, want = null) {
     h(mounted(slot) ? 'div.shop.regal' : 'div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
       const { own, locked } = state(i), fitting = tried[slot] === i.id, on = p.kit[slot] === i.id;
       return h(`button.item${fitting ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? fitting : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
-        ...(mounted(slot) ? [h('b', i.name), h('span', i.note), h('span.cechy', traits(i))] : [h('span.swatch', { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.stars ? 'prezent, odbierz' : price(i)));
+        ...(mounted(slot) ? [h('b', i.name), h('span', i.note), h('span.cechy', traits(i))] : [h(`span.swatch${i.design === 4 ? '.grochy' : ''}`, { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.trophy ? 'wygrana, odbierz' : i.stars ? 'prezent, odbierz' : price(i)));
     })));
   /** Co zmieni się w jeździe po założeniu części. */
   const gains = i => {
@@ -359,8 +366,8 @@ export function garage(app, want = null) {
     const i = tried[slotNow()] && P.shopItem(tried[slotNow()]); plate.hidden = !i; view.classList.toggle('mierzy', Boolean(i));
     if (!i) return;
     const { locked, short } = state(i), away = P.lacking(p, i).rides, saving = p.wish === i.id, buy = () => { if (!P.buyOrWear(p, i.id)) return; delete tried[i.slot]; app.audio.medal(2); app.save(); redraw(i.slot); };
-    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
-      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
+    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.trophy ? 'Zdobyta w wyścigu wieloetapowym.' : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
+      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars || i.trophy ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
   };
   redraw(); if (first) model.look(slotNow());
   const page = sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), coins), view, drawer);
@@ -416,6 +423,17 @@ export function summary(app, out, { recovered = false } = {}) {
   if (c?.plan) win(pin('kalendarz', 4), 'Cały plan tygodnia', 'Dwie gwiazdki od Haliny');
   if (c?.skill && c.skill.to > c.skill.from) win(pin('schody', 5), 'Stopień wyżej', skillLine(c.skill));
   for (const i of c?.gifts ?? []) win(pin('gwiazda', 5), `Prezent: ${i.name}`, 'Czeka w garażu');
+  const { climb: top, tour: leg } = out;
+  if (leg) {
+    const n = leg.leg + 1, mine = leg.ranks.lider;
+    win(pin(leg.over ? 'puchar' : 'flaga', leg.over ? 6 : 4), leg.over ? `Wyścig ukończony: ${mine}. w klasyfikacji generalnej` : `Etap ${n} z ${LEGS.length}: ${mine}. w generalnej`, `${mine > 1 ? `Strata do lidera ${clock(leg.gap)}` : `Przewaga ${clock(leg.ahead)}`}${leg.sprint ? `, sprint +${leg.sprint} pkt` : ''}${leg.gory ? `, góry +${leg.gory} pkt` : ''}${leg.coins ? `, dukaty +${num(leg.coins)}` : ''}`);
+    for (const k of leg.over ? leg.won : leg.took) win(shirt(k), leg.over ? `Koszulka ${RANKS[k].who} jest Twoja` : `Zakładasz koszulkę ${RANKS[k].who}`, leg.over ? (leg.fresh.includes(k) ? 'Czeka w garażu na stałe' : 'Kolejna do kolekcji') : 'Od następnego etapu jedziesz jako lider tej klasyfikacji');
+    if (!leg.over) for (const k of leg.lost) win(shirt(k), `Tracisz koszulkę ${RANKS[k].who}`, 'Do odzyskania na następnych etapach');
+  }
+  if (top) win(pin('szczyt', top.total ? 5 : 2), top.total ? `${top.info.name}, ${top.scale}%` : `${top.info.name}: ${Math.floor(top.share * 100)}% drogi`, top.total ? `${top.month ? 'Podjazd miesiąca, podwójna nagroda' : top.first ? 'Pierwszy raz w tej skali' : 'Kolejny raz na szczycie'}. Łączny czas ${clock(top.total)}, dukaty +${num(top.coins)}.` : `Do szczytu zostało ${num(top.left, 1)} km. Następnym razem ruszysz z tego miejsca.`);
+  if (top?.opens) win(pin('strzalka', 6), 'Odblokowana skala 125%', `Dla tych, którym ${top.info.name} to za mało`);
+  if (result.group?.along >= 60) win(pin('grupa', result.group.bonus >= 2 ? 5 : result.group.bonus > 1.3 ? 4 : 2), `W grupie ${num(result.group.along / 60)} min`, `Premia doszła do ×${num(result.group.bonus, 1)}, z drogi ${count(result.group.coins, 'dukat', 'dukaty', 'dukatów')}`);
+  if (result.beaten) win(pin('duch', result.beaten > 2 ? 5 : 3), `Pokonane duchy: ${result.beaten}`, 'Na sprintach i podjazdach tej trasy');
   if (result.saved >= 2) win(pin('klucz', 4), `Rower dał Ci ${num(result.saved)} s`, 'Tyle dłużej trwałaby ta trasa na rowerze startowym');
   if (out.wish) win(pin('klucz', out.wish.left ? 2 : 5), out.wish.left ? `Zbierasz na: ${P.fullName(out.wish.item)}` : `Stać Cię na: ${P.fullName(out.wish.item)}`, out.wish.left ? `Brakuje ${count(out.wish.left, 'dukata', 'dukatów', 'dukatów')}, czyli około ${count(out.wish.rides, 'jazdy', 'jazd', 'jazd')}` : 'Czeka w garażu');
   else if (out.reach) win(pin('klucz', 3), `Stać Cię na: ${P.fullName(out.reach)}`, 'Przymierz w warsztacie');
@@ -424,13 +442,13 @@ export function summary(app, out, { recovered = false } = {}) {
   for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
   for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.times > 1 ? '' : m.watts ? `, ${num(m.watts)} W` : m.kmh ? `, ${num(m.kmh, 1)} km/h` : ''}`);
 
-  const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? 'Meta!' : 'Jazda zapisana';
+  const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? (top ? 'Szczyt zdobyty!' : 'Meta!') : 'Jazda zapisana';
   const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });
   setTimeout(() => { bar.style.transform = `scaleX(${next.into / next.need})`; }, 350);
   const trace = powerTrace(result.samples, result.plan), parts = partsTable(result);
   const again = () => app.startRide(app.last), shopping = out.wish ? (out.wish.left ? null : out.wish.item) : out.reach;
   return h('section.sum',
-    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' ? h('button.btn', { onclick: again }, result.mode === 'wolna' ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
+    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),

@@ -7,7 +7,10 @@ import { bestAverage, normalizedPower } from './ride.js';
 import { ftpFromRamp, guessFtp } from './training.js';
 import { DIVISIONS, HAIRS, leagueRivals, POINTS, SKINS } from './rivals.js';
 import { PARTS, PART_SLOTS, START_PARTS, bikeBody, gearOf, startKit } from './czesci.js';
-import { LANDMARKS, landmarksOf, suits } from './miasta.js';
+import { CITIES, LANDMARKS, landmarksOf, suits } from './miasta.js';
+import { conquered, noteClimb } from './gory.js';
+import { LEGS, RANKS, noteLeg } from './etapy.js';
+import { notePace, trimPace } from './duchy.js';
 
 const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
@@ -51,6 +54,9 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
     coach: null, // plan, stopnie i zadania od trenera, opis w trener.js
     owned: [jersey, 'r-czarny', 'k-bialy', ...START_PARTS], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy', ...startKit() },
+    tour: null, tours: [], tourNo: 0, trophies: [], // wyścig wieloetapowy: bieżąca edycja, ukończone i zdobyte koszulki, opis w etapy.js
+    pace: {}, form: {}, // ślady rekordów i ostatnie moce na odcinkach, opis w duchy.js
+    climbs: {}, // słynne podjazdy, opis w gory.js
     wish: null, // część, na którą odkłada dukaty
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true },
@@ -70,7 +76,7 @@ export function load(id = who) {
 /** Gdy brakuje miejsca, ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
 export function save(p) {
   const put = () => localStorage.setItem(at(KEY, who), JSON.stringify(p));
-  try { put(); } catch { clearPending(); trimGhosts(p, 8); put(); }
+  try { put(); } catch { clearPending(); trimGhosts(p, 8); trimPace(p, 20); put(); }
   if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
 }
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
@@ -122,6 +128,9 @@ export const SHOP = [
   { id: 'j-czarna', slot: 'jersey', name: 'Nocna', color: 0x23272b, price: 280, level: 8 },
   { id: 'j-zloto', slot: 'jersey', name: 'Złota', color: 0xe0a100, price: 600, level: 12 },
   { id: 'j-kozica', slot: 'jersey', name: 'Od Haliny', color: 0x0f8f86, price: 0, level: 1, stars: 15 },
+  { id: 'j-lider', slot: 'jersey', name: 'Lidera wyścigu', color: RANKS.lider.color, price: 0, level: 1, trophy: 'lider' },
+  { id: 'j-sprinter', slot: 'jersey', name: 'Sprintera', color: RANKS.sprint.color, price: 0, level: 1, trophy: 'sprint' },
+  { id: 'j-goral', slot: 'jersey', name: 'Górala, w grochy', color: RANKS.gory.color, price: 0, level: 1, trophy: 'gory', design: 4 },
   { id: 'r-czarny', slot: 'bike', name: 'Węgiel', color: 0x2a2d30, price: 0, level: 1 },
   { id: 'r-czerwony', slot: 'bike', name: 'Iskra', color: 0xc8202f, price: 120, level: 2 },
   { id: 'r-turkus', slot: 'bike', name: 'Zimorodek', color: 0x12b5a6, price: 180, level: 3 },
@@ -148,12 +157,12 @@ export const lacking = (p, item) => { const left = Math.max(0, item.price - p.co
 export const wishOf = p => { const item = p.wish && !p.owned.includes(p.wish) ? shopItem(p.wish) : null; return item ? lacking(p, item) : null; };
 /** Części w zasięgu: jest na nie poziom i dukaty. */
 const affordable = p => PARTS.filter(i => !p.owned.includes(i.id) && i.price <= p.coins && i.level <= levelOf(p.xp).level);
-/** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera. */
-export const earned = (p, item) => !item.stars || (p.coach?.stars ?? 0) >= item.stars;
+/** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera albo za wygraną klasyfikację wyścigu. */
+export const earned = (p, item) => (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy));
 export function kitColors(p) {
-  const { skin, hair, tail, beard, design } = p.look, color = shopItem(p.kit.jersey).color;
+  const { skin, hair, tail, beard } = p.look, { color, design = p.look.design } = shopItem(p.kit.jersey);
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
-  const accent = ['j-biala', 'j-zolta', 'j-zloto'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
+  const accent = ['j-biala', 'j-zolta', 'j-zloto', 'j-lider'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
   const body = { skin: SKINS[skin], hair: HAIRS[hair], tail, beard, design, accent, girth: clamp(1 + (p.kg - 74) * 0.004, 0.93, 1.12) };
   return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body, gear: gearOf(p.kit) };
 }
@@ -213,7 +222,7 @@ const TASKS = [
   { id: 'sprinty', name: n => `Zdobądź ${n} medale za sprinty`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.sprint ?? 0), 0), target: () => 3 },
   { id: 'zajac', name: n => `Dogoń zająca ${n} razy`, unit: '', value: rs => rs.reduce((a, r) => a + (r.medals?.zajac ?? 0), 0), target: () => 3 },
   { id: 'nowe', name: n => `Odkryj ${n} nowe trasy`, unit: '', value: rs => rs.filter(r => r.newRoute).length, target: () => 2 },
-  { id: 'wyscig', name: () => 'Przejedź etap ligi', unit: '', value: rs => rs.filter(r => r.mode === 'wyscig' && r.place).length, target: () => 1 },
+  { id: 'wyscig', name: () => 'Ukończ wyścig', unit: '', value: rs => rs.filter(r => r.mode === 'wyscig' && r.place).length, target: () => 1 },
   { id: 'rytm', name: n => `Jedź ${n} minut w rytmie ×3`, unit: 'min', value: rs => rs.reduce((a, r) => a + (r.flow ?? 0) / 60, 0), target: p => p.goal * 5 },
   { id: 'trening', name: () => 'Zrób jeden trening', unit: '', value: rs => rs.filter(r => r.mode === 'trening' && r.accuracy !== undefined).length, target: () => 1 },
 ];
@@ -231,6 +240,7 @@ export const TIERS = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 export const BADGES = [
   { id: 'dystans', icon: 'droga', name: 'Kilometry', unit: 'km', note: n => `Przejedź łącznie ${n} km`, tiers: [25, 100, 300, 1000, 2500, 5000], value: p => p.totals.km },
   { id: 'wspinacz', icon: 'gora', name: 'Zdobywca szczytów', unit: 'm', note: n => `Zbierz ${n} m w górę`, tiers: [200, 1000, 2499, 4806, 8849, 20000], names: ['Górka', 'Pasmo', 'Rysy', 'Mont Blanc', 'Everest', 'Stratosfera'], value: p => p.totals.up },
+  { id: 'przelecze', icon: 'szczyt', name: 'Łowca przełęczy', unit: '', note: n => `Zdobądź ${count(n, 'słynny podjazd', 'słynne podjazdy', 'słynnych podjazdów')} w dowolnej skali`, tiers: [1, 3, 5, 8], value: conquered },
   { id: 'jazdy', icon: 'kolo', name: 'Stały bywalec', unit: '', note: n => `Ukończ ${count(n, 'jazdę', 'jazdy', 'jazd')} po co najmniej 8 minut`, tiers: [1, 5, 15, 40, 100, 250], value: p => p.rides.filter(countsForGoal).length },
   { id: 'seria', icon: 'plomien', name: 'Seria tygodni', unit: 'tyg.', note: n => `Osiągnij cel tygodnia przez ${count(n, 'tydzień', 'tygodnie', 'tygodni')} z rzędu`, tiers: [1, 2, 4, 8, 16, 32], value: p => Math.max(streak(p), p.totals.bestStreak ?? 0) },
   { id: 'dluga', icon: 'zegar', name: 'Długa jazda', unit: 'min', note: n => `Jedź ${n} minut bez kończenia`, tiers: [20, 30, 45, 60, 90, 120], value: p => Math.max(0, ...p.rides.map(r => r.sec / 60)) },
@@ -239,12 +249,15 @@ export const BADGES = [
   { id: 'pocztowki', icon: 'pocztowka', name: 'Pozdrowienia z trasy', unit: '', note: n => `Zbierz ${count(n, 'pocztówkę', 'pocztówki', 'pocztówek')} z miast`, tiers: [1, 6, 12, 18, 24], value: p => Object.keys(p.postcards).length },
   { id: 'sprinter', icon: 'blyskawica', name: 'Szybka noga', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za sprint`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.sprint },
   { id: 'goral', icon: 'szczyt', name: 'Złoto na szczycie', unit: '', note: n => `Zdobądź ${count(n, 'złoty medal', 'złote medale', 'złotych medali')} za podjazd`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.podjazd },
+  { id: 'duchy', icon: 'duch', name: 'Pogromca duchów', unit: '', note: n => `Pokonaj ducha na sprincie lub podjeździe ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 10, 30, 80, 200], value: p => p.totals.ghosts ?? 0 },
   { id: 'zajac', icon: 'zajac', name: 'Szybciej niż zając', unit: '', note: n => `Zdobądź złoto w pogoni za zającem ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.zajac },
   { id: 'mlynek', icon: 'obrot', name: 'Młynek', unit: '', note: n => `Zdobądź złoto w młynku ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.mlynek },
   { id: 'bruk', icon: 'bruk', name: 'Kocie łby', unit: '', note: n => `Zdobądź złoto na bruku, szutrze lub śniegu ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.bruk ?? 0 },
   { id: 'radar', icon: 'radar', name: 'Fotka z radaru', unit: '', note: n => `Zdobądź złoto przy radarze ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.gold.radar ?? 0 },
   { id: 'rytm', icon: 'fala', name: 'W rytmie', unit: 'min', note: n => `Jedź łącznie ${n} minut z mnożnikiem ×3`, tiers: [5, 30, 120, 400, 1000], value: p => p.totals.flow / 60 },
+  { id: 'grupa', icon: 'grupa', name: 'W dobrym towarzystwie', unit: 'min', note: n => `Jedź łącznie ${n} minut w grupie`, tiers: [10, 60, 180, 500, 1200], value: p => (p.totals.pack ?? 0) / 60 },
   { id: 'wyscigi', icon: 'flaga', name: 'Numer startowy', unit: '', note: n => `Ukończ ${count(n, 'wyścig', 'wyścigi', 'wyścigów')}`, tiers: [1, 5, 15, 40, 100], value: p => p.totals.races },
+  { id: 'etapy', icon: 'kalendarz', name: 'Etapowiec', unit: '', note: n => `Ukończ ${count(n, 'wyścig wieloetapowy', 'wyścigi wieloetapowe', 'wyścigów wieloetapowych')}`, tiers: [1, 2, 4, 8], value: p => p.tours.length },
   { id: 'podium', icon: 'podium', name: 'Podium', unit: '', note: n => `Stań na podium ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 3, 10, 25, 60], value: p => p.totals.podiums },
   { id: 'wygrane', icon: 'puchar', name: 'Zwycięstwa', unit: '', note: n => `Wygraj ${count(n, 'wyścig', 'wyścigi', 'wyścigów')}`, tiers: [1, 3, 10, 25, 60], value: p => p.totals.wins },
   { id: 'liga', icon: 'schody', name: 'Coraz wyżej', unit: '', note: n => `Awansuj do ${DIVISIONS[n].replace('Liga', 'Ligi').replace(/a$/, 'ej')}`, tiers: [1, 2, 3, 4, 5], value: p => p.league.best },
@@ -316,6 +329,13 @@ export function leagueTable(p) {
   }
   return rows.sort((a, b) => b.points - a.points || (a.me ? -1 : b.me ? 1 : a.name.localeCompare(b.name, 'pl')));
 }
+/** Trasa etapu wyścigu wieloetapowego. Raz wylosowana zostaje, nawet gdy FTP się zmieni. */
+export function tourSpec(p, i) {
+  const t = p.tour, leg = LEGS[i];
+  if (t.specs[i]) return t.specs[i];
+  const r = rng(hash(`etapy/${t.no}/${t.start}/${i}`)), open = leg.city ? CITIES : openBiomes(p, leg.kind).filter(b => !CITIES.includes(b)), last = t.specs[i - 1]?.biome, fresh = open.filter(b => b !== last);
+  return (t.specs[i] = specForTime({ seed: `e${t.no}${i}${t.start.replaceAll('-', '')}`, kind: leg.kind, biome: r.pick(fresh.length ? fresh : open), minutes: leg.minutes, ftp: p.ftp, body: bodyOf(p), wkg: wkgOf(p), effort: 0.95 }));
+}
 /** Zamyka zakończony tydzień ligi: awans, spadek albo przerwa bez konsekwencji. */
 export function rollLeague(p, now = new Date()) {
   const week = weekKey(now), L = p.league;
@@ -360,7 +380,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   const hr = beats.length > samples.length * 0.5 ? beats.reduce((a, s) => a + s.h, 0) / beats.length : null;
 
   const known = p.routes[result.routeKey];
-  const newRoute = result.complete && !known?.count;
+  const newRoute = result.complete && !result.climb && !known?.count;
   const medals = {};
   for (const m of result.medals) {
     if (m.medal > 0) medals[m.type] = (medals[m.type] ?? 0) + 1;
@@ -390,11 +410,20 @@ export function finishRide(p, result, now = new Date(), coach = null) {
     }
   }
 
+  // Słynny podjazd ma własny zapis, bo jedzie się go też na raty
+  if (result.climb) {
+    const c = out.climb = noteClimb(p, result.climb, result, now);
+    ride.climb = { id: c.info.id, scale: c.scale, share: Math.round(c.share * 100) };
+    if (c.total) {
+      p.coins += c.coins; xp.push({ label: `Szczyt: ${c.info.name}`, value: c.xp });
+      if (c.before !== null && c.total < c.before) out.records.push({ kind: 'trasa', name: `${c.info.name} ${c.scale}%`, value: c.total, before: c.before });
+    }
+  }
   // Rekordy trasy i podjazdów
-  if (result.complete) {
+  if (result.complete && !result.climb) {
     const time = result.seconds;
     const entry = known ?? { name: result.routeName, count: 0, best: null };
-    if (entry.best === null || time < entry.best) {
+    if (!result.group && (entry.best === null || time < entry.best)) {
       if (entry.best !== null) out.records.push({ kind: 'trasa', name: result.routeName, value: time, before: entry.best });
       entry.best = time; entry.day = day;
       entry.ghost = ghostOf(samples);
@@ -407,10 +436,11 @@ export function finishRide(p, result, now = new Date(), coach = null) {
     if (newRoute) xp.push({ label: 'Nowa trasa', value: 100 });
   }
   for (const m of result.medals) {
-    if (m.type !== 'podjazd' && m.type !== 'sprint') continue;
+    if (result.group || (m.type !== 'podjazd' && m.type !== 'sprint')) continue;
     const key = `${result.routeKey}#${m.s0}`, before = p.segments[key];
     if (before && m.time < before) out.records.push({ kind: 'odcinek', name: m.name, value: m.time, before });
     if (!before || m.time < before) p.segments[key] = Math.round(m.time * 10) / 10;
+    if (result.mode === 'wolna') notePace(p, result.routeKey, m, !before || m.time < before, day);
   }
 
   // Pocztówki: każdy zabytek minięty po raz pierwszy trafia do albumu, także gdy jazda skończyła się przed metą.
@@ -429,6 +459,14 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   const t = p.totals;
   t.km += ride.km; t.up += ride.up; t.sec += ride.sec; t.flow += result.flowBest;
   p.coins += result.coins;
+  t.ghosts = (t.ghosts ?? 0) + (result.beaten ?? 0);
+
+  // Grupa: osobne punkty za wspólne minuty
+  if (result.group) {
+    const { leader, along, bonus } = result.group;
+    ride.group = { leader, min: Math.round(along / 60), bonus }; t.pack = (t.pack ?? 0) + along;
+    if (along >= 60) xp.push({ label: `W grupie ${Math.round(along / 60)} min`, value: Math.round(along / 20) });
+  }
 
   // Trening
   if (result.accuracy !== null && result.reason === 'trening') {
@@ -471,6 +509,10 @@ export function finishRide(p, result, now = new Date(), coach = null) {
       if (!old || ids.indexOf('ja') < old.indexOf('ja')) p.league.stages[result.stage] = ids;
       out.league = leagueTable(p);
     }
+    if (result.tour) {
+      const e = out.tour = noteLeg(p, result.tour, result, now);
+      if (e) { ride.tour = { no: e.no, leg: e.leg }; p.coins += e.coins; xp.push({ label: e.over ? 'Wyścig wieloetapowy ukończony' : `Etap ${e.leg + 1} z ${LEGS.length}`, value: e.xp }); }
+    }
   }
 
   // Zadania tygodnia porównujemy przed dopisaniem jazdy i po nim.
@@ -504,7 +546,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   out.levelBefore = levelBefore;
   out.level = levelOf(p.xp);
   out.unlocked = openBiomes(p).filter(id => !openBefore.includes(id));
-  out.newItems = SHOP.filter(i => !i.stars && i.level > levelBefore && i.level <= out.level.level);
+  out.newItems = SHOP.filter(i => !i.stars && !i.trophy && i.level > levelBefore && i.level <= out.level.level);
   ride.coins = p.coins - coinsBefore;
   if (result.saved > 0) { ride.saved = result.saved; t.saved = (t.saved ?? 0) + result.saved; }
   out.wish = wishOf(p);

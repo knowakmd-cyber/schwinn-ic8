@@ -38,12 +38,12 @@ export function steadySpeed(power, grade, body) {
 export const rolling = (road = FLAT.crr, { crr = FLAT.crr, rough = 1 } = {}) => crr * (1 + (road / FLAT.crr - 1) * rough);
 
 /** Szacowany czas przejazdu trasy w sekundach przy stałym wysiłku. who: masa albo cały opis kolarza z rowerem. */
-export function estimateTime(route, power, who) {
+export function estimateTime(route, power, who, from = 0) {
   const body = typeof who === 'number' ? { mass: who } : who;
   let t = 0;
   const step = 40;
-  for (let s = 0; s < route.length; s += step) {
-    t += step / steadySpeed(power, route.gradeAt(s + step / 2), { ...body, crr: rolling(route.crrAt?.(s + step / 2), body) });
+  for (let s = from; s < route.length; s += step) {
+    t += Math.min(step, route.length - s) / steadySpeed(power, route.gradeAt(s + step / 2), { ...body, crr: rolling(route.crrAt?.(s + step / 2), body) });
   }
   return t;
 }

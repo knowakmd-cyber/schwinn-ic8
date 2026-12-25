@@ -246,6 +246,23 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .stepper .btn { width: 3.4rem; padding: 0; font-size: 1.8rem; }
 .stepper output { font: 700 2.4rem/1 var(--head); min-width: 7.5rem; text-align: center; }
 
+/* ---------- przygody ---------- */
+.przygody { gap: 2.4rem; } .przygody .sec > p { margin-bottom: .9rem; } .przygody .cardline { margin: 1rem 0 0; }
+.gory { display: grid; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); gap: 1rem; }
+.gora { position: relative; display: grid; gap: .25rem; background: var(--field); border-radius: .35rem; padding: 0 0 1rem; overflow: hidden; align-content: start; }
+.gora svg.masyw { height: 5.6rem; background: linear-gradient(#cfe3ee, var(--field)); } .gora > :not(.masyw, .znaczek) { margin: 0 1.1rem; } .gora b { font: 700 1.6rem/1.05 var(--head); } .gora small { font-size: 1rem; color: var(--ink-2); } .gora .meter { height: .5rem; margin-top: .4rem; }
+.gora .znaczek { position: absolute; left: 0; top: .7rem; background: var(--yellow); color: var(--ink); font-weight: 600; font-size: .95rem; padding: .2rem .7rem; border-radius: 0 .25rem .25rem 0; } .gora .medal { position: absolute; right: .7rem; top: .6rem; width: 2.5rem; margin: 0; }
+svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; background: linear-gradient(#cfe3ee, #eef3f0); border-radius: .35rem .35rem 0 0; } .podjazd .kilometry { display: flex; background: var(--ink); border-radius: 0 0 .35rem .35rem; } .podjazd .kilometry span { flex: 1; text-align: center; color: #fff; font-size: .95rem; padding: .3rem 0; font-variant-numeric: tabular-nums; }
+.podjazd dl { display: flex; flex-wrap: wrap; gap: .6rem 2.2rem; margin: 1.2rem 0; } .podjazd dl > div { display: flex; flex-direction: column-reverse; } .podjazd dd { font: 700 2.1rem/1 var(--head); margin: 0; } .podjazd dt { color: var(--ink-2); } .podjazd .btns { display: flex; flex-wrap: wrap; gap: .8rem; margin: 1.2rem 0; } .podjazd p { margin: 0 0 .8rem; } .podjazd .zrodlo { font-size: .95rem; color: var(--ink-2); }
+.item .swatch.grochy { background: radial-gradient(circle, #d7263d 34%, transparent 38%) 0 0 / 1.3rem 1.3rem, radial-gradient(circle, #d7263d 34%, transparent 38%) .65rem .65rem / 1.3rem 1.3rem, var(--c); }
+.koszulka { width: 2.6rem; height: 2.6rem; flex: none; } .koszulki { display: flex; gap: .3rem; }
+.wyscig { display: grid; grid-template-columns: auto 1fr auto; gap: 1.3rem; align-items: center; width: 100%; text-align: left; background: var(--field); border-radius: .35rem; padding: 1.1rem 1.3rem; } .wyscig b { display: block; font: 700 1.6rem/1.1 var(--head); } .wyscig small { font-size: 1.05rem; color: var(--ink-2); } .wyscig .big { font: 700 1.9rem/1 var(--head); }
+.row.koszulkowy { grid-template-columns: auto 1fr; } .przyszly { opacity: .62; } .klasyfikacja td { vertical-align: middle; } .klasyfikacja .koszulka { width: 1.7rem; height: 1.7rem; margin: -.3rem 0 -.3rem .5rem; vertical-align: middle; } .final { background: var(--field); border-radius: .35rem; padding: 1.2rem 1.4rem; } .final .koszulka { width: 4.5rem; height: 4.5rem; } .win > .koszulka { width: 3.6rem; height: 3.6rem; }
+.board-live li.general { border-top: .1rem solid rgba(255, 255, 255, .25); margin-top: .3rem; padding-top: .45rem; font-weight: 500; }
+.grupy { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.grupka { position: relative; display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; align-items: baseline; background: var(--field); border-radius: .35rem; padding: 1.35rem 1.2rem 1.2rem; overflow: hidden; }
+.grupka i { position: absolute; inset: 0 0 auto; height: .4rem; } .grupka b { font: 700 1.75rem/1.05 var(--head); } .grupka .big { font: 700 1.6rem/1 var(--head); } .grupka small { grid-column: 1 / -1; font-size: 1rem; color: var(--ink-2); }
+
 /* ---------- kalibracja oporu ---------- */
 .stepper.big .btn { width: 5rem; height: 5rem; font-size: 2.4rem; } .stepper.big output { font-size: 5.6rem; min-width: 8.5rem; }
 .measure { display: grid; gap: .6rem; } .measure .meter { height: 1.1rem; } .measure .say { font: 700 1.7rem/1.1 var(--head); }
@@ -349,6 +366,10 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .board-live li.me { background: var(--yellow); color: var(--ink); }
 .board-live li.duch { color: #a9d8ff; }
 .board-live .gap { font-variant-numeric: tabular-nums; }
+.pack { right: 1.3rem; top: 12.1rem; width: 17.5rem; padding: .85rem 1.2rem .95rem; }
+.pack .head { display: grid; grid-template-columns: auto 1fr; gap: .9rem; align-items: center; } .pack .head b { font: 700 3.1rem/.9 var(--head); color: var(--yellow); } .pack h2 { font-size: 1.35rem; } .pack span, .pack p { font-size: 1rem; color: #c9d4cf; }
+.pack .meter { background: rgba(255, 255, 255, .2); height: .7rem; margin: .65rem 0 .35rem; } .pack .meter i { background: var(--yellow); }
+.pack .say { color: #fff; font-weight: 600; font-size: 1.1rem; } .pack .say.uwaga { color: var(--yellow); }
 .goal { left: 50%; top: 1.2rem; transform: translateX(-50%); width: 31rem; padding: .85rem 1.3rem 1rem; }
 .goal .head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .goal .head h2 { font-size: 2rem; }
@@ -381,6 +402,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .tools button svg { width: 1.9rem; height: 1.9rem; }
 .tools .boost { grid-auto-flow: column; gap: .7rem; padding: 0 1.3rem; background: var(--yellow); color: var(--ink); font: 700 1.6rem var(--head); }
 .tools .boost.live { background: #fff; }
+.tools .kawa { grid-auto-flow: column; gap: .7rem; padding: 0 1.3rem; font: 700 1.6rem var(--head); }
 .tools .pm { display: flex; } .tools .pm button { font: 700 2rem var(--head); }
 .bigcount { position: absolute; inset: 0; padding-top: 13vh; display: grid; place-content: start center; text-align: center; font: 700 15rem/.8 var(--head); text-shadow: 0 .4rem 0 var(--ink), 0 0 2rem rgba(0, 0, 0, .55); }
 .bigcount small { display: block; font-size: 2.6rem; line-height: 1.2; text-shadow: 0 .15rem 0 var(--ink), 0 0 1rem rgba(0, 0, 0, .8); }

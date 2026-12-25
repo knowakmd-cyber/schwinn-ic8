@@ -6,6 +6,8 @@ import { stepSpeed, steadySpeed, estimateTime, rolling, BIKE_KG } from './physic
 import { styleFactor, RIVALS } from './rivals.js';
 import { LANDMARKS } from './miasta.js';
 import { isKey, stepName } from './training.js';
+import { Group } from './grupa.js';
+import { PRIZE, Pacer, STEP } from './duchy.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
 const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
@@ -35,13 +37,17 @@ export class Ride {
   /**
    * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
    * rider: { ftp, mass } i to, co daje rower z warsztatu (bikeBody w czesci.js), rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
+   * group: id prowadzącego z grupa.js
+   * gates: czy liczyć kolejność całej stawki na bramach ('final' podwaja punkty), general: { id: sekundy } w klasyfikacji generalnej przed etapem
+   * pacers: duchy na sprinty i podjazdy, opis w duchy.js
+   * climb: { id, scale } słynnego podjazdu, from: metry, od których zaczyna się ta rata
    */
-  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null }) {
-    Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best });
+  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, climb = null, from = 0, gates = false, general = null, pacers = null }) {
+    Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best, climb, from, general, pacers });
     this.listeners = {};
     this.random = rng(hash(`${route.key}/${Date.now()}`));
     this.input = { power: 0, cadence: 0, heartRate: null };
-    this.me = { id: 'ja', me: true, s: 0, v: 0, lane: 1.1, laneTo: 1.1, power: 0, cadence: 0, draft: 0, crank: 0, lap: 0 };
+    this.me = { id: 'ja', me: true, s: from, v: 0, lane: 1.1, laneTo: 1.1, power: 0, cadence: 0, draft: 0, crank: 0, lap: 0 };
     this.phase = 'gotowosc'; // gotowosc, odliczanie, jazda, meta
     this.time = 0;           // czas od startu
     this.moving = 0;         // czas z ruchem
@@ -57,7 +63,7 @@ export class Ride {
     this.kj = 0; this.maxPower = 0; this.maxSpeed = 0;
     this.medals = [];
     this.passed = 0;
-    this.nextEvent = 0;
+    this.nextEvent = route.events.filter(e => e.s0 < from + 100).length;
     this.riders = [this.me];
     this.finishers = [];
     this.minute = { sum: 0, buf: [], best: 0 };
@@ -69,18 +75,26 @@ export class Ride {
     this.plan = [];          // przejechane kroki z celem w watach, do wykresu
     this.told = new Set();
     this.seen = [];          // zabytki minięte na tej trasie
-    this.segments = route.segments; // układane raz, bo sprawdzamy je w każdym kroku
+    this.segments = route.segments.filter(g => g.s0 >= from - 1); // układane raz, bo sprawdzamy je w każdym kroku
 
+    this.final = gates === 'final';
+    if (gates) this.gates = this.segments.filter(g => g.type !== 'bruk').map(seg => ({ seg, order: [] }));
     if (mode === 'wyscig') this.#placeRace(rivals);
+    else if (group) { this.group = new Group(this, group); this.riders.push(...this.group.list); }
     else if (mode === 'wolna') this.#placeCompanions();
     if (ghost) {
-      this.ghostRider = { id: 'duch', ghost: true, name: ghostName, color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
+      this.routeGhost = { id: 'duch', ghost: true, name: ghostName, color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
     }
     if (steps) this.totalSec = steps.reduce((a, b) => a + b.sec, 0);
   }
 
+  /** Duch, którego teraz widać. Na sprincie i podjeździe duch odcinka zastępuje ducha całej trasy. */
+  get ghostRider() { return this.pacer?.rider ?? this.routeGhost ?? null; }
+
   on(type, fn) { (this.listeners[type] ??= []).push(fn); return this; }
   #emit(type, detail) { for (const fn of this.listeners[type] ?? []) fn(detail); }
+  /** Zdarzenia z zasad trzymanych w osobnych plikach. */
+  tell(type, detail) { this.#emit(type, detail); }
 
   setInput(data) {
     this.input.power = Math.max(0, Number(data.power) || 0);
@@ -103,7 +117,7 @@ export class Ride {
   #placeCompanions() {
     const cast = this.random.shuffle(RIVALS).slice(0, 7);
     cast.forEach((r, i) => {
-      const s = [70, 160, 290, 430, 600, -60, -140][i];
+      const s = this.from + [70, 160, 290, 430, 600, -60, -140][i];
       this.riders.push(this.#companion(r, s));
     });
   }
@@ -111,7 +125,7 @@ export class Ride {
     const total = r.kg + BIKE_KG;
     return {
       ...r, mass: total, s, v: 6, lane: -0.4, laneTo: this.random.range(-1.6, 1.3), cadence: 85, crank: this.random() * 6, draft: 0,
-      phase: this.random() * 100, now: 0, passed: s < 0,
+      phase: this.random() * 100, now: 0, passed: s < this.me.s,
       power: this.rider.ftp * this.random.range(0.56, 0.86) * (total / this.rider.base) ** 0.72,
     };
   }
@@ -163,21 +177,22 @@ export class Ride {
     const pedaling = input.cadence > 0 || input.power > 0;
     this.idle = pedaling ? 0 : this.idle + dt;
     // Zegar wyścigu biegnie zawsze, poza nim postój zatrzymuje czas.
-    const paused = riding && this.mode !== 'wyscig' && this.idle > 3 && me.v < 0.6;
+    const paused = riding && this.mode !== 'wyscig' && (this.idle > 3 || Boolean(this.group?.coffee)) && me.v < 0.6;
     this.paused = paused;
 
     this.#moveMe(dt);
-    if (!paused) this.#moveOthers(dt);
+    if (this.group) this.group.step(dt, paused); else if (!paused) this.#moveOthers(dt);
     if (!riding) return;
     if (!paused) this.time += dt;
     if (me.v > 0.5) this.moving += dt;
 
     this.#record(dt, paused);
-    this.#rhythm(dt);
+    if (!this.group?.coffee) this.#rhythm(dt);
     this.#boosts(dt);
     if (this.steps) this.#workout(dt, paused);
     this.#tasks(dt);
-    this.#overtakes();
+    if (this.group) this.#collect(dt); else this.#overtakes();
+    if (this.gates) this.#passGates();
     this.#sights();
     if (me.s >= this.route.length && this.phase === 'jazda') this.#finish('meta');
   }
@@ -191,19 +206,20 @@ export class Ride {
     me.v = stepSpeed(me.v, me.power, grade, dt, {
       mass: rider.mass - (feather ? 9 : 0), cda: rider.cda, eff: rider.eff, draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: rolling(route.crrAt(me.s), rider),
     });
+    if (this.group) me.v = this.group.hold(me, dt);
     me.rough = route.sectorAt(me.s)?.surface ?? null;
     if (this.phase === 'meta') me.v = Math.min(me.v, 9);
     me.s = Math.min(me.s + me.v * dt, route.end - 420);
     me.crank += (me.cadence / 60) * Math.PI * 2 * dt;
     this.maxSpeed = Math.max(this.maxSpeed, me.v);
     // Trzymaj koło: ustaw się za kimś, kto jedzie tuż przed Tobą.
-    let to = 1.1;
-    for (const r of this.riders) {
+    let to = this.group ? this.group.laneFor(me) : 1.1;
+    for (const r of this.group ? [] : this.riders) {
       if (r === me) continue;
       const gap = r.s - me.s;
       if (gap > 1.2 && gap < DRAFT_FAR && Math.abs(r.v - me.v) < 1.5) { to = r.lane; break; }
     }
-    for (const r of this.riders) {
+    for (const r of this.group ? [] : this.riders) {
       if (r !== me && Math.abs(r.s - me.s) < 2.1 && Math.abs(r.lane - to) < 0.85) to = r.lane > -0.2 ? r.lane - 0.95 : r.lane + 0.95;
     }
     me.laneTo = clamp(to, -2.2, 2.2);
@@ -270,8 +286,8 @@ export class Ride {
         Object.assign(r, this.#companion(this.#freshFace(), me.s + this.random.range(220, 420)));
       }
     }
-    if (this.ghostRider) {
-      const g = this.ghostRider, t = this.time / 5, i = Math.floor(t);
+    if (this.routeGhost) {
+      const g = this.routeGhost, t = this.time / 5, i = Math.floor(t);
       const a = this.ghost[Math.min(i, this.ghost.length - 1)] ?? 0, b = this.ghost[Math.min(i + 1, this.ghost.length - 1)] ?? a;
       const s = i >= this.ghost.length - 1 ? route.length + 5 : a + (b - a) * (t - i);
       g.v = Math.max(0, (s - g.s) / Math.max(dt, 0.001)); g.s = s; g.grade = route.gradeAt(s);
@@ -303,6 +319,14 @@ export class Ride {
     }
   }
 
+  /** Kto którędy przejechał pierwszy: potrzebne do punktów w wyścigu wieloetapowym. */
+  #passGates() {
+    for (const g of this.gates) {
+      if (g.order.length === this.riders.length) continue;
+      for (const r of this.riders.filter(q => q.s >= g.seg.s1 && !g.order.includes(q.id)).sort((a, b) => b.s - a.s)) { g.order.push(r.id); if (r.me) this.#emit('brama', { seg: g.seg, place: g.order.length }); }
+    }
+  }
+
   /** Zabytek zgłasza się, gdy wyłania się przed Tobą. Napis zdąży zniknąć, zanim budowla będzie najbliżej. */
   #sights() {
     for (const { type, s } of this.route.sights) if (this.me.s > s - 150 && LANDMARKS[type] && !this.seen.includes(type)) { this.seen.push(type); this.#emit('zabytek', type); }
@@ -323,7 +347,7 @@ export class Ride {
     }
     if (sum.t >= 1) {
       const p = sum.p / sum.t, c = sum.c / sum.t;
-      this.samples.push({ t: Math.round(this.time), s: me.s, p: Math.round(p), c: Math.round(c), h: input.heartRate, v: me.v, y: this.route.heightAt(me.s) });
+      this.samples.push({ t: Math.round(this.time), s: me.s - this.from, p: Math.round(p), c: Math.round(c), h: input.heartRate, v: me.v, y: this.route.heightAt(me.s) });
       sum.t -= 1; sum.p = input.power * sum.t; sum.c = input.cadence * sum.t;
       const m = this.minute;
       m.buf.push(p); m.sum += p;
@@ -411,19 +435,29 @@ export class Ride {
     for (const seg of this.segments) {
       if (seg.type !== 'podjazd' && !this.told.has(seg) && me.s > seg.s0 - 220 && me.s < seg.s0) { this.told.add(seg); this.#emit('zapowiedz', seg); }
     }
-    const seg = this.segments.find(g => me.s >= g.s0 && me.s < g.s1);
-    if (seg && this.segment?.seg !== seg) {
-      // Sprint na podjeździe się nie zdarza, ale zając może: wtedy podjazd liczy się w tle.
-      this.segment = { seg, time: 0, work: 0 };
-      this.#emit('odcinek', seg);
-    }
+    // Najpierw koniec poprzedniego odcinka, bo na słynnym podjeździe następny zaczyna się w tej samej bramie.
     if (this.segment) {
       const g = this.segment;
       g.time += dt; g.work += this.input.power * dt;
+      if (g.trace && g.time >= g.trace.length * STEP[g.seg.type] && me.s < g.seg.s1) g.trace.push(Math.round((me.s - g.seg.s0) * 10) / 10);
       if (me.s >= g.seg.s1) { this.segment = null; this.#endSegment(g); }
     }
-    // Zadania losowe tylko w swobodnej jeździe.
-    if (this.mode !== 'wolna') return;
+    if (this.pacer) {
+      const live = this.segment?.seg === this.pacer.seg;
+      if (!live) this.pacer.after += dt;
+      this.pacer.step(dt, live ? this.segment.time : this.pacer.final + this.pacer.after, me.s);
+      if (this.pacer.after > 2.5) this.pacer = null; // chwilę po bramie duch znika
+    }
+    const seg = this.segments.find(g => me.s >= g.s0 && me.s < g.s1);
+    if (seg && this.segment?.seg !== seg) {
+      // Sprint na podjeździe się nie zdarza, ale zając może: wtedy podjazd liczy się w tle.
+      this.segment = { seg, time: dt, work: this.input.power * dt, trace: STEP[seg.type] ? [0] : null };
+      const waits = this.pacers?.[Math.round(seg.s0)];
+      if (waits) this.pacer = new Pacer(waits, seg, route, this.rider, me.v);
+      this.#emit('odcinek', seg);
+    }
+    // Zadania losowe tylko w swobodnej jeździe, a grupa ma własne zasady.
+    if (this.mode !== 'wolna' || this.group) return;
     const next = route.events[this.nextEvent];
     if (next && me.s > next.s0) {
       this.nextEvent++;
@@ -431,10 +465,15 @@ export class Ride {
     }
   }
 
-  #endSegment({ seg, time, work }) {
+  #endSegment({ seg, time, work, trace }) {
     const ratio = work / time / this.rider.ftp;
     const medal = medalFor(ratio, seg.goal ?? { sprint: [1.1, 1.45, 1.85], podjazd: [0.72, 0.86, 0.98], bruk: [0.8, 0.95, 1.12] }[seg.type]);
-    const result = { type: seg.type, name: seg.name, medal, time, watts: Math.round(work / time), s0: Math.round(seg.s0), gain: seg.gain };
+    const result = { type: seg.type, name: seg.name, medal, time, watts: Math.round(work / time), s0: Math.round(seg.s0), gain: seg.gain, ...(trace && this.mode === 'wolna' && !this.group ? { trace: { d: STEP[seg.type], s: trace } } : {}) };
+    if (this.pacer?.seg === seg) {
+      const { info, t } = this.pacer, by = Math.round((t - time) * 10) / 10;
+      this.pacer.final = time; result.ghost = { name: info.name, kind: info.kind, by, beaten: by > 0 };
+      if (by > 0) { this.beaten = (this.beaten ?? 0) + 1; this.#earn(PRIZE.xp, PRIZE.coins); }
+    }
     this.#reward(result);
   }
 
@@ -511,11 +550,7 @@ export class Ride {
       const gap = a.rider.s - me.s;
       if (gap < 11) a.ok += dt;
     }
-    for (const c of this.trail) {
-      c.left -= dt;
-      if (!c.taken && me.s >= c.s - 0.5) { c.taken = true; c.left = 0; if (a.type === 'zajac') a.got++; this.coins++; this.xp += 3; this.#emit('dukat', { s: c.s }); }
-    }
-    this.trail = this.trail.filter(c => c.left > 0);
+    const got = this.#collect(dt); if (a.type === 'zajac') a.got += got;
     if (a.left > 0) return;
     this.active = null;
     this.trail = [];
@@ -526,6 +561,17 @@ export class Ride {
     }
     const share = a.type === 'zajac' ? a.got / Math.max(1, a.dropped) : a.type === 'zrywy' ? a.done.reduce((x, y) => x + y, 0) / 3 : a.ok / a.sec;
     this.#reward({ type: a.type, name: a.name, medal: medalFor(share, a.type === 'zrywy' ? [0.62, 0.8, 0.94] : [0.45, 0.7, 0.9]), share });
+  }
+
+  /** Zbiera dukaty, które właśnie mijasz. Zwraca ich liczbę. */
+  #collect(dt) {
+    let got = 0;
+    for (const c of this.trail) {
+      c.left -= dt;
+      if (this.me.s >= c.s - 0.5) { c.left = 0; got++; this.coins++; this.xp += 3; if (this.group) this.group.coins++; this.#emit('dukat', { s: c.s }); }
+    }
+    if (this.trail.some(c => c.left <= 0)) this.trail = this.trail.filter(c => c.left > 0);
+    return got;
   }
 
   /** Kolejność na trasie, od pierwszego. */
@@ -548,11 +594,12 @@ export class Ride {
         this.finishers.push({ id: 'ja', name: 'Ty', time: this.time });
         for (const r of this.riders) {
           if (r.me || r.done) continue;
-          const left = this.route.length - r.s;
-          this.finishers.push({ id: r.id, name: r.name, time: this.time + left / Math.max(r.v, 2) });
+          // Kto jest jeszcze w drodze, dojedzie swoim tempem po tym, co zostało z trasy.
+          this.finishers.push({ id: r.id, name: r.name, time: this.time + estimateTime(this.route, r.power, r.mass, r.s) });
           r.counted = true;
         }
         this.finishers.sort((a, b) => a.time - b.time);
+        for (const g of this.gates ?? []) g.order.push(...this.riders.filter(r => !g.order.includes(r.id)).sort((a, b) => b.s - a.s).map(r => r.id));
         this.place = this.finishers.findIndex(f => f.id === 'ja') + 1;
       }
     }
@@ -567,20 +614,21 @@ export class Ride {
 
   /** Ile sekund dały na tej trasie części z warsztatu: ta sama średnia moc na rowerze startowym i na własnym. */
   #saved() {
-    if (this.reason !== 'meta' || this.steps || this.moving < 60) return 0;
+    if (this.reason !== 'meta' || this.steps || this.from || this.moving < 60) return 0;
     const watts = (this.kj * 1000) / this.moving;
     return Math.round(estimateTime(this.route, watts, this.rider.base) - estimateTime(this.route, watts, this.rider));
   }
   result() {
     return {
       mode: this.mode, reason: this.reason ?? 'zapis', routeKey: this.route.key, routeName: this.route.name, biome: this.route.biome,
-      complete: this.reason === 'meta', seconds: Math.round(this.time), meters: Math.round(Math.min(this.me.s, this.route.length)),
+      complete: this.reason === 'meta', seconds: Math.round(this.time), meters: Math.round(Math.min(this.me.s, this.route.length) - this.from),
       climbed: climbed(this.samples), kj: this.kj, maxPower: Math.round(this.maxPower), maxSpeed: this.maxSpeed * 3.6,
       xp: Math.round(this.xp), coins: this.coins, medals: this.medals, flowBest: Math.round(this.flowBest), passed: this.passed,
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
+      ...(this.gates ? { gates: this.gates.map(g => ({ type: g.seg.type, gain: g.seg.gain, order: g.order })) } : {}),
       ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
       parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
-      eased: this.ease < 1, saved: this.#saved(), sights: this.seen, samples: this.samples,
+      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
     };
   }
 }

@@ -5,6 +5,7 @@ import { clamp, hash, lerp, noise2, rng } from './util.js';
 import { estimateTime, FLAT } from './physics.js';
 import { SURFACES, figures, planSectors, planViews } from './plan.js';
 import { OWNER_NAMES, PLACE_NAMES, isCity } from './miasta.js';
+import { SECTIONS, ascent, climbById } from './gory.js';
 
 export const KINDS = {
   plaska: { name: 'Płasko', hint: 'szybko i równo' },
@@ -122,7 +123,9 @@ export class Route {
     const r = rng(this.seed);
     this.name = `${r.pick(PLACES[spec.biome])} ${r.pick(r() < 0.5 ? OWNERS[spec.biome] : ANYONE)}`;
 
-    const parts = this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
+    this.climb = spec.kind === 'szczyt' ? climbById(spec.seed) : null; // słynny podjazd z gory.js
+    if (this.climb) this.name = this.climb.name;
+    const parts = this.climb ? ascent(this.climb, this.length, spec.steep) : this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
     this.#buildProfile(parts, spec);
     if (this.rich) this.#windingPath(parts); else this.#buildPath();
     this.#findSegments(parts, r);
@@ -214,7 +217,7 @@ export class Route {
   /** Droga z zakosami na podjazdach i krętymi odcinkami tam, gdzie zaplanowały je figury. */
   #windingPath(parts) {
     const n = this.n, { kind, biome } = this.spec, city = biome === 'miasto' || isCity(biome) ? 0.6 : 1;
-    const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85 }[kind] * city;
+    const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85, szczyt: 0.75 }[kind] * city;
     const mask = turn => {
       const a = new Float64Array(n);
       for (const p of parts) if (p.turn === turn) for (let i = Math.ceil((p.s0 + PRE) / DS); i * DS < p.s1 + PRE; i++) a[i] = 1;
@@ -249,6 +252,12 @@ export class Route {
   #findSegments(parts, r) {
     this.climbs = [];
     this.sprints = [];
+    if (this.climb) {
+      // Dziesięć równych odcinków, każdy z własną bramą i medalem. Progi są niższe, bo góra trwa dłużej niż jeden podjazd.
+      const len = this.length / SECTIONS;
+      for (let i = 0; i < SECTIONS; i++) { const s0 = i * len, s1 = s0 + len, gain = this.heightAt(s1) - this.heightAt(s0); this.climbs.push({ type: 'podjazd', s0, s1, gain: Math.round(gain), grade: gain / len, name: `Odcinek ${i + 1} z ${SECTIONS}`, goal: [0.6, 0.72, 0.85] }); }
+      return;
+    }
     const climbNames = r.shuffle(CLIMBS), sprintNames = r.shuffle(SPRINTS);
     if (this.rich) {
       // Podjazd ze stopniami to jeden odcinek, choć składa się z kilku kawałków.

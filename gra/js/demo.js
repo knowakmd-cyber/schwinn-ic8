@@ -49,6 +49,8 @@ export class DemoRider extends EventTarget {
         if (ride.active?.type === 'radar') { goal = this.ftp * 0.95; cad = 98; }
         if (ride.active?.type === 'mlynek') cad = ride.active.cad + 4;
         if (ride.active?.type === 'kontra') goal = this.ftp * 1.08;
+        if (ride.group && ride.segment?.seg.type !== 'sprint') goal = Math.max(ride.group.head.now, ride.group.watts * 0.8) * (this.effort / 0.85) * (ride.group.gap > 4 ? 1.35 : 1.02);
+        if (ride.group?.coffee) goal = cad = 0;
       }
     } else if (ride) { goal *= 0.4; cad = 60; }
     else if (this.knob) { cad = this.knob.c; goal = demoWatts(this.knob.r, this.#cadence); }
