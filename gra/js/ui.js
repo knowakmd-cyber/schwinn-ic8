@@ -51,6 +51,9 @@ const PATHS = {
   tarcza: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm0 3.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7Z" fill-rule="evenodd"/>',
   moneta: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 5 1.500 3.300 3.500.400-2.600 2.400.700 3.500-3.100-1.800-3.100 1.800.700-3.500L7 10.700l3.500-.400Z" fill="#ffc400" fill-rule="evenodd"/>',
   pauza: '<path d="M6 4h4.500v16H6Zm7.500 0H18v16h-4.500Z"/>',
+  rozjazd: '<path d="M10.700 22v-7.200L5 9.100V12H3V5h7v2H6.900l5.100 5.100L17.100 7H14V5h7v7h-2V9.100l-5.700 5.700V22Z"/>',
+  stozek: '<path d="M10.300 2h3.400l1.500 5H8.800ZM8.200 9h7.600l1.500 5H6.700ZM6.100 16h11.800l.900 3H22v3H2v-3h3.200Z"/>',
+  aparat: '<path d="M8.500 3h7l1.500 3H22v15H2V6h5Zm3.500 5a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11Zm0 2.400a3.100 3.100 0 1 1 0 6.200 3.100 3.100 0 0 1 0-6.200Z" fill-rule="evenodd"/>',
   kamera: '<path d="M2 6h12v4l7-4v12l-7-4v4H2Z"/>',
   ustawienia: '<path d="M4 5h16v2.400H4Zm0 5.800h16v2.400H4Zm0 5.800h16V19H4ZM7 4h3v4.400H7Zm7 5.800h3v4.400h-3ZM9 15.600h3V20H9Z"/>',
   wstecz: '<path d="M14.500 4 6 12l8.500 8 2-2.100L10.200 12l6.300-5.900Z"/>',
@@ -134,6 +137,7 @@ export function drawProfile(canvas, route, { height, width } = {}) {
     g.fillStyle = p.type === 'bruk' ? '#7a5a3c' : '#1f6fd1';
     g.fillRect((p.s0 / route.length) * w, hgt - 5, Math.max(4, ((p.s1 - p.s0) / route.length) * w), 5);
   }
+  for (const f of route.forks) { const x = (f.s / route.length) * w, y = Y(route.heightAt(f.s)); g.fillStyle = '#ffc400'; g.fillRect(x - 1, y - 9, 2, hgt); g.beginPath(); g.moveTo(x, y - 17); g.lineTo(x + 6, y - 11); g.lineTo(x, y - 5); g.lineTo(x - 6, y - 11); g.fill(); }
 }
 
 /** Plan trasy z lotu ptaka na tle w kolorach krainy. */

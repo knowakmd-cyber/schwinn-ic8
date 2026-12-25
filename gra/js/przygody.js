@@ -9,20 +9,21 @@ import { CLIMBS, SCALES, climbById, climbOfMonth, climbSpec, gainOf, logOf, priz
 import { LEADERS, BONUS, tempoOf } from './grupa.js';
 import { KINDS, LEGS, RANKS, enroll, legOpen, opensOn, over, standings, wearers } from './etapy.js';
 import { TYPES, rivalById } from './rivals.js';
+import { LEVELS, boardOf, levelOpen } from './tor.js';
 import * as P from './profile.js';
 
 const seed = () => Math.random().toString(36).slice(2, 7);
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 
 export function adventures(app) {
-  return sheet(app, 'Przygody', null, h('div.stack.przygody', tourCard(app), climbs(app), groups(app)));
+  return sheet(app, 'Przygody', null, h('div.stack.przygody', tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
 }
 
 /** Najkrótszy opis tego, co teraz czeka w przygodach, na ekran główny. */
 export function teaser(p, now = new Date()) {
   const t = p.tour;
   if (t && !over(t) && legOpen(t, t.done.length, now)) return `Czeka etap ${t.done.length + 1} z ${LEGS.length}: ${LEGS[t.done.length].name.toLowerCase()}`;
-  return 'Wyścig wieloetapowy, słynne podjazdy i jazda w grupie';
+  return 'Wyścig wieloetapowy, tor z przeszkodami, rozjazdy, słynne podjazdy i jazda w grupie';
 }
 
 // ---------- wyścig wieloetapowy ----------
@@ -76,6 +77,28 @@ function groups(app) {
     h('p', `Dziewięcioro kolarzy jedzie równo, a tempo pasuje do Twojej mocy. Im dłużej jedziesz z nimi, tym więcej dukatów leży na drodze, aż do ×${num(BONUS.at(-1)[1], 1)}. Po ośmiu minutach możesz zarządzić postój na kawę i grupa poczeka.`),
     h('div.grupy', LEADERS.map(q => { const r = rivalById(q.id); return h('button.grupka', { onclick: () => join(q.id) }, h('i', { style: { background: css(r.color) } }), h('b', q.name), h('span.big', `${num(tempoOf(p.ftp, q))} W`), h('small', `Prowadzi ${r.name}. ${q.note}`)); })),
     p.totals.pack ? h('p.cardline', icon('grupa'), h('span', `W grupie masz już ${num(p.totals.pack / 60)} min.`)) : null);
+}
+
+// ---------- tor z przeszkodami ----------
+function courses(app) {
+  const { p } = app, b = boardOf(p);
+  return h('section.sec', h('h2', 'Tor z przeszkodami'),
+    h('p', 'Trzy pasy, na nich bidony, dopalenia i skocznie, a także bele siana, pachołki i błoto. Pas zmieniasz dotknięciem lewej albo prawej strony ekranu. Im równiej kręcisz, tym więcej punktów, a co poniedziałek czekają nowe tory.'),
+    h('div.grupy', LEVELS.map((q, i) => {
+      const best = b.best[q.id], open = levelOpen(p, q.id);
+      return h(`button.grupka.torek${open ? '' : '.zamknieta'}`, { disabled: !open, onclick: () => app.startRide({ mode: 'wolna', course: q.id }) }, best?.medal ? medal(best.medal) : icon('stozek'), h('b', q.name), h('span.big', `${q.minutes} min`), h('small', q.note),
+        h('small.wynik', !open ? `Otwiera go medal na torze: ${LEVELS[i - 1].name.toLowerCase()}` : best ? `Rekord tygodnia: ${num(best.score)} pkt` : `Pierwszy medal w tym tygodniu: ${count(q.coins, 'dukat', 'dukaty', 'dukatów')}`));
+    })));
+}
+
+// ---------- rozjazdy ----------
+const ROUTES = [[20, 2, 'Na krótką jazdę.'], [30, 3, 'W sam raz na zwykły dzień.'], [45, 5, 'Dla ciekawskich, co jest dalej.']];
+function roads(app) {
+  const { p } = app, go = (minutes, turns) => { const open = P.forkBiomes(p); app.startRide({ mode: 'wolna', spec: P.forkSpec(p, { seed: seed(), biome: open[Math.floor(Math.random() * open.length)], minutes, turns }) }); };
+  return h('section.sec', h('h2', 'Droga z rozjazdami'),
+    h('p', 'Co kilka minut droga dzieli się na dwie i to Ty wybierasz, którędy jedziesz: doliną czy pod górę. Obie drogi trwają podobnie długo, ale za trudniejszą jest większa nagroda. Każda taka jazda jest inna.'),
+    h('div.grupy', ROUTES.map(([min, turns, note]) => h('button.grupka.torek', { onclick: () => go(min, turns) }, icon('rozjazd'), h('b', count(turns, 'rozjazd', 'rozjazdy', 'rozjazdów')), h('span.big', `${min} min`), h('small', note)))),
+    p.forks.turns ? h('p.cardline', icon('rozjazd'), h('span', `Za Tobą ${count(p.forks.turns, 'rozjazd', 'rozjazdy', 'rozjazdów')}, trudniejsza droga wybrana ${count(p.forks.hard, 'raz', 'razy', 'razy')}.`)) : null);
 }
 
 // ---------- słynne podjazdy ----------

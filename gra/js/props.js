@@ -153,14 +153,14 @@ export function loft(rings, n = 10, { sub = 1, caps = [0.6, 0.6] } = {}) {
   g.userData.rows = rows;
   return g;
 }
-/** Przemalowuje trójkąty dodane od wierzchołka `from`. fn dostaje środek trójkąta (albo całego pola, jeśli podają go rows), numer przekroju i kąt od przodu, a zwraca [kolor, barwienie, połysk] albo nic. */
+/** Przemalowuje trójkąty dodane od wierzchołka `from`. fn dostaje środek trójkąta (albo całego pola, jeśli podają go rows), numer przekroju i kąt od przodu, a zwraca [kolor, barwienie, połysk, świecenie] albo nic. */
 export function repaint(b, from, fn, rows = []) {
   const c = new THREE.Color();
   for (let i = from; i < b.p.length / 3; i += 3) {
     const row = rows[(i - from) / 3], hit = row?.length > 2 ? fn(row[2], row[3], row[4], row[0], row[1]) : fn(...[0, 1, 2].map(k => (b.p[i * 3 + k] + b.p[i * 3 + 3 + k] + b.p[i * 3 + 6 + k]) / 3), ...(row ?? []));
     if (!hit) continue;
     c.set(hit[0]);
-    for (let v = i; v < i + 3; v++) { b.c[v * 3] = c.r; b.c[v * 3 + 1] = c.g; b.c[v * 3 + 2] = c.b; b.e[v * 4] = hit[1]; b.e[v * 4 + 3] = hit[2] ?? 0.06; }
+    for (let v = i; v < i + 3; v++) { b.c[v * 3] = c.r; b.c[v * 3 + 1] = c.g; b.c[v * 3 + 2] = c.b; b.e[v * 4] = hit[1]; b.e[v * 4 + 3] = hit[2] ?? 0.06; if (hit[3]) b.e[v * 4 + 2] = hit[3]; }
   }
 }
 

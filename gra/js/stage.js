@@ -9,6 +9,9 @@ import { model } from './props.js';
 import { Glow } from './poswiata.js';
 import { Zoo } from './zwierzeta.js';
 import { Salon } from './salon.js';
+import { Trail } from './smuga.js';
+import { CourseView } from './przeszkody.js';
+import { cropOf } from './zdjecia.js';
 
 export const CAMERAS = ['Za plecami', 'Blisko', 'Z boku', 'Z lotu ptaka', 'Przed Tobą'];
 const VIEWS = [
@@ -124,6 +127,9 @@ export class Stage {
     this.fresh = true;
   }
 
+  /** Kolarz wybrał inną drogę na rozjeździe. */
+  reroute(s0) { this.world.reroute(s0); this.zoo.reroute(s0); }
+
   /** Kompilacja materiałów zawczasu, żeby pierwsza sekunda jazdy nie szarpała. */
   warm() { this.renderer.compile(this.world.scene, this.camera); if (this.mode !== 'niska') (this.glow ??= new Glow(this.renderer)).warm(); }
 
@@ -134,15 +140,18 @@ export class Stage {
     const p = this.route.at(r.s, a.p), q = this.route.at(r.s + 3);
     a.wheel += (r.v * dt) / 0.34;
     const bend = (q.heading - p.heading) / 3;
-    a.lean += (clampLean((bend * r.v * r.v) / 9.81 * 0.85) - a.lean) * Math.min(1, dt * 4);
+    a.lean += (clampLean((bend * r.v * r.v) / 9.81 * 0.85 + (r.quick ? clamp((r.laneTo - r.lane) * 0.2, -0.3, 0.3) : 0)) - a.lean) * Math.min(1, dt * (r.quick ? 9 : 4));
     const power = r.me ? r.power / this.ftp : (r.now ?? r.power) / Math.max(r.power, 1);
     const wants = r.cadence > 30 && (power > 1.35 || (p.grade > 0.055 && Math.sin(this.time / 9 + (r.phase ?? 0)) > 0.55)) ? 1 : 0;
     a.stand += (wants - a.stand) * Math.min(1, dt * 2.2);
     a.x = p.x - Math.sin(p.heading) * r.lane; a.y = p.y; a.z = p.z + Math.cos(p.heading) * r.lane;
-    a.heading = p.heading + clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08); a.pitch = Math.atan(p.grade);
+    a.heading = p.heading + (r.quick ? clamp((r.laneTo - r.lane) * 0.14, -0.2, 0.2) : clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08)); a.pitch = Math.atan(p.grade);
     a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color; a.body = r.body; a.gear = r.gear;
     a.look = r.me ? 0 : Math.sin(this.time / 3 + (r.phase ?? 0)) * 0.15;
-    a.grade = p.grade;
+    a.grade = p.grade; a.up = r.up ?? 0; a.y += a.up;
+    if (r.wobble) a.lean += Math.sin(this.time * 24) * 0.13 * r.wobble;
+    if (a.up) a.pitch += clamp(r.v ? (a.up - (a.was ?? 0)) / Math.max(dt, 0.004) / Math.max(r.v, 4) : 0, -0.3, 0.3) * 0.7;
+    a.was = a.up;
     return a;
   }
 
@@ -154,14 +163,19 @@ export class Stage {
     const mine = this.#pose(me, dt);
     const near = ride.riders.filter(r => r.me || Math.abs(r.s - me.s) < 420).sort((a, b) => Math.abs(a.s - me.s) - Math.abs(b.s - me.s)).slice(0, this.peloton.max);
     this.peloton.update(near.map(r => (r.me ? mine : this.#pose(r, dt))), this.camera.position);
+    this.mine = mine; this.#shine(mine, me.v);
     const g = ride.ghostRider;
     this.ghostPack.update(g && Math.abs(g.s - me.s) < 420 && ride.phase !== 'meta' ? [this.#pose(g, dt)] : []);
     this.#hareAndCoins(ride, dt);
+    if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time); else this.course?.hide();
     this.#moveCamera(me, mine, dt);
     this.world.update(this.camera, mine, this.time);
     this.zoo.update(dt, me, ride.riders, this.camera);
     this.#radar(ride);
   }
+
+  /** Rower specjalny zostawia za sobą smugę światła. */
+  #shine(pose, v) { if (pose.gear?.rama === 4) (this.trail ??= new Trail(this.world.scene)).update(pose, v); else this.trail?.hide(); }
 
   /** Znak przy drodze pokazuje prędkość tego, kto się zbliża. */
   #radar(ride) {
@@ -234,8 +248,8 @@ export class Stage {
     rider.v = 7; rider.s += rider.v * dt; rider.crank += dt * 8.4; rider.cadence = 80; rider.power = 150;
     if (rider.s > this.route.length - 60) { rider.s = 60; this.fresh = true; }
     const pose = this.#pose(rider, dt);
-    this.peloton.update([pose]); this.ghostPack.update([]);
-    this.hare.visible = false; this.coins.visible = false;
+    this.peloton.update([pose]); this.ghostPack.update([]); this.#shine(pose, rider.v);
+    this.hare.visible = false; this.coins.visible = false; this.course?.hide();
     const a = this.time * 0.05 + 2.5, R = 7.2, cam = this.camera;
     const h = pose.heading;
     cam.position.set(pose.x + Math.cos(h + a) * R, pose.y + 2 + Math.sin(this.time * 0.11) * 0.6, pose.z + Math.sin(h + a) * R);
@@ -278,11 +292,31 @@ export class Stage {
     this.confetti.material.uniforms.t.value = 0; this.confetti.visible = true;
   }
 
+  // ---------- zdjęcia ----------
+  /** Zdjęcie w najbliższej klatce. how: gdzie stoi fotograf (opis w zdjecia.js), null: to, co widać na ekranie. done dostaje płótno. */
+  photo(how, done) { this.wish = { how, done }; }
+  #shoot({ how, done }) {
+    const cam = this.camera, was = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov }, m = this.mine, p = this.route.at(how.s, {}), { width, height } = this.canvas;
+    cam.position.set(p.x - Math.sin(p.heading) * how.lane, p.y + how.up, p.z + Math.cos(p.heading) * how.lane);
+    cam.position.y = Math.max(cam.position.y, this.world.ground(cam.position.x, cam.position.z, how.s, GROUND).y + 0.5);
+    // Kadr obejmuje kolarza od kół po kask i całą budowlę za nim.
+    const { x, y, z } = cam.position, far = Math.hypot(m.x - x, m.z - z), low = Math.atan2(m.y - m.up - 0.3 - y, far) - 0.03; let yaw = Math.atan2(m.z - z, m.x - x), high = Math.atan2(m.y + 2.3 - y, far);
+    if (how.sight) { const b = how.sight, to = Math.atan2(b.z - z, b.x - x) - yaw; high = Math.max(high, Math.atan2(b.y + (b.tall || 6) * 1.05 - y, Math.hypot(b.x - x, b.z - z))); yaw += clamp(Math.atan2(Math.sin(to), Math.cos(to)) * 0.45, -0.22, 0.22); }
+    const fov = clamp(high - low + 0.05, 0.62, 1.4), tilt = low + fov / 2;
+    cam.lookAt(x + Math.cos(yaw) * Math.cos(tilt), y + Math.sin(tilt), z + Math.sin(yaw) * Math.cos(tilt));
+    cam.fov = (Math.atan(Math.tan(fov / 2) * height / cropOf(width, height).h) * 360) / Math.PI; cam.updateProjectionMatrix();
+    this.renderer.render(this.world.scene, cam); if (this.detail > 2) this.#glow();
+    try { done(this.canvas); } finally { cam.position.copy(was.p); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix(); }
+  }
+
   render(dt) {
+    const { wish } = this; this.wish = null;
+    if (wish?.how) this.#shoot(wish);
     if (this.confetti.visible) { const u = this.confetti.material.uniforms.t; u.value += dt; if (u.value > 4.5) this.confetti.visible = false; }
     this.world.work(this.detail > 1 ? 3 : 2);
     this.renderer.render(this.world.scene, this.camera);
     if (this.detail > 2) this.#glow();
+    if (wish && !wish.how) wish.done(this.canvas);
   }
   /** Poświata i smugi światła. W mieście świecą neony, a w dzień słońce. */
   #glow() {

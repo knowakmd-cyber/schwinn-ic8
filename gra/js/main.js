@@ -6,9 +6,10 @@ import { Hud } from './hud.js';
 import { Ride } from './ride.js';
 import { DemoRider, sampleProfile } from './demo.js';
 import { audio } from './audio.js';
-import { getRoute } from './route.js';
+import { Route, getRoute } from './route.js';
 import { climbById, climbSpec, reached } from './gory.js';
 import { pacers } from './duchy.js';
+import { levelById } from './tor.js';
 import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
 import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
@@ -20,6 +21,7 @@ import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
 import { halina } from './halina.js';
+import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
 
@@ -285,23 +287,30 @@ const app = {
       spec = climbSpec(id, scale); opts.climb = { id, scale }; opts.from = reached(p, id, scale);
       extra.title = `${climbById(id).name}, ${scale}%`;
     }
+    if (cfg.course) {
+      spec = P.courseSpec(p, cfg.course); opts.course = { level: cfg.course, seed: p.tor.week, auto: Boolean(this.demo) };
+      extra.title = `Tor z przeszkodami, ${levelById(cfg.course).name.toLowerCase()}`;
+    }
+    if (spec.kind === 'rozjazdy') { opts.forks = { auto: Boolean(this.demo) }; extra.title = 'Droga z rozjazdami'; }
     this.fullscreen(false);
     veil(true);
     await pause(60);
     this.last = cfg;
-    const route = opts.route = getRoute(spec), known = p.routes[route.key];
+    const route = opts.route = opts.forks ? new Route(spec) : getRoute(spec), known = p.routes[route.key];
     // W treningu i teście nie ma bram ani premii, liczy się tylko zadana moc.
-    if (opts.steps) route.plain();
+    if (opts.steps || opts.course) route.plain();
     // Bez własnego rekordu ściga się duch najszybszej osoby z domu.
     const rival = known?.ghost ? null : P.othersOn(route.key, this.others()).find(o => o.ghost);
     if (cfg.group) opts.group = cfg.group; // w grupie nie ma duchów ani rekordów, liczy się wspólna jazda
     else if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
-    if (cfg.mode === 'wolna' && !cfg.group) opts.pacers = pacers(p, route, this.others());
+    if (cfg.mode === 'wolna' && !cfg.group && !opts.forks) opts.pacers = pacers(p, route, this.others());
     this.stage.setRoute(route, opts.from);
     const ride = new Ride(opts);
     this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start', tip });
-    this.extra = extra; this.held = false; this.dry = 0;
+    this.extra = extra; this.held = false; this.dry = 0; this.shots = []; this.lens = null;
+    if (p.settings.photos && cfg.mode !== 'test') { const lens = this.lens = new Photographer(ride, (how, info) => this.snap(how, info)); photos.list(this.album()).then(list => { for (const q of list) if (q.key) lens.known.add(q.key); }).catch(() => {}); }
+    ride.on('droga', s0 => this.stage.reroute(s0));
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
     ride.on('meta', result => this.finish(result));
@@ -313,6 +322,18 @@ const app = {
     this.movedAt = Date.now(); this.awake();
     await pause(120);
     veil(false);
+  },
+  // ---------- zdjęcia ----------
+  /** Czyj album jest otwarty. W pokazie zdjęcia zostają tylko w pamięci gry. */
+  album() { return this.demo ? null : P.current(); },
+  /** how: miejsce fotografa, a bez niego zdjęcie pokazuje to, co widać na ekranie, bez liczb. */
+  snap(how = null, info = null) {
+    const { ride, p } = this; if (!ride || this.stage.wish) return;
+    this.stage.photo(how, canvas => {
+      const { pic, ...rest } = develop(canvas), rec = { ...describe(ride, this.album(), this.extra.title ?? ride.route.name, { auto: Boolean(how), title: placeOf(ride), ...info }), ...rest };
+      const { shots } = this; p.totals.photos++; this.hud.photo(rec);
+      shots.push(rec); rec.pic = pic; pic.then(blob => { rec.pic = blob; return photos.add(rec); }).catch(e => { console.error(e); this.hud.toast('Zdjęcie się nie zapisało', 'W pamięci tej przeglądarki brakuje miejsca', { sec: 5 }); });
+    });
   },
   /** Strój na trasie: w wyścigu wieloetapowym lider klasyfikacji jedzie w jej koszulce. */
   kit() {
@@ -340,7 +361,7 @@ const app = {
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
   leave() { P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
-  endRide() { this.unpause(); this.ride = this.guide = null; this.held = false; this.hud.close(); audio.setWind(0); this.track(); },
+  endRide() { this.unpause(); this.ride = this.guide = this.lens = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); this.track(); },
 
   async finish(result) {
     const { ride } = this, quick = result.reason === 'przerwana';
@@ -348,7 +369,7 @@ const app = {
     if (!this.demo) P.keepPending({ ...result, ...this.extra });
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(5200); }
     if (this.ride !== ride) return;
-    const { samples } = result, out = this.close({ ...result, ...this.extra });
+    const { samples } = result, out = this.close({ ...result, ...this.extra }); out.shots = this.shots;
     if (!this.demo) { this.save(); P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
     this.endRide();
     this.show('summary', out);
@@ -382,7 +403,7 @@ const app = {
     [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
-  async erase() { await P.erase(); location.reload(); },
+  async erase() { await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
 
   // ---------- ekran urządzenia ----------
   async fullscreen(toggle) {
@@ -448,6 +469,7 @@ function frame(now) {
     if (tip) app.hud.coach(tip);
     stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt, 0.1));
     app.hud.update(dt, stage);
+    if (!app.held) app.lens?.tick(Math.min(dt, 0.1));
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
   if (ride || !halina()?.spare) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
@@ -463,7 +485,7 @@ function begin() {
     return;
   }
   app.hud = new Hud($('hud'), $('labels'), $('toasts'), {
-    audio, camera: () => app.hud.toast('Kamera', app.stage.nextCamera(), { sec: 1.6 }), pause: () => app.pause(), celebrate: () => app.stage.celebrate(app.ride.me.s + 9),
+    audio, camera: () => app.hud.toast('Kamera', app.stage.nextCamera(), { sec: 1.6 }), pause: () => app.pause(), photo: () => app.snap(), celebrate: () => app.stage.celebrate(app.ride.me.s + 9),
     effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg w pokazie', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
   });
   bike.addEventListener('status', e => { app.bikeLink = e.detail; if (!app.demo) app.setLink(e.detail); });
@@ -488,7 +510,7 @@ function begin() {
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && topWindow()) return topWindow().cancel();
     if (!app.ride || e.repeat || topWindow()) return;
-    if (e.key === 'c') app.hud.actions.camera(); else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'k') app.ride.group?.stop(); else if (e.key === 'Escape') app.pause();
+    if (e.key === 'c') app.hud.actions.camera(); else if (e.key === 'z') app.snap(); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const left = e.key === 'ArrowLeft'; app.ride.course?.steer(left ? -1 : 1); app.ride.crossroads?.pick(left ? 'L' : 'R'); } else if (e.key === ' ') { e.preventDefault(); app.ride.useBoost(); } else if (e.key === 'k') app.ride.group?.stop(); else if (e.key === 'Escape') app.pause();
   });
   if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

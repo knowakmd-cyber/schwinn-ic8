@@ -207,7 +207,7 @@ export class Peloton {
       col.set(r.color ?? 0xffffff); skin.set(body.skin ?? BODY.skin); acc.set(body.accent ?? BODY.accent);
       for (const name of ['torso', 'upper', 'fore', 'thigh', 'shin', 'foot']) this.#dress(name, i, col, body.design === 4 && ['thigh', 'shin', 'foot'].includes(name) ? 0 : body.design ?? 0); // grochy są tylko na koszulce
       acc.set(body.hair ?? BODY.hair); col.set(r.helmet ?? r.color ?? 0xffffff); this.#dress('head', i, col, body.beard ?? 0);
-      if (this.blob) { qA.setFromEuler(eul.set(0, -r.heading, 0)); qB.setFromEuler(eul.set(0, 0, r.pitch)); qA.multiply(qB); out.compose(pos.set(r.x, r.y + 0.02, r.z), qA, one); this.blob.setMatrixAt(j, out); }
+      if (this.blob) { qA.setFromEuler(eul.set(0, -r.heading, 0)); qB.setFromEuler(eul.set(0, 0, r.pitch)); qA.multiply(qB); out.compose(pos.set(r.x, r.y - (r.up ?? 0) + 0.02, r.z), qA, one); this.blob.setMatrixAt(j, out); }
     }
     this.sets.forEach((set, k) => { for (const name in set) { const m = set[name], { iSkin, iAcc } = m.geometry.attributes; m.count = name === 'tail' ? tails[k] : (BIKE.includes(name) ? bikes[k] : counts[k]) * PER[name]; m.visible = m.count > 0 && !(this.bare && !BIKE.includes(name)); if (k) m.castShadow = tight; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; if (iSkin) iSkin.needsUpdate = iAcc.needsUpdate = true; } });
     if (this.own) for (const m of Object.values(this.own.set)) { m.visible = Boolean(own); m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }

@@ -27,7 +27,7 @@ const VIEWS = {
   siodlo: { at: [-0.28, 1.14], tall: 0.5, wide: 0.6, turn: 0.75, solo: true },
 };
 /** Światło w garażu nie zależy od pogody i pory dnia na trasie, więc na czas rysowania podmienia wspólne wartości. */
-const AIR = { uCloud: 0, uCold: 0, uNight: 0, uGrain: 1 }, SKY = new THREE.Color(0xc9dcea), GRADE = new THREE.Vector3(1.04, 0.2, 0);
+const AIR = { uTime: 0, uCloud: 0, uCold: 0, uNight: 0, uGrain: 1 }, SKY = new THREE.Color(0xc9dcea), GRADE = new THREE.Vector3(1.04, 0.2, 0);
 
 /** Ściana z desek, tablica z narzędziami, zapasowe koła i stół. Jedna siatka, jedno polecenie rysowania. */
 function room() {
@@ -143,7 +143,7 @@ export class Salon {
 
   #step(dt) {
     const { rider: r, eye } = this, v = VIEWS[this.near ? this.view : this.riders.bare ? 'rama' : 'calosc'], move = this.calm ? 1 : 1 - Math.exp(-dt * 4.2);
-    this.time += dt; this.rest += dt; this.flash = Math.max(0, this.flash - dt * 1.7);
+    this.time += dt; AIR.uTime = this.time; this.rest += dt; this.flash = Math.max(0, this.flash - dt * 1.7);
     // Puszczony podest kołysze się na boki, więc widać też boki modelu, a wybrana część nie ucieka z oczu.
     const sway = this.calm || this.held ? 0 : S(this.rest * 0.55) * 0.34 * Math.min(1, this.rest / 3);
     this.turn += (this.base + sway - this.turn) * (this.calm ? 1 : 1 - Math.exp(-dt * (this.held ? 18 : 3.4)));

@@ -7,6 +7,8 @@ import { styleFactor, RIVALS } from './rivals.js';
 import { LANDMARKS } from './miasta.js';
 import { isKey, stepName } from './training.js';
 import { Group } from './grupa.js';
+import { Course } from './tor.js';
+import { Crossroads } from './rozjazdy.js';
 import { PRIZE, Pacer, STEP } from './duchy.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
@@ -38,11 +40,13 @@ export class Ride {
    * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
    * rider: { ftp, mass } i to, co daje rower z warsztatu (bikeBody w czesci.js), rivals: wynik lineup(), ghost: [s co 5 sekund], steps: kroki treningu
    * group: id prowadzącego z grupa.js
+   * course: { level, seed, auto } toru z przeszkodami, opis w tor.js
+   * forks: { auto } na trasie z rozjazdami, opis w rozjazdy.js. Taka trasa zmienia się w czasie jazdy, więc musi być własną kopią
    * gates: czy liczyć kolejność całej stawki na bramach ('final' podwaja punkty), general: { id: sekundy } w klasyfikacji generalnej przed etapem
    * pacers: duchy na sprinty i podjazdy, opis w duchy.js
    * climb: { id, scale } słynnego podjazdu, from: metry, od których zaczyna się ta rata
    */
-  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, climb = null, from = 0, gates = false, general = null, pacers = null }) {
+  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, course = null, forks = null, climb = null, from = 0, gates = false, general = null, pacers = null }) {
     Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best, climb, from, general, pacers });
     this.listeners = {};
     this.random = rng(hash(`${route.key}/${Date.now()}`));
@@ -81,7 +85,9 @@ export class Ride {
     if (gates) this.gates = this.segments.filter(g => g.type !== 'bruk').map(seg => ({ seg, order: [] }));
     if (mode === 'wyscig') this.#placeRace(rivals);
     else if (group) { this.group = new Group(this, group); this.riders.push(...this.group.list); }
+    else if (course) this.course = new Course(this, course); // na torze jedzie się samemu
     else if (mode === 'wolna') this.#placeCompanions();
+    if (forks) this.crossroads = new Crossroads(this, forks);
     if (ghost) {
       this.routeGhost = { id: 'duch', ghost: true, name: ghostName, color: 0xf4f1e8, s: 0, v: 0, lane: 0, laneTo: 0, cadence: 85, crank: 0, draft: 0, power: 0 };
     }
@@ -92,6 +98,12 @@ export class Ride {
   get ghostRider() { return this.pacer?.rider ?? this.routeGhost ?? null; }
 
   on(type, fn) { (this.listeners[type] ??= []).push(fn); return this; }
+  /** Inna droga na rozjeździe. Kto pojechał za daleko, wraca za plecy, bo tamtej drogi już nie ma. */
+  reroute(f, side) {
+    this.route.turn(f, side); this.segments = this.route.segments.filter(g => g.s0 >= this.from - 1);
+    for (const r of this.riders) if (!r.me && r.s > f.s - 30) Object.assign(r, this.#companion(this.#freshFace(), this.me.s - this.random.range(60, 300)));
+    this.#emit('droga', f.s);
+  }
   #emit(type, detail) { for (const fn of this.listeners[type] ?? []) fn(detail); }
   /** Zdarzenia z zasad trzymanych w osobnych plikach. */
   tell(type, detail) { this.#emit(type, detail); }
@@ -180,7 +192,9 @@ export class Ride {
     const paused = riding && this.mode !== 'wyscig' && (this.idle > 3 || Boolean(this.group?.coffee)) && me.v < 0.6;
     this.paused = paused;
 
+    const was = me.s;
     this.#moveMe(dt);
+    if (this.course && riding) this.course.step(dt, was);
     if (this.group) this.group.step(dt, paused); else if (!paused) this.#moveOthers(dt);
     if (!riding) return;
     if (!paused) this.time += dt;
@@ -194,6 +208,7 @@ export class Ride {
     if (this.group) this.#collect(dt); else this.#overtakes();
     if (this.gates) this.#passGates();
     this.#sights();
+    if (this.crossroads) this.crossroads.step(dt);
     if (me.s >= this.route.length && this.phase === 'jazda') this.#finish('meta');
   }
 
@@ -206,14 +221,14 @@ export class Ride {
     me.v = stepSpeed(me.v, me.power, grade, dt, {
       mass: rider.mass - (feather ? 9 : 0), cda: rider.cda, eff: rider.eff, draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: rolling(route.crrAt(me.s), rider),
     });
-    if (this.group) me.v = this.group.hold(me, dt);
+    if (this.group) me.v = this.group.hold(me, dt); else if (this.course) me.v = this.course.hold(me, dt);
     me.rough = route.sectorAt(me.s)?.surface ?? null;
     if (this.phase === 'meta') me.v = Math.min(me.v, 9);
     me.s = Math.min(me.s + me.v * dt, route.end - 420);
     me.crank += (me.cadence / 60) * Math.PI * 2 * dt;
     this.maxSpeed = Math.max(this.maxSpeed, me.v);
     // Trzymaj koło: ustaw się za kimś, kto jedzie tuż przed Tobą.
-    let to = this.group ? this.group.laneFor(me) : 1.1;
+    let to = this.group ? this.group.laneFor(me) : this.course ? this.course.lane : 1.1;
     for (const r of this.group ? [] : this.riders) {
       if (r === me) continue;
       const gap = r.s - me.s;
@@ -223,7 +238,8 @@ export class Ride {
       if (r !== me && Math.abs(r.s - me.s) < 2.1 && Math.abs(r.lane - to) < 0.85) to = r.lane > -0.2 ? r.lane - 0.95 : r.lane + 0.95;
     }
     me.laneTo = clamp(to, -2.2, 2.2);
-    me.lane += clamp(me.laneTo - me.lane, -0.9 * dt, 0.9 * dt);
+    const side = (this.course ? 3.6 : 0.9) * dt;
+    me.lane += clamp(me.laneTo - me.lane, -side, side);
   }
 
   #draftFor(rider) {
@@ -379,9 +395,12 @@ export class Ride {
       if (this.pocketAge > 45) this.useBoost(); // samo się zużywa, gdy ręce są na kierownicy
     }
   }
+  /** Sekundy dopalacza. Na rowerze specjalnym działa dłużej. */
+  boostTime(type) { return Math.round(BOOSTS[type].sec * (this.rider.boost ?? 1)); }
   useBoost() {
     if (!this.pocket || this.boost) return;
-    this.boost = { type: this.pocket, left: BOOSTS[this.pocket].sec, sec: BOOSTS[this.pocket].sec };
+    const sec = this.boostTime(this.pocket);
+    this.boost = { type: this.pocket, left: sec, sec };
     this.pocket = null;
     this.#emit('dopalacz', this.boost);
   }
@@ -589,7 +608,7 @@ export class Ride {
     if (this.active?.rider) this.active.rider.attack = null;
     this.active = null; this.trail = [];
     if (reason === 'meta') {
-      this.finishTime = this.time;
+      this.finishTime = this.time; this.crossroads?.pay();
       if (this.mode === 'wyscig') {
         this.finishers.push({ id: 'ja', name: 'Ty', time: this.time });
         for (const r of this.riders) {
@@ -614,7 +633,7 @@ export class Ride {
 
   /** Ile sekund dały na tej trasie części z warsztatu: ta sama średnia moc na rowerze startowym i na własnym. */
   #saved() {
-    if (this.reason !== 'meta' || this.steps || this.from || this.moving < 60) return 0;
+    if (this.reason !== 'meta' || this.steps || this.course || this.from || this.moving < 60) return 0;
     const watts = (this.kj * 1000) / this.moving;
     return Math.round(estimateTime(this.route, watts, this.rider.base) - estimateTime(this.route, watts, this.rider));
   }
@@ -628,7 +647,7 @@ export class Ride {
       ...(this.gates ? { gates: this.gates.map(g => ({ type: g.seg.type, gain: g.seg.gain, order: g.order })) } : {}),
       ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
       parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
-      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
+      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.course ? { course: this.course.result() } : {}), ...(this.crossroads ? { forks: this.crossroads.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
     };
   }
 }

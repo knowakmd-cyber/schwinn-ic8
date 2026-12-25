@@ -35,6 +35,10 @@ export const audio = {
   medal(level) { [523, 659, 784, 1047].slice(0, level + 1).forEach((f, i) => this.tone(f, { at: i * 0.1, len: 0.28 })); },
   fanfare() { [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42], [659, 0.72], [698, 0.88], [784, 1.04]].forEach(([f, at]) => { this.tone(f, { at, len: 0.3 }); this.tone(f / 2, { at, len: 0.3, gain: 0.18 }); }); },
   boost() { this.tone(220, { len: 0.5, to: 880, type: 'sawtooth', gain: 0.12 }); },
+  pick() { this.tone(1175, { len: 0.06, gain: 0.13 }); this.tone(1760, { at: 0.045, len: 0.12, gain: 0.12 }); },
+  thud() { this.tone(130, { len: 0.28, to: 45, type: 'sawtooth', gain: 0.3 }); this.tone(70, { at: 0.03, len: 0.25, gain: 0.35 }); },
+  jump() { this.tone(300, { len: 0.42, to: 900, gain: 0.16 }); },
+  shutter() { this.tone(2100, { len: 0.03, type: 'square', gain: 0.06 }); this.tone(1300, { at: 0.07, len: 0.04, type: 'square', gain: 0.06 }); },
   soft() { this.tone(330, { len: 0.1, gain: 0.16 }); },
 
   /** Szum powietrza zależny od prędkości (m/s). */

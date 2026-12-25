@@ -15,14 +15,14 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 export function bikeShapes(gear, q) {
   const far = q === 0, few = q < 2, near = q === 3, n = (a, b, c) => [a, Math.floor((a + b) / 2), b, c][q], make = fn => { const b = new Builder(3); fn(b); return b.build(true, near ? 2e4 : 5e3); };
   const sweep = (b, pts, size, color, o) => rod(b, pts, size, color, { plain: few, ...o });
-  const { rama, kola, opony, naped, lancuch, kolka, kierownica, siodlo } = gear, aero = rama === 2, feather = rama === 3, disc = naped > 0, metal = { gloss: 0.7 }, sub = n(1, 2, 4);
+  const { rama: shell, kola, opony, naped, lancuch, kolka, kierownica, siodlo } = gear, star = shell === 4, rama = star ? 2 : shell, aero = rama === 2, feather = rama === 3, disc = naped > 0, metal = { gloss: 0.7 }, sub = n(1, 2, 4);
   const paint = { sides: n(5, 9, 16), sub, gloss: 0.65, tint: 1 }, dark = { sides: n(4, 7, 14), sub, gloss: 0.35 }, thin = { sides: n(3, 5, 8), sub, gloss: 0.3 };
   const crankColor = [0xaab2b8, 0x4a5157, CARBON, CARBON][naped], both = fn => { fn(1); fn(-1); };
 
   const frame = make(b => {
     // Rama. Na karbonowej dół widelca i tylny trójkąt zostają czarne, a na najlżejszej lakier jest tylko akcentem.
-    const raw = [CARBON, 0, 0.55], pale = [W, 0.12, 0.5];
-    const skin = rama === 0 ? null : feather ? (x, y, z, t) => (t > 0.62 && t < 1.5 ? null : raw) : null;
+    const raw = [CARBON, 0, 0.55], pale = [W, star ? 1 : 0.12, 0.5], dawn = [W, 11, 0.8, 0.3]; // rower specjalny ma kształt aero i lakier zorzy
+    const skin = rama === 0 ? null : star ? () => dawn : feather ? (x, y, z, t) => (t > 0.62 && t < 1.5 ? null : raw) : null;
     const size = {
       down: [[0.0265, 0.0265], [[0.036, 0.027], [0.031, 0.027], [0.034, 0.032], [0.037, 0.038]], [[0.024, 0.02, 0.046], [0.02, 0.019, 0.044], [0.021, 0.022, 0.044], [0.024, 0.034, 0.04]], [[0.031, 0.024], [0.0255, 0.0225], [0.027, 0.027], [0.033, 0.036]]][rama],
       top: [[0.0185, 0.0185], [[0.016, 0.015], [0.0165, 0.019], [0.027, 0.023]], [[0.015, 0.013, 0.019], [0.015, 0.016, 0.019], [0.02, 0.019, 0.032]], [[0.0135, 0.0125], [0.0135, 0.0155], [0.022, 0.02]]][rama],
@@ -33,16 +33,16 @@ export function bikeShapes(gear, q) {
     sweep(b, line(neck, low), size.down, W, { ...paint, sub: rama ? n(1, 3, 6) : n(1, 5, 20), paint: far ? null : badge });
     sweep(b, rama ? [[-0.142, aero ? 0.786 : 0.794], [0.14, aero ? 0.812 : 0.835], [0.412, 0.848]] : [[-0.146, 0.806], [0.418, 0.838]], size.top, W, { ...paint, paint: skin });
     sweep(b, rama ? [[SEAT[0], SEAT[1] + 0.004], aero ? [-0.088, 0.585] : [-0.082, 0.575], low] : [[-0.1515, 0.826], low], size.seat, W, { ...paint, caps: [0.2, 1], paint: skin });
-    sweep(b, [HEAD, mix(HEAD, CROWN, 0.5), CROWN], aero ? [[0.021, 0.02, 0.034], [0.021, 0.0195, 0.046], [0.026, 0.026, 0.046]] : rama ? [[0.0215, 0.0215], [0.021, 0.021, 0.024], [0.028, 0.028, 0.032]] : [0.0225, 0.0225], W, { ...paint, caps: [0.15, 0.3] });
+    sweep(b, [HEAD, mix(HEAD, CROWN, 0.5), CROWN], aero ? [[0.021, 0.02, 0.034], [0.021, 0.0195, 0.046], [0.026, 0.026, 0.046]] : rama ? [[0.0215, 0.0215], [0.021, 0.021, 0.024], [0.028, 0.028, 0.032]] : [0.0225, 0.0225], W, { ...paint, caps: [0.15, 0.3], paint: star ? skin : null });
     sweep(b, [[BB[0], BB[1], -0.041], [BB[0], BB[1], 0.041]], rama ? 0.032 : 0.0265, W, { ...paint, ref: ALONG, sub: 1, caps: [0.2, 0.2], paint: skin && (() => raw) });
     both(s => sweep(b, [[BB[0], BB[1], s * 0.0395], [BB[0], BB[1], s * 0.05]], 0.0225, [0x3a4046, 0xd7263d, 0xe0a100][kolka], { ...metal, sides: n(5, 10, 24), ref: ALONG, caps: [0.1, 0.1] })); // suport, a po kolorze widać łożyska
     // Tylny trójkąt schodzi się na osi koła. Na ramie aero górne widełki wchodzą niżej.
-    const drop = aero ? [-0.112, 0.655] : rama ? [-0.135, 0.752] : [-0.138, 0.772], stay = rama ? (x, y, z, t) => (t > 0.9 || feather ? raw : null) : null;
+    const drop = aero ? [-0.112, 0.655] : rama ? [-0.135, 0.752] : [-0.138, 0.772], stay = rama ? (x, y, z, t) => (t > 0.9 || feather ? raw : star ? dawn : null) : null;
     both(s => {
       sweep(b, [[0.004, 0.281, s * 0.026], [-0.1, 0.289, s * 0.04], [-0.3, 0.322, s * 0.056], [REAR[0], REAR[1], s * 0.06]], rama ? [[0.017, 0.012], [0.015, 0.0085], [0.011, 0.007], [0.0125, 0.006]] : [[0.012, 0.011], [0.011, 0.009], [0.009, 0.008], [0.0105, 0.006]], W, { ...paint, sides: n(4, 7, 14), sub: n(1, 1, 4), paint: stay });
       sweep(b, [[drop[0], drop[1], s * 0.008], [drop[0] - 0.045, drop[1] - 0.063, s * 0.024], [-0.34, 0.462, s * 0.051], [REAR[0], REAR[1], s * 0.06]], rama ? [[0.012, 0.01], [0.0085, 0.0065], [0.0075, 0.006], [0.0115, 0.0055]] : [[0.0085, 0.0085], [0.0085, 0.0085], [0.0075, 0.0075], [0.0095, 0.006]], W, { ...paint, sides: n(4, 7, 14), sub: n(1, 1, 4), paint: stay });
       // Widelec
-      sweep(b, [[0.451, 0.715, s * 0.008], [0.463, 0.688, s * 0.031], [0.497, 0.59, s * 0.043], [0.548, 0.445, s * 0.052], [FRONT[0], FRONT[1], s * 0.055]], aero ? [[0.026, 0.02, 0.03], [0.022, 0.0105, 0.028], [0.018, 0.0085, 0.026], [0.013, 0.007, 0.018], [0.011, 0.006]] : [[0.022, 0.018], [0.0205, 0.0115], [0.0165, 0.0095], [0.0125, 0.0075], [0.0105, 0.006]], W, { ...paint, sides: n(4, 8, 16), sub: n(1, 1, 4), paint: rama ? (x, y) => (y < 0.56 || feather ? raw : null) : null });
+      sweep(b, [[0.451, 0.715, s * 0.008], [0.463, 0.688, s * 0.031], [0.497, 0.59, s * 0.043], [0.548, 0.445, s * 0.052], [FRONT[0], FRONT[1], s * 0.055]], aero ? [[0.026, 0.02, 0.03], [0.022, 0.0105, 0.028], [0.018, 0.0085, 0.026], [0.013, 0.007, 0.018], [0.011, 0.006]] : [[0.022, 0.018], [0.0205, 0.0115], [0.0165, 0.0095], [0.0125, 0.0075], [0.0105, 0.006]], W, { ...paint, sides: n(4, 8, 16), sub: n(1, 1, 4), paint: rama ? (x, y) => (y < 0.56 || feather ? raw : star ? dawn : null) : null });
     });
     for (const [x, y] of [REAR, FRONT]) sweep(b, [[x, y, -0.069], [x, y, 0.069]], 0.0085, 0x2a2e33, { ...metal, sides: n(4, 7, 14), ref: ALONG, caps: [0.4, 0.4] });
     if (!rama && !few) { // spawy na aluminium
@@ -141,9 +141,10 @@ export function bikeShapes(gear, q) {
     if (opony === 3 && !far) for (let i = 0, k = n(0, 26, 64); i < k; i++) for (const [z, r, turn] of [[0, 0.0005, 0], [0.0095, -0.0032, 0.5], [-0.0095, -0.0032, 0.5]]) { const a = ((i + turn) / k) * 2 * PI; b.add(box(0.0062, near ? 0.0155 : 0.03, 0.0062), 0x202326, { at: [Math.cos(a) * (R_WHEEL + r), Math.sin(a) * (R_WHEEL + r), z], rot: [0, 0, a] }); }
     // Obręcz zamknięta ze wszystkich stron. Na karbonowej napisy są w kolorze ramy.
     const side = alloy ? [0xb6bec4, 0, 0.65] : [CARBON, 0, 0.6], mark = (x, y) => { const r = Math.hypot(x, y), a = ((Math.atan2(y, x) + 2 * PI) % (2 * PI)) / (2 * PI / 3), u = a % 1; return r > inner + depth * 0.3 && r < rim - depth * 0.16 && u > 0.1 && u < 0.44 ? [W, 1, 0.45] : side; };
+    const halo = (x, y, z) => { const r = Math.hypot(x, y); return star && r > inner + depth * 0.76 && r < rim + 0.001 && Math.abs(z) > 0.004 ? [W, 12, 0.6, 1.5] : null; }; // świecący pierścień roweru specjalnego
     const shape = far ? [[inner, 0], [rim, -w], [rim, w], [inner, 0]] : full ? [[0.02, -0.024], [0.11, -0.021], [0.22, -0.016], [rim - 0.03, -0.0125], [rim + 0.002, -w * 0.9], [rim + 0.002, w * 0.9], [rim - 0.03, 0.0125], [0.22, 0.016], [0.11, 0.021], [0.02, 0.024], [0.02, -0.024]]
       : [[inner, 0], [inner + depth * 0.12, -w * 0.5], [inner + depth * 0.45, -w * (alloy ? 0.95 : 0.92)], [inner + depth * 0.75, -w], [rim + 0.002, -w * 0.88], [rim + 0.002, w * 0.88], [inner + depth * 0.75, w], [inner + depth * 0.45, w * (alloy ? 0.95 : 0.92)], [inner + depth * 0.12, w * 0.5], [inner, 0]];
-    spin(b, shape, side[0], { sides: segs, gloss: side[2], paint: alloy || far ? null : full ? (x, y) => { const r = Math.hypot(x, y); return Math.abs(r - 0.235) < 0.022 && Math.abs(Math.sin(Math.atan2(y, x) * 1.5)) > 0.34 ? [W, 1, 0.45] : r < 0.05 ? [0x30353a, 0, 0.5] : null; } : mark });
+    spin(b, shape, side[0], { sides: segs, gloss: side[2], paint: far || (alloy && !star) ? null : alloy ? halo : full ? (x, y, z) => { const r = Math.hypot(x, y); return halo(x, y, z) ?? (Math.abs(r - 0.235) < 0.022 && Math.abs(Math.sin(Math.atan2(y, x) * 1.5)) > 0.34 ? [W, 1, 0.45] : r < 0.05 ? [0x30353a, 0, 0.5] : null); } : (x, y, z) => halo(x, y, z) ?? mark(x, y) });
     // Piasta ze szprychami: prawdziwe zaplatanie, na przemian w przód i w tył
     const hub = alloy ? 0x9ba3a9 : 0x24282c;
     if (!far) spin(b, [[0, -0.05], [0.0115, -0.05], [0.0125, -0.036], [0.0235, -0.032], [0.0235, -0.028], [0.0125, -0.022], [0.0115, 0], [0.0125, back ? 0.008 : 0.022], [0.0235, back ? 0.0115 : 0.028], [0.0235, back ? 0.0145 : 0.032], [0.0125, back ? 0.018 : 0.036], [0.0115, 0.05], [0, 0.05]], hub, { sides: n(6, 10, 28), gloss: 0.6 });

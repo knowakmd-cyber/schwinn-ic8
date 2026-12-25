@@ -2,7 +2,7 @@
 // Teksty zmieniają się najwyżej kilka razy na sekundę i tylko wtedy, gdy wartość jest inna.
 
 import { clamp, clock, count, num, plural, rng } from './util.js';
-import { h, icon, medal, drawProfile, meter } from './ui.js';
+import { h, icon, medal, drawProfile, gradeColor, meter } from './ui.js';
 import { ZONES, isKey, stepName, zoneOf } from './training.js';
 import { BOOSTS, MEDALS } from './ride.js';
 import { SURFACES } from './plan.js';
@@ -11,6 +11,8 @@ import { figure } from './trenerka.js';
 import { rivalById } from './rivals.js';
 import { COFFEE } from './grupa.js';
 import { gatePoints } from './etapy.js';
+import { NAMES } from './tor.js';
+import { LOCK, LOOK } from './rozjazdy.js';
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const scale = (el, v) => { const t = `scaleX(${clamp(v, 0, 1).toFixed(3)})`; if (el.style.transform !== t) el.style.transform = t; };
@@ -18,6 +20,14 @@ const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
 /** Różnica czasu: krótka z dziesiątymi, dłuższa w całych sekundach. */
 const lap = t => (t < 10 ? `${num(t, 1)} s` : t < 60 ? `${num(t)} s` : clock(t));
+
+/** Najwyższy punkt drogi złożonej z odcinków i jej zarys do przycisku wyboru. */
+const peak = parts => { let y = 0, top = 0; for (const p of parts) top = Math.max(top, y += p.len * p.grade); return top; };
+function shape(parts, top) {
+  const len = parts.reduce((a, p) => a + p.len, 0), Y = y => 38 - (Math.max(0, y) / top) * 34; let x = 0, y = 0, out = '';
+  for (const p of parts) { const x1 = x + (p.len / len) * 100, y1 = y + p.len * p.grade; out += `<path d="M${x.toFixed(1)} 40V${Y(y).toFixed(1)}L${(x1 + 0.3).toFixed(1)} ${Y(y1).toFixed(1)}V40Z" fill="${gradeColor(p.grade)}"/>`; x = x1; y = y1; }
+  return `<svg viewBox="0 0 100 40" preserveAspectRatio="none">${out}</svg>`;
+}
 
 export class Hud {
   constructor(root, labels, toasts, actions) {
@@ -33,13 +43,16 @@ export class Hud {
     this.quipAt = 25;
     const E = this.E = {};
     const el = (name, node) => (E[name] = node);
+    document.body.classList.toggle('tor', Boolean(ride.course));
+    const steer = (d, cls, name) => h(`button.ster.${cls}`, { onpointerdown: e => { e.preventDefault(); this.#steer(d); }, onkeydown: e => { if (e.key === 'Enter') this.#steer(d); }, 'aria-label': name }, h('i', icon('wstecz')));
     this.root.replaceChildren(
+      ...(ride.course ? [steer(-1, 'lewo', 'Zmień pas w lewo'), steer(1, 'prawo', 'Zmień pas w prawo'), h('section.pl.pack', h('div.head', el('cScore', h('b', '0')), h('div', h('h2', `Tor: ${ride.course.level.name.toLowerCase()}`), el('cNext', h('span', '')))), el('cBar', meter(0)), el('cSay', h('p.say', '')))] : []),
       h('section.pl.effort',
         h('div.watts', el('power', h('b', '0')), h('span', 'W')),
         el('zones', h('div.zone', ZONES.map(() => h('i')))),
         el('zone', h('p.zonename', '')),
         h(`div.pair${knob ? '.three' : ''}`, h('div', el('cadence', h('b', '0')), el('legs', h('span', 'obr./min'))), knob ? h('div', el('knob', h('b', '–')), h('span', 'opór')) : null, h('div', el('heart', h('b', '–')), h('span', 'tętno')))),
-      el('goal', h('section.pl.goal', { hidden: true })),
+      el('goal', h('section.pl.goal', { hidden: true })), el('fork', h('section.wybor', { hidden: true })),
       h('section.pl.trip',
         h('div.speed', el('speed', h('b', '0')), h('span', ' km/h')),
         h('div.pair', h('div', el('time', h('b', '0:00')), h('span', 'czas')), h('div', el('left', h('b', '0')), el('leftNote', h('span', ride.climb ? 'km na szczyt' : 'km do mety'))))),
@@ -52,6 +65,7 @@ export class Hud {
         demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+')) : null,
         el('boost', h('button.boost', { hidden: true, onclick: () => ride.useBoost() })),
         ride.group ? el('coffee', h('button.kawa', { hidden: true, onclick: () => ride.group.stop() }, icon('kawa'), h('span', 'Postój'))) : null,
+        h('button', { onclick: () => this.actions.photo(), 'aria-label': 'Zrób zdjęcie' }, icon('aparat')),
         h('button', { onclick: () => this.actions.camera(), 'aria-label': 'Zmień kamerę' }, icon('kamera')),
         h('button', { onclick: () => this.actions.pause(), 'aria-label': 'Pauza' }, icon('pauza'))),
       h('section.pl.hill', h('div.grade', el('grade', h('b', '0%')), el('gradeNote', h('span', 'płasko')), knob && !ride.steps ? el('advice', h('span.advice', '')) : null), el('profile', h('div.profile'))),
@@ -62,13 +76,13 @@ export class Hud {
     this.#profile();
     this.rows = Array.from({ length: 7 }, () => { const li = h('li', { hidden: true }, h('span'), h('span'), h('span.gap')); E.rank.append(li); return li; });
     this.overall = ride.general ? h('li.general', h('span'), h('span'), h('span.gap')) : null; if (this.overall) E.rank.append(this.overall);
-    show(E.rank, !ride.steps && !ride.group);
+    show(E.rank, !ride.steps && !ride.group && !ride.course);
     this.root.hidden = false;
     this.toasts.replaceChildren();
     this.#wire(ride);
     this.update(0, null, true);
   }
-  close() { this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
+  close() { document.body.classList.remove('tor', 'rozdroze'); this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
 
   #profile() {
     const { profile } = this.E, { ride } = this;
@@ -88,6 +102,7 @@ export class Hud {
       this.pw = profile.clientWidth; this.gw = this.E.goal.clientWidth;
       if (!ride.steps) drawProfile(canvas, ride.route);
     });
+    ride.on('droga', () => { this.span = null; drawProfile(canvas, ride.route); });
     this.watcher.observe(profile); this.watcher.observe(this.E.goal);
   }
 
@@ -111,9 +126,17 @@ export class Hud {
       if (fresh) A.medal(1); else A.soft();
       A.say(name); this.toast(fresh ? `Nowa pocztówka: ${name}` : name, line, { art: icon('pocztowka'), sec: 6.5 });
     });
+    ride.on('rozjazd', f => { A.step(); this.#choice(f); A.say(`Rozjazd. W lewo ${f.arms.L.type.toLowerCase()}, w prawo ${f.arms.R.type.toLowerCase()}`); });
+    ride.on('kierunek', side => { A.tick(); this.#picked(side); });
+    ride.on('wybor', a => { A.soft(); this.toast(a.name, a.hard ? `${a.type}, ${num(a.up)} m w górę. ${this.turn('Potem dokręć opór', ride.rider.ftp * 0.9, 76)}.` : 'Łagodna droga, trzymaj równe tempo', { art: icon(a.hard ? 'szczyt' : 'rozjazd'), sec: 4.5 }); });
+    ride.on('nagroda', ({ coins, arm }) => { A.coin(); this.toast(`Koniec drogi: ${arm.name}`, `Nagroda: ${count(coins, 'dukat', 'dukaty', 'dukatów')}`, { art: icon('moneta'), sec: 4 }); });
     ride.on('dukat', () => A.coin());
-    ride.on('rytm', ({ multiplier, up }) => { if (up) { A.step(); this.toast(`Rytm ×${multiplier}`, 'Kręć równo, punkty rosną szybciej'); } });
-    ride.on('kieszen', b => this.toast(BOOSTS[b].name, `Dopalacz: ${BOOSTS[b].note}. Użyj żółtym przyciskiem.`, { art: icon(b), sec: 5 }));
+    ride.on('zdobycz', e => { if (e.type === 'strzalki') A.boost(); else if (e.type === 'dukat') A.coin(); else if (e.type === 'skocznia') A.soft(); else A.pick(); this.pop(e.type === 'skocznia' ? `Skok ${num(e.m)} m, +${num(e.pts)}` : `+${num(e.pts)}`, e.type === 'skocznia' ? 'duzy' : ''); });
+    ride.on('zderzenie', type => { A.thud(); this.pop(NAMES[type], 'zle'); });
+    ride.on('skok', () => A.jump());
+    ride.on('prog', m => { A.medal(m); this.toast(`Medal: ${MEDALS[m]}`, m < 3 ? 'Jedź dalej, jest jeszcze wyższy' : 'Lepszego już nie ma, teraz liczy się rekord', { art: medal(m), sec: 3.5 }); });
+    ride.on('rytm', ({ multiplier, up }) => { if (up && ride.course) return this.pop(`Rytm ×${multiplier}`, 'duzy'); if (up) { A.step(); this.toast(`Rytm ×${multiplier}`, 'Kręć równo, punkty rosną szybciej'); } });
+    ride.on('kieszen', b => this.toast(BOOSTS[b].name, `Dopalacz: ${BOOSTS[b].note.replace(/\d+ s$/, `${ride.boostTime(b)} s`)}. Użyj żółtym przyciskiem.`, { art: icon(b), sec: 5 }));
     ride.on('dopalacz', b => { if (b) A.boost(); });
     ride.on('zapowiedz', s => {
       A.step();
@@ -164,6 +187,12 @@ export class Hud {
     this.toasts.append(t);
     setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
   }
+  /** Błysk i miniatura zdjęcia, które właśnie trafiło do albumu. */
+  photo(q) {
+    if (this.root.hidden) return;
+    const flash = h('div.blysk'); this.root.append(flash); setTimeout(() => flash.remove(), 500); this.actions.audio.shutter();
+    this.toast(q.auto ? 'Zdjęcie od fotografa' : 'Zdjęcie w albumie', q.title, { art: h('img.mini', { src: q.thumb, alt: '' }), sec: 3.2 });
+  }
   /** Podpowiedź trenerki czeka, aż znikną inne komunikaty, a po kilku sekundach przepada. */
   coach(tip, tries = 9, ride = this.ride) {
     if (this.ride !== ride || this.root.hidden || ride.phase === 'meta') return;
@@ -194,7 +223,7 @@ export class Hud {
   setLink(text) { put(this.E.link, text ?? ''); show(this.E.link, Boolean(text)); }
 
   update(dt, stage, force = false) {
-    if (stage) this.#names(stage);
+    if (stage) { this.stage = stage; this.#names(stage); }
     this.wait -= dt;
     if (this.wait > 0 && !force) return;
     this.wait = 0.2;
@@ -214,8 +243,9 @@ export class Hud {
     put(E.mult, `×${ride.multiplier}`); E.mult.classList.toggle('x3', ride.multiplier === 3);
     scale(E.flowBar, ride.flow / 100); put(E.xp, `${num(Math.round(ride.xp))} pkt`); put(E.coins, num(ride.coins));
     if (this.knob) this.#resistance(grade / 100);
-    this.#boost(); this.#goal(); this.#count(); this.#soon();
+    this.#boost(); if (ride.crossroads) this.#road(); if (!ride.crossroads?.open) this.#goal(); this.#count(); this.#soon();
     if (ride.group) { this.#pack(); this.#marks(); }
+    else if (ride.course) { this.#course(); this.#marks(); }
     else if (!ride.steps) { this.#rank(); this.#marks(); }
     else { const p = clamp(ride.time / this.total, 0, 1); scale(this.done, p); this.#mark(0, p, 0.05); }
   }
@@ -246,6 +276,37 @@ export class Hud {
     put(E.pSay, coffee ? 'Premia czeka' : g.inside ? 'Jedziesz w grupie' : g.gap > 0 ? `${num(g.gap)} m do grupy, goń` : `Grupa ${num(ride.me.s - g.head.s)} m za Tobą`);
     E.pSay.classList.toggle('uwaga', !g.inside && !coffee);
     show(E.coffee, Boolean(coffee) || g.canStop); put(E.coffee.lastChild, coffee ? 'Jedziemy' : 'Postój');
+  }
+
+  // ---------- rozjazdy ----------
+  #road() {
+    const { ride, E } = this, c = ride.crossroads, on = c.open && ride.phase === 'jazda'; show(E.fork, on); document.body.classList.toggle('rozdroze', on); if (!on) return;
+    this.goalKind = undefined; show(E.goal, false); scale(E.wBar.firstChild, clamp((c.left - LOCK) / (LOOK - LOCK), 0, 1)); put(E.wSay, `${c.picked ? 'Możesz jeszcze zmienić zdanie' : 'Wybierz drogę'}, ${num(Math.max(0, c.left - LOCK))} m`);
+  }
+  /** Dwie drogi do wyboru: jak się nazywają, ile w nich pod górę i co czeka na końcu. */
+  #choice(f) {
+    const { E, ride } = this, top = Math.max(45, ...['L', 'R'].map(k => peak(f.arms[k].parts))) * 1.12, far = Math.max(f.arms.L.len, f.arms.R.len);
+    const card = side => {
+      const a = f.arms[side], left = side === 'L';
+      return h(`button.droga.${left ? 'lewo' : 'prawo'}`, { 'data-side': side, onpointerdown: e => { e.preventDefault(); ride.crossroads.pick(side); }, onkeydown: e => { if (e.key === 'Enter') ride.crossroads.pick(side); } },
+        h('i.strzalka', icon('wstecz')), h('b', a.name), h('span', `${a.type}, ${num(a.len / 1000, 1)} km`), h('span', `${num(a.up)} m w górę`), Object.assign(h('i.rzut', { style: { width: `${(a.len / far) * 100}%` } }), { innerHTML: shape(a.parts, top) }), h('span.nagroda', icon('moneta'), `${a.prize} na końcu drogi`));
+    };
+    E.wBar = meter(1); E.wSay = h('p.say'); E.fork.replaceChildren(h('div.drogi', card('L'), card('R')), h('div.pasek', E.wSay, E.wBar)); this.#picked(ride.crossroads.picked);
+  }
+  #picked(side) { for (const b of this.E.fork.querySelectorAll('.droga')) b.classList.toggle('wybrana', b.dataset.side === side); }
+
+  // ---------- tor z przeszkodami ----------
+  #steer(d) { if (this.ride.course.steer(d) && navigator.vibrate) navigator.vibrate(12); }
+  #course() {
+    const { ride, E } = this, c = ride.course, goal = c.marks[c.medal], from = c.marks[c.medal - 1] ?? 0;
+    put(E.cScore, num(c.score)); put(E.cNext, goal ? `${['do brązu', 'do srebra', 'do złota'][c.medal]} ${num(goal - c.score)} pkt` : 'masz złoto'); scale(E.cBar.firstChild, goal ? (c.score - from) / (goal - from) : 1);
+    put(E.cSay, c.push > 0 ? 'Dopalenie!' : c.slow > 0 ? 'Błoto, dołóż mocy' : c.time < 12 ? 'Dotknij lewej lub prawej strony ekranu' : ride.multiplier < 3 ? 'Kręć równo, bidony będą warte więcej' : 'Każdy bidon liczy się potrójnie');
+    E.cSay.classList.toggle('uwaga', c.slow > 0);
+  }
+  /** Krótki napis nad kolarzem. */
+  pop(text, cls = '') {
+    const p = {}; if (this.root.hidden || !this.stage?.labelAt(this.ride.me, p)) return;
+    const b = h(`b.plus${cls ? `.${cls}` : ''}`, { style: { left: `${p.x + (Math.random() - 0.5) * 50}px`, top: `${p.y - 14}px` } }, text); this.root.append(b); setTimeout(() => b.remove(), 900);
   }
 
   /** Uprzedza o następnym kroku: dziesięć sekund wcześniej głosem, a na trzy ostatnie tyka. Ręka zdąży wtedy na pokrętło. */

@@ -74,6 +74,7 @@ export function planSectors(route, parts, r) {
   for (const p of parts) {
     if (p.type !== 'plasko' || p.len < 340 || out.length >= limit) continue;
     const len = Math.round(clamp(p.len * r.range(0.4, 0.62), 160, 420)), s0 = Math.round(p.s0 + (p.len - len) * r.range(0.3, 0.7)), s1 = s0 + len, wants = r() < 0.85;
+    if (route.forks.some(f => s1 > f.s - 460 && s0 < f.s + 200)) continue;
     if (!wants || s0 < 520 || s1 > route.length - 420 || (out.length && s0 - out.at(-1).s1 < 900)) continue;
     if (route.sprints.some(q => s1 > q.s0 - 160 && s0 < q.s1 + 120)) continue;
     out.push({ type: 'bruk', surface, s0, s1, name: names[out.length % names.length] });
@@ -139,7 +140,7 @@ function planDistricts(route, r, ids) {
 /** Rzeki z mostami, budowle nad drogą, zmieniająca się okolica i pogoda. Wpływają tylko na widoki. */
 export function planViews(route, r) {
   const { biome, length } = route, km = length / 1000, sea = biome === 'wybrzeze', city = isCity(biome);
-  const gates = [0, length, ...route.sprints.flatMap(q => [q.s0, q.s1]), ...route.climbs.map(q => q.s1)];
+  const gates = [0, length, ...route.forks.flatMap(f => [-120, -60, 0, 60, 120, 180, 240].map(d => f.s + d)), ...route.sprints.flatMap(q => [q.s0, q.s1]), ...route.climbs.map(q => q.s1)];
   const clear = (s, gap) => gates.every(g => Math.abs(g - s) > gap);
   // Miejsca, w których droga jest dość prosta, żeby coś ją przecinało i nie trafiło na nią drugi raz.
   const straight = (s, reach, grade) => {

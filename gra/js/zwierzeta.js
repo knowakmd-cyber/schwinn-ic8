@@ -41,7 +41,7 @@ const SEEN = 300, TAU = Math.PI * 2, MAX = 14, BIRDS = 44;
  */
 export function encounters(route) {
   const r = rng(hash(`${route.seed}/zwierzeta`)), list = [], menu = MEET[route.biome] ?? [], total = menu.reduce((n, q) => n + q[2], 0);
-  const busy = [[0, 110], [route.length, 160], ...route.sprints.flatMap(p => [[p.s0, 80], [p.s1, 80]]), ...route.climbs.map(c => [c.s1, 80]), ...route.rivers.map(q => [q.s, q.span + 45]), ...route.sights.map(q => [q.s, (q.len ?? 40) / 2 + 45])];
+  const busy = [[0, 110], [route.length, 160], ...route.sprints.flatMap(p => [[p.s0, 80], [p.s1, 80]]), ...route.climbs.map(c => [c.s1, 80]), ...route.forks.map(f => [f.s + 40, 110]), ...route.rivers.map(q => [q.s, q.span + 45]), ...route.sights.map(q => [q.s, (q.len ?? 40) / 2 + 45])];
   let last = '';
   for (let s = 190 + r() * 120; s < route.length - 170; s += 260 + r() * 260) {
     while (busy.some(([at, near]) => Math.abs(s - at) < near)) s += 20;
@@ -68,9 +68,14 @@ export class Zoo {
     const r = this.r = rng(route.seed + 77), wild = SKY[route.biome] ?? {};
     // Każda formacja pojawia się co jakiś czas przed kolarzem i odlatuje.
     this.sky = Object.entries(wild).map(([form, [color, span]], i) => ({ form, color, span, wait: 3 + i * 14 + r() * 10, birds: [] }));
+    this.#meshes(true);
+  }
+  /** Za rozjazdem droga jest inna, więc i spotkania. */
+  reroute(s0) { this.plan = [...this.plan.filter(q => q.s < s0), ...encounters(this.route).filter(q => q.s >= s0)]; this.#meshes(false); }
+  #meshes(clean) {
     const kinds = new Set(this.sky.length ? ['ptak'] : []);
     for (const q of this.plan) { kinds.add(FLOCK[q.kind]?.[0] ?? q.kind); if (q.act === 'stado') kinds.add('ptak'); }
-    for (const [kind, set] of this.mesh) if (!kinds.has(kind)) { for (const m of set) { this.world.scene.remove(m); m.dispose(); } this.mesh.delete(kind); }
+    if (clean) for (const [kind, set] of this.mesh) if (!kinds.has(kind)) { for (const m of set) { this.world.scene.remove(m); m.dispose(); } this.mesh.delete(kind); }
     for (const kind of kinds) if (!this.mesh.has(kind)) this.mesh.set(kind, [0, 1, 2].map(level => this.#mesh(kind, level, kind === 'ptak' ? BIRDS : MAX)));
   }
   #mesh(kind, level, max) {

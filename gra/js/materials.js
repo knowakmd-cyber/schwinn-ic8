@@ -24,6 +24,12 @@ export const shared = {
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
 
+/** Barwy zorzy, które powoli płyną: rower specjalny i jego smuga na drodze. */
+export const DAWN = `
+  vec3 dawn(vec2 p) {
+    float u = p.x * 1.5 + p.y * 0.8, a = 0.5 + 0.5 * sin(6.2832 * u - uTime * 1.5 + 1.2 * sin(p.y * 8.0 + uTime * 0.7)), b = 0.5 + 0.5 * sin(3.9 * u + uTime * 0.9 + 2.0);
+    return mix(mix(vec3(0.02, 0.78, 0.36), vec3(0.03, 0.36, 0.98), a), vec3(0.33, 0.06, 0.92), b * b) * (0.45 + 0.75 * smoothstep(0.1, 1.0, a * 0.6 + b * 0.6));
+  }`;
 /** Końcowa obróbka barw, ta sama dla nieba, ziemi i modeli. */
 export const GRADE = `
   uniform vec2 uRes; uniform vec3 uGrade;
@@ -42,11 +48,11 @@ const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
 
 /**
  * Barwienie powyżej 1,5 to numer części ubioru albo ciała, więc każdy w tłumie i w peletonie wygląda inaczej.
- * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi.
+ * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi, 11 lakier zorzy, 12 świecący pierścień na kole.
  * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi. 7 to dach domu, 8 dach chaty.
  */
 const TONES = {
-  kolarz: `if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc * (0.72 + 0.56 * fract(sin(dot(position.yz, vec2(1291.7, 7823.3))) * 437.585)), iSkin.w * min(1.0, extra.x * 2.0 - 7.0)); // ułamek numeru to gęstość zarostu
+  kolarz: `if (extra.x > 10.5) tone = instanceColor.rgb; else if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc * (0.72 + 0.56 * fract(sin(dot(position.yz, vec2(1291.7, 7823.3))) * 437.585)), iSkin.w * min(1.0, extra.x * 2.0 - 7.0)); // ułamek numeru to gęstość zarostu
 
     else if (extra.x < 8.5) tone = abs(extra.x - 5.0 - iSkin.w) < 0.5 ? iAcc : instanceColor.rgb;
     else tone = uCold < 0.5 ? iSkin.rgb : extra.x < 9.5 ? instanceColor.rgb * 0.8 : vec3(0.012, 0.014, 0.018);`,
@@ -147,7 +153,7 @@ function patch(material, kind) {
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
-      ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? 'varying vec3 vDot;' : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
+      ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
       ${kind === 'droga' ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}
       ${rich ? SURFACE : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
@@ -240,6 +246,7 @@ function patch(material, kind) {
     }
     // Koszulka górala w grochy. Rzędy są przesunięte o pół kropki.
     if (kind === 'kolarz') f = f.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vDot.z < -0.5) diffuseColor.rgb = dawn(vDot.xy);
         if (vDot.z > 0.6) { vec2 g = vDot.xy; g.x += 0.5 * mod(floor(g.y), 2.0); float r = length(fract(g) - 0.5), w = clamp(fwidth(g.y) * 1.2, 0.02, 0.3); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.02, 0.045) * max(diffuseColor.r, 0.35), smoothstep(0.31 + w, 0.31 - w, r) * (1.0 - 0.6 * smoothstep(0.25, 0.9, fwidth(g.y)))); }`);
     if (props) {
       v = v.replace('#include <color_vertex>', `
@@ -249,7 +256,8 @@ function patch(material, kind) {
           ${TONES[rich ? 'model' : kind] ? `if (extra.x > 1.5) { ${TONES[rich ? 'model' : kind]} }` : ''}
           vColor.rgb *= tone;
           ${kind === 'kolarz' ? `float girth = length(position.xz), turns = girth > 0.075 ? 10.0 : 4.0;
-          vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, abs(iSkin.w - 4.0) < 0.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? 1.0 : 0.0);` : ''}
+          vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, abs(iSkin.w - 4.0) < 0.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? 1.0 : 0.0);
+          if (extra.x > 10.5) vDot = vec3(extra.x > 11.5 ? vec2(0.0) : position.xy, -1.0);` : ''}
           ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif
         vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z < 0.0 ? -extra.z * uNight : extra.z, extra.w); // ujemne świecenie włącza się po zmroku`);
@@ -282,7 +290,7 @@ function patch(material, kind) {
             else transformed.x += sin(uTime * (5.0 + eager * 4.0) + phase * 7.0) * (extra.y - 10.0);
           } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
         #endif`);
-      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += vColor.rgb * vMat.x${rich ? ' + lit' : ''};`);
+      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += ${kind === 'kolarz' ? '(vDot.z < -0.5 ? diffuseColor.rgb : vColor.rgb)' : 'vColor.rgb'} * vMat.x${rich ? ' + lit' : ''};`);
     }
     shader.vertexShader = v; shader.fragmentShader = f;
   };

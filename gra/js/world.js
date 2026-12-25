@@ -25,6 +25,7 @@ const ROAD = 3.4;              // połowa szerokości asfaltu
 const STRIP = [[-4.7, -0.62], [-3.8, -0.05], [0, 0.03], [3.8, -0.05], [4.7, -0.62]]; // przekrój drogi: [w bok, w dół]
 const RS = STRIP.length;
 const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
+const PI4 = Math.PI / 4;
 const KERB = 0.09;              // o tyle chodnik jest wyżej niż jezdnia
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
@@ -66,7 +67,7 @@ export class World {
     this.#makeSea();
     this.#makeGlare();
     this.pool = [];
-    this.chunks = new Map();
+    this.chunks = new Map(); this.old = new Map(); // old: kawałki poprzedniej drogi, widoczne, dopóki nowa nie jest gotowa
     this.jobs = [];
     this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); this.slabs = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
     this.fixed = []; this.movers = []; // mosty i woda; pociągi i auta
@@ -319,7 +320,8 @@ export class World {
     this.scene.fog.near = fog[0]; this.scene.fog.far = this.seaUniforms.far.value = fog[1];
     this.ahead = Math.min(AHEAD, Math.ceil(fog[1] / CH) + 1);
     for (const ch of this.chunks.values()) this.#release(ch);
-    this.chunks.clear(); this.jobs.length = 0;
+    for (const ch of this.old.values()) this.#release(ch);
+    this.chunks.clear(); this.old.clear(); this.jobs.length = 0; this.#junction(null);
     // Pula z innej krainy ma inne ozdoby, więc zaczynamy od nowa.
     const own = route.biome + (look.lamps ? '*' : '');
     if (this.poolBiome !== own) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = own; }
@@ -361,6 +363,54 @@ export class World {
     for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
     for (const q of route.sights) { if (route.rivers.some(o => o.style === q.type)) continue; const g = structure(q.type, route.biome); if (q.side) { g.computeBoundingBox(); q.tall = g.boundingBox.max.y; } if (MOVING[q.type]) structure(MOVING[q.type]); }
     model('radar');
+  }
+
+  // ---------- rozjazdy ----------
+  /** Za rozjazdem jest teraz inna droga. Nowe kawałki powstają w ukryciu i podmieniają stare dopiero wtedy, gdy są wszystkie. */
+  reroute(s0) {
+    this.edge = Math.floor(this.route.at(s0 - 100).x / CH); this.markers = this.#markers(this.route);
+    for (const [i, ch] of this.chunks) if (i >= this.edge) {
+      this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch);
+      if (ch.ready && !this.old.has(i)) this.old.set(i, ch); else this.#release(ch);
+    }
+    if (!this.old.size) this.#makeRivers(this.look);
+  }
+  #swap() {
+    for (const ch of this.old.values()) this.#release(ch);
+    this.old.clear(); for (const ch of this.chunks.values()) if (ch.ready) ch.group.visible = true;
+    this.#makeRivers(this.look);
+  }
+  /** Druga droga i drogowskaz przy najbliższym rozjeździe. */
+  #junction(f) {
+    if (this.fork) { this.scene.remove(this.fork); for (const m of this.fork.children) { if (m.userData.own) m.geometry.dispose(); if (m.userData.sign) { m.material.map.dispose(); m.material.dispose(); } } }
+    this.forkOf = f; this.fork = null; if (!f) return;
+    const { route } = this, q = route.armOf(f), group = this.fork = new THREE.Group(), p = {}, g = {}, ox = q.x0, oz = q.z[0];
+    const VERGE = [[-20, -4.2], [-10, -1.3], [-4.3, -0.24], [4.3, -0.24], [10, -1.3], [20, -4.2]], sink = Array.from({ length: q.n }, (_, i) => { route.at(q.s0 + i * 4, p); return 0.1 * (1 - smooth(7, 10, Math.hypot(p.x - q.x[i], p.z - q.z[i]))) + 1.6 * smooth(q.n - 10, q.n - 1, i); });
+    const sheet = (rows, names, mat, set) => {
+      const geo = new THREE.BufferGeometry(), W = rows.length, index = [];
+      for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ...names]) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(q.n * W * size), size));
+      for (let i = 0; i < q.n; i++) {
+        const nx = -Math.sin(q.t[i]), nz = Math.cos(q.t[i]), grade = i ? (q.y[i] - q.y[i - 1]) / 4 : 0;
+        rows.forEach(([w, dy], c) => {
+          const k = i * W + c, x = q.x[i] + nx * w, z = q.z[i] + nz * w, y = q.y[i] + dy - sink[i]; geo.attributes.position.setXYZ(k, x - ox, y, z - oz); geo.attributes.normal.setXYZ(k, -grade, 1, 0); set(geo.attributes, k, x, y, z, w, i);
+          if (i && c) index.push(k - W - 1, k - W, k - 1, k - W, k, k - 1);
+        });
+      }
+      geo.setIndex(index); geo.computeBoundingSphere(); const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.userData.own = true; group.add(m); return m;
+    };
+    sheet(STRIP, [['pave', 1]], this.mats.road, (A, k, x, y, z, w, i) => A.uv.setXY(k, (w + 4) / 8, (q.s0 + i * 4) / 12));
+    sheet(VERGE, [['color', 3], ['farm', 1]], this.mats.ground, (A, k, x, y, z, w, i) => { this.ground(x, z, q.s0 + i * 4, g); this.#colorAt(x, z, g, 0.1, c1); A.color.setXYZ(k, c1.r, c1.g, c1.b); A.uv.setXY(k, x / 12, (z - oz) / 12); });
+    // Drogowskaz stoi w rozwidleniu.
+    const at = 12, big = 1.3, a = route.at(q.s0 + at * 4, {}), cx = (a.x + q.x[at]) / 2, cz = (a.z + q.z[at]) / 2, post = this.gateGeo?.post ?? ((this.gateGeo ??= {}).post = (() => {
+      const b = new Builder(9); b.add(new THREE.CylinderGeometry(0.09, 0.11, 5.4, 10), 0xe9ecec, { at: [0, 1.9, 0], soft: 'gladko', gloss: 0.4 }).add(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 10), 0x2b3436, { at: [0, 4.62, 0] }); return b.build();
+    })()), plate = this.gateGeo.plate ??= new THREE.PlaneGeometry(5, 0.78), y = this.ground(cx, cz, q.s0 + at * 4, g).y;
+    const stand = new THREE.Mesh(post, this.mats.prop); stand.position.set(cx - ox, y + 0.6, cz - oz); stand.castShadow = true; group.add(stand);
+    ['L', 'R'].forEach((side, i) => {
+      const arm = f.arms[side], dir = side === 'L' ? -1 : 1, board = new THREE.Mesh(this.gateGeo[`tip${side}${arm.hard ? 1 : 0}`] ??= (() => { const b = new Builder(3), c = arm.hard ? 0xc8402c : 0x1f7a4c; b.add(box(0.1, 0.86, 5.1), c).add(box(0.1, 0.61, 0.61), c, { at: [0, 0, 2.55 * dir], rot: [PI4, 0, 0] }); return b.build(); })(), this.mats.prop);
+      board.position.set(cx - ox - 0.14, y + 4.4 - i * 1.3, cz - oz + 1.9 * dir); board.scale.setScalar(big); board.castShadow = true;
+      const text = new THREE.Mesh(plate, paintedMaterial({ map: bannerTexture(arm.name.toUpperCase(), arm.hard ? '#c8402c' : '#1f7a4c') })); text.position.copy(board.position); text.position.x -= 0.09; text.scale.setScalar(big); text.rotation.y = -Math.PI / 2; text.userData.sign = true; group.add(board, text);
+    });
+    group.position.set(ox, 0, oz); this.scene.add(group);
   }
 
   sceneAt(s) { return this.route.scenes.find(q => s >= q.s0 && s < q.s1); }
@@ -451,6 +501,14 @@ export class World {
       if (k > -1) y = Math.max(y, Math.min(bank, q.y + 0.9 - Math.max(0, k - 14) * 0.4)); // brzeg nigdy nie jest niżej niż woda
       y = Math.min(y, bank);
       out.river = k; out.riverY = q.y;
+    }
+    // Druga droga na rozjeździe: grunt dochodzi do niej jak do głównej, a im dalej, tym szerzej, bo siatka jest tam rzadsza.
+    out.arm = 1e3;
+    for (const o of R.forks) {
+      const q = R.armOf(o); if (x < q.x0 - 30 || x > q.x1 + 30) continue;
+      let e = Infinity, k = 0; for (let i = 0; i < q.n; i += 2) { const dx = q.x[i] - x, dz = q.z[i] - z, v = dx * dx + dz * dz; if (v < e) { e = v; k = i; } }
+      e = Math.sqrt(e); out.arm = Math.min(out.arm, e);
+      if (d > 4) y = lerp(y, q.y[k] - 0.12 - Math.min(1.1, d * 0.007) - 0.5 * (1 - smooth(ROAD + 0.4, ROAD + 3 + d * 0.1, e)), (1 - smooth(7, 13 + d * 0.38, e)) * smooth(4, 9, d) * (1 - smooth(q.n - 14, q.n - 2, k)));
     }
     out.y = y; out.d = d; out.s = s; out.side = side; out.roadY = roadY;
     return out;
@@ -548,7 +606,7 @@ export class World {
       { ch, index, run: () => this.#heights(ch, 0, half) }, { ch, index, run: () => this.#heights(ch, half, ROWS + 3) },
       { ch, index, run: () => this.#land(ch) }, { ch, index, run: () => this.#road(ch) },
       { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) }, ...(this.look.city ? [{ ch, index, run: () => { this.#walk(ch); this.#rows(ch); } }] : []),
-      { ch, index, run: () => { this.#extras(ch); ch.ready = true; ch.group.visible = true; } },
+      { ch, index, run: () => { this.#extras(ch); ch.ready = true; ch.group.visible = !(this.old.size && index >= this.edge); } },
     );
   }
 
@@ -749,6 +807,8 @@ export class World {
         if (clump && noise2(wx / 46, wz / 46, seed) < clump * 1.15 - 0.62) continue;
         this.ground(wx, wz, s, g);
         if (g.river < (SMALL.has(kind) ? 1.5 : 7) && kind !== 'boat') continue;
+        if (g.arm < Math.max(near * 0.93, 5)) continue; // na bocznej drodze nic nie rośnie
+        if (!SMALL.has(kind) && this.#wedge(wx, wz, s, p.z)) continue; // przed drogowskazem nic go nie zasłania
         if (g.d < near * 0.93) continue; // droga zakręca i jest tu bliżej, niż się wydaje
         const top = this.#surface(ch, wx, wz);
         if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) continue; // na stromym nasypie kępa lasu wisiałaby w powietrzu
@@ -776,6 +836,11 @@ export class World {
   #built(x, z, s, d) {
     return this.route.sights.some(q => (q.side ? Math.hypot(x - q.x, z - q.z) < SIGHTS[q.type].size + 2 : SIGHTS[q.type].any ? d < 170 && Math.abs((x - q.x) * q.cos + (z - q.z) * q.sin) < SIGHTS[q.type].any : d < 19 && Math.abs(s - q.s) < q.len / 2 + 7));
   }
+  /** Klin między dwiema drogami od rozjazdu do drogowskazu. */
+  #wedge(x, z, s, mid) {
+    const { route } = this, f = route.forks.find(q => s > q.s && s < q.s + 60); if (!f) return false;
+    const q = route.armOf(f), k = clamp(Math.round((s - q.s0) / 4), 0, q.n - 1); return (z - mid) * (z - q.z[k]) < 0;
+  }
   #cheered(s) { return this.markers.some(m => CROWD[m.kind] && s > m.s + CROWD[m.kind][0] - 5 && s < m.s + CROWD[m.kind][1] + 5); }
   /** Słupki co 24 m, a na zakrętach i nad skarpą stalowe bariery i tablice ze strzałkami. */
   #roadside(ch) {
@@ -784,6 +849,7 @@ export class World {
     if (look.city) { for (const kind of ['post', 'rail', 'bend']) this.#seal(ch, kind, 0); return; }
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), beside = (s, d) => { route.at(s, p); return [p.x - Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d]; };
     for (let k = Math.floor(a / 24); k * 24 < b; k++) {
+      if (route.forks.some(f => k * 24 > f.s - 30 && k * 24 < f.s + 66)) continue; // wylot drugiej drogi jest wolny
       const s0 = k * 24, mid = s0 + 12, bend = (route.at(mid + 14).heading - route.at(mid - 14).heading) / 28, outer = bend > 0 ? -1 : 1;
       if (route.rivers.some(q => Math.abs(q.s - mid) < q.span + 8) || route.sights.some(q => q.type === 'galeria' && Math.abs(q.s - mid) < q.len / 2 + 6)) continue;
       for (const side of [-1, 1]) {
@@ -965,6 +1031,8 @@ export class World {
       if (i < at - BEHIND || i > at + this.ahead) { this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch); this.#release(ch); }
     }
     for (let i = Math.max(1, at - BEHIND); i <= Math.min(last - 1, at + this.ahead); i++) if (!this.chunks.has(i)) { this.#start(i); break; }
+    if (this.old.size) { let all = true; for (let i = Math.max(1, at - BEHIND, this.edge); i <= Math.min(last - 1, at + this.ahead); i++) if (!this.chunks.get(i)?.ready) { all = false; break; } if (all) this.#swap(); }
+    else if (this.route.forks.length) { const s = this.route.sAtX(focus.x), f = this.route.forks.find(q => q.s > s - 330) ?? null; if (f !== this.forkOf) this.#junction(f); }
     this.#shine(camera, focus, time);
     this.movers = this.movers.filter(m => m.parent);
     for (const m of this.movers) {

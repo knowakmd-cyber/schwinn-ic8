@@ -1,11 +1,12 @@
 // Generator tras. Ta sama specyfikacja {seed, kind, km, biome, steep} zawsze daje tę samą trasę,
 // więc można ją zapisać jako krótki klucz i ścigać się na niej ze swoim rekordem.
 
-import { clamp, hash, lerp, noise2, rng } from './util.js';
+import { clamp, hash, lerp, noise2, rng, smooth } from './util.js';
 import { estimateTime, FLAT } from './physics.js';
 import { SURFACES, figures, planSectors, planViews } from './plan.js';
 import { OWNER_NAMES, PLACE_NAMES, isCity } from './miasta.js';
 import { SECTIONS, ascent, climbById } from './gory.js';
+import { forkPlan, splitSeed, turned } from './rozjazdy.js';
 
 export const KINDS = {
   plaska: { name: 'Płasko', hint: 'szybko i równo' },
@@ -69,6 +70,7 @@ const CLIMBS = ['Diabelski Garb', 'Kozia Ściana', 'Wilczy Próg', 'Babia Zmarsz
 const SPRINTS = ['Kurza Stopka', 'Przy Młynie', 'Szybka Prosta', 'Zajęcza Miedza', 'Stary Most', 'Pod Lipami', 'Kamień Milowy', 'Błędne Koło'];
 
 const DS = 4;       // odstęp próbek w metrach
+const SPREAD = 0.36; // o ile radianów rozchodzi się każda z dróg na rozjeździe
 const PRE = 480;    // droga przed startem
 const POST = 1600;  // droga za metą
 
@@ -115,8 +117,11 @@ export class Route {
   constructor(spec) {
     this.spec = spec;
     this.key = routeKey(spec);
-    this.seed = hash(`${spec.seed}/${spec.kind}/${spec.biome}`);
-    this.length = Math.round(spec.km * 1000);
+    // Trasa z rozjazdami ma jedno ziarno niezależnie od wyborów, więc droga przed rozjazdem się nie zmienia.
+    const plan = spec.kind === 'rozjazdy' ? forkPlan(spec) : null;
+    this.seed = hash(`${plan ? splitSeed(spec.seed).base : spec.seed}/${spec.kind}/${spec.biome}`);
+    this.length = plan ? plan.length : Math.round(spec.km * 1000);
+    this.forks = plan ? plan.forks : [];
     this.biome = spec.biome;
     this.rich = (spec.v ?? 1) >= 2 || !['plaska', 'pagorki', 'gory'].includes(spec.kind);
     this.sectors = []; this.rivers = []; this.sights = []; this.scenes = []; this.aura = 'dzien';
@@ -125,7 +130,7 @@ export class Route {
 
     this.climb = spec.kind === 'szczyt' ? climbById(spec.seed) : null; // słynny podjazd z gory.js
     if (this.climb) this.name = this.climb.name;
-    const parts = this.climb ? ascent(this.climb, this.length, spec.steep) : this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
+    const parts = plan ? plan.parts : this.climb ? ascent(this.climb, this.length, spec.steep) : this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
     this.#buildProfile(parts, spec);
     if (this.rich) this.#windingPath(parts); else this.#buildPath();
     this.#findSegments(parts, r);
@@ -170,7 +175,7 @@ export class Route {
     this.Y = new Float64Array(n);
     let low = Infinity;
     for (let i = 1; i < n; i++) this.Y[i] = this.Y[i - 1] + this.G[i] * DS;
-    for (let i = 0; i < n; i++) low = Math.min(low, this.Y[i]);
+    if (this.forks.length) low = 0; else for (let i = 0; i < n; i++) low = Math.min(low, this.Y[i]);
     this.ascent = 0;
     this.top = 0;
     for (let i = 0; i < n; i++) {
@@ -217,7 +222,7 @@ export class Route {
   /** Droga z zakosami na podjazdach i krętymi odcinkami tam, gdzie zaplanowały je figury. */
   #windingPath(parts) {
     const n = this.n, { kind, biome } = this.spec, city = biome === 'miasto' || isCity(biome) ? 0.6 : 1;
-    const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85, szczyt: 0.75 }[kind] * city;
+    const twist = { plaska: 0.66, pagorki: 0.85, gory: 0.75, scianki: 0.8, serpentyny: 0.7, wyprawa: 0.85, szczyt: 0.75, rozjazdy: 0.75 }[kind] * city;
     const mask = turn => {
       const a = new Float64Array(n);
       for (const p of parts) if (p.turn === turn) for (let i = Math.ceil((p.s0 + PRE) / DS); i * DS < p.s1 + PRE; i++) a[i] = 1;
@@ -225,7 +230,7 @@ export class Route {
     };
     const wije = mask('wije'), zakosy = mask('zakosy'), start = PRE, meta = PRE + this.length;
     this.X = new Float64Array(n); this.Z = new Float64Array(n); this.T = new Float64Array(n);
-    let phase = 0, bends = 0;
+    let phase = 0, bends = 0; const V = this.V = new Float64Array(n); // V: o ile droga odchyla się na rozjeździe
     for (let i = 0; i < n; i++) {
       const s = i * DS, W = wije[i], K = zakosy[i], steep = clamp((this.G[i] - 0.035) / 0.02, 0, 1) * (1 - Math.max(W, K));
       // Zakosy różnej długości: raz ciasno, raz długa prosta do następnej agrafki.
@@ -239,9 +244,11 @@ export class Route {
       const fromStart = Math.abs(s - start), toMeta = Math.abs(s - meta);
       if (fromStart < 160) t *= fromStart / 160;
       if (toMeta < 200) t *= lerp(0.3, 1, toMeta / 200);
+      for (const f of this.forks) { const d = s - PRE - f.s; if (d < -180 || d > 420) continue; t *= d < 0 ? -d / 180 : smooth(110, 420, d); if (d > 0) V[i] = (f.side === 'L' ? -1 : 1) * SPREAD * smooth(0, 44, d) * (1 - smooth(230, 400, d)); }
       this.T[i] = t;
     }
-    for (let pass = 0; pass < 3; pass++) for (let i = 4; i < n - 4; i++) this.T[i] = (this.T[i - 4] + this.T[i - 2] + this.T[i] + this.T[i + 2] + this.T[i + 4]) / 5;
+    for (const A of this.forks.length ? [this.T, V] : [this.T]) for (let pass = 0; pass < 3; pass++) for (let i = 4; i < n - 4; i++) A[i] = (A[i - 4] + A[i - 2] + A[i] + A[i + 2] + A[i + 4]) / 5;
+    for (let i = 0; this.forks.length && i < n; i++) this.T[i] = clamp(this.T[i] + V[i], -1.05, 1.05);
     for (let i = 1; i < n; i++) {
       const t = (this.T[i] + this.T[i - 1]) / 2;
       this.X[i] = this.X[i - 1] + Math.cos(t) * DS;
@@ -266,7 +273,7 @@ export class Route {
       for (const { s0, s1 } of groups.values()) {
         const len = s1 - s0, gain = this.heightAt(s1) - this.heightAt(s0);
         if (len < 190 || gain < 10) continue;
-        this.climbs.push({ type: 'podjazd', s0, s1, gain: Math.round(gain), grade: gain / len, name: climbNames[this.climbs.length % climbNames.length], ...(len < 480 ? { goal: [0.85, 1.03, 1.2] } : {}) });
+        this.climbs.push({ type: 'podjazd', s0, s1, gain: Math.round(gain), grade: gain / len, name: this.forks.length ? CLIMBS[hash(`${this.seed}/${Math.round(s0)}`) % CLIMBS.length] : climbNames[this.climbs.length % climbNames.length], ...(len < 480 ? { goal: [0.85, 1.03, 1.2] } : {}) });
       }
     }
     for (const p of parts) {
@@ -283,7 +290,7 @@ export class Route {
     for (const p of parts) {
       if (p.type !== 'plasko' || p.turn || p.len < 420 || this.sprints.length >= limit) continue;
       const s0 = p.s0 + (p.len - 200) / 2;
-      if (s0 < 700 || s0 - last < 1400 || s0 + 200 > this.length - 250) continue;
+      if (s0 < 700 || s0 - last < 1400 || s0 + 200 > this.length - 250 || this.forks.some(f => s0 > f.s - 640 && s0 < f.s + 420)) continue;
       this.sprints.push({ type: 'sprint', s0, s1: s0 + 200, name: sprintNames[this.sprints.length % sprintNames.length] });
       last = s0;
     }
@@ -308,12 +315,12 @@ export class Route {
   #planTasks(parts, r) {
     const radars = [];
     for (const p of parts) {
-      if (p.type !== 'zjazd' || p.len < 320 || p.grade > -0.03 || p.s0 < 500 || p.s0 > this.length - 700) continue;
+      if (p.type !== 'zjazd' || p.len < 320 || p.grade > -0.03 || p.s0 < 500 || p.s0 > this.length - 700 || this.forks.some(f => p.s0 > f.s - 900 && p.s0 < f.s)) continue;
       if (radars.length && p.s0 - radars.at(-1).s0 < 2200) continue;
       const s0 = Math.round(p.s0 + 30);
       radars.push({ type: 'radar', s0, s1: Math.round(Math.min(s0 + 420, p.s1 - 20)) });
     }
-    const busy = [...this.sprints.map(p => [p.s0 - 350, p.s1 + 120]), ...this.climbs.map(c => [c.s0 - 200, c.s0 + 250]), ...this.sectors.map(q => [q.s0 - 330, q.s1 + 60]), ...radars.map(q => [q.s0 - 520, q.s1 + 120])];
+    const busy = [...this.sprints.map(p => [p.s0 - 350, p.s1 + 120]), ...this.climbs.map(c => [c.s0 - 200, c.s0 + 250]), ...this.sectors.map(q => [q.s0 - 330, q.s1 + 60]), ...radars.map(q => [q.s0 - 520, q.s1 + 120]), ...this.forks.map(f => [f.s - 800, f.s + 160])];
     const flat = r.shuffle(['zajac', 'mlynek', 'kontra', 'zrywy', 'rowno', 'zajac']), hill = r.shuffle(['zajac', 'rowno']);
     let s = r.range(550, 750), i = 0, k = 0;
     this.events = radars;
@@ -332,6 +339,20 @@ export class Route {
   crrAt(s) { const q = this.sectors.length ? this.sectorAt(s) : null; return q ? FLAT.crr * SURFACES[q.surface].crr : FLAT.crr; }
   /** W treningu liczy się tylko zadana moc, więc droga jest gładka i bez premii. */
   plain() { this.sprints = []; this.climbs = []; this.sectors = []; this.events = []; }
+
+  /** Druga droga na rozjeździe: ten sam początek, a potem skręt w przeciwną stronę. Punkty co 4 m. */
+  armOf(f) {
+    if (f.arm) return f.arm;
+    const i0 = Math.floor((PRE + f.s) / DS), n = 82, x = [this.X[i0]], z = [this.Z[i0]], y = [this.Y[i0]], t = [this.T[i0]], T = i => clamp(this.T[i] - 2 * this.V[i], -1.05, 1.05);
+    for (let k = 1; k < n; k++) { const i = i0 + k, a = (T(i) + T(i - 1)) / 2; x.push(x[k - 1] + Math.cos(a) * DS); z.push(z[k - 1] + Math.sin(a) * DS); y.push(this.Y[i]); t.push(T(i)); }
+    return (f.arm = { n, x, z, y, t, s0: i0 * DS - PRE, x0: x[0], x1: x[n - 1] });
+  }
+  /** Zmiana drogi w trakcie jazdy. Wszystko przed rozjazdem zostaje, jak było. */
+  turn(f, side) {
+    const next = getRoute(turned(this.spec, f.no, side)), at = q => q.s0 ?? q.s, lists = {}, { name, aura } = this;
+    for (const k of ['sprints', 'climbs', 'sectors', 'events', 'rivers', 'sights', 'scenes', 'forks']) lists[k] = [...this[k].filter(q => at(q) < f.s - 1), ...next[k].filter(q => at(q) >= f.s - 1)];
+    Object.assign(this, next, lists, { name, aura });
+  }
 
   #index(s) { return clamp((s + PRE) / DS, 0, this.n - 1.001); }
   #read(array, s) { const f = this.#index(s), i = Math.floor(f); return lerp(array[i], array[i + 1], f - i); }

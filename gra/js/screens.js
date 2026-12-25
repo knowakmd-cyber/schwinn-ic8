@@ -4,10 +4,11 @@ import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from
 import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
-import { PART_SLOTS, wattsOf } from './czesci.js';
+import { PART_SLOTS, SPECIAL, fullyBuilt, topSlots, wattsOf } from './czesci.js';
 import { SURFACES, highlights } from './plan.js';
 import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
 import { album, postcards } from './pocztowki.js';
+import { gallery, photoGrid, viewer } from './zdjecia.js';
 import { auraName } from './look.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
@@ -221,9 +222,9 @@ export function league(app) {
 let tab = 'kalendarz';
 export function progress(app, open) {
   if (open) tab = open;
-  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['album', 'Pocztówki'], ['jazdy', 'Jazdy']];
+  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['album', 'Pocztówki'], ['zdjecia', 'Zdjęcia'], ['jazdy', 'Jazdy']];
   const { p } = app;
-  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : rides(app);
+  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : tab === 'zdjecia' ? gallery(app.album()) : rides(app);
   return sheet(app, 'Postęp', h('div.opts', tabs.map(([id, name]) => h(`button.btn${id === tab ? '.main' : ''}`, { 'aria-pressed': String(id === tab), onclick: () => app.show('progress', id) }, name))), body);
 }
 const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', reczne: 'Wpisane ręcznie' };
@@ -311,7 +312,7 @@ const ROOMS = [{ id: 'postac', name: 'Postać' }, { id: 'jersey', name: 'Koszulk
 const TRIALS = [['10 km po płaskim', 10000, 0, 1, 'na 10 km płaskiego'], ['5 km podjazdu 6%', 5000, 0.06, 1, 'na 5 km podjazdu'], ['1 km po bruku', 1000, 0, SURFACES.bruk.crr, 'na 1 km bruku']], PACE = 0.75;
 /** Czasy tej osoby na odcinkach próbnych z danymi częściami. Liczy je ta sama fizyka co jazdę. */
 export const trial = (p, kit) => { const body = P.bodyOf(p, kit); return TRIALS.map(([, m, grade, road]) => m / steadySpeed(p.ftp * PACE, grade, { ...body, crr: rolling(FLAT.crr * road, body) })); };
-const traits = i => { const w = wattsOf(i); return [w ? `${w > 0 ? 'oszczędza' : 'kosztuje'} ${Math.abs(w)} W` : '', i.kg ? `${i.kg > 0 ? '+' : '−'}${num(Math.abs(i.kg) * 1000)} g` : '', i.rough ? 'lekko po bruku' : '', i.calm ? 'Rytm trzyma dłużej' : ''].filter(Boolean).join(', ') || 'część startowa'; };
+const traits = i => { const w = wattsOf(i); return [w ? `${w > 0 ? 'oszczędza' : 'kosztuje'} ${Math.abs(w)} W` : '', i.kg ? `${i.kg > 0 ? '+' : '−'}${num(Math.abs(i.kg) * 1000)} g` : '', i.rough ? 'lekko po bruku' : '', i.calm ? 'Rytm trzyma dłużej' : '', i.boost ? 'dopalacze działają o połowę dłużej' : ''].filter(Boolean).join(', ') || 'część startowa'; };
 /** Po lewej kolarz w 3D, po prawej szafa. Każde dotknięcie od razu przebiera model. Rzeczy, których jeszcze nie ma, można przymierzyć. want: rzecz, od której zacząć. */
 export function garage(app, want = null) {
   const { p } = app, tried = {}, coins = h('span'), plate = h('div.przymiarka', { hidden: true, role: 'status' }), drawer = h('div.szafa');
@@ -339,14 +340,21 @@ export function garage(app, want = null) {
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
     options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
   const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
-  const from = i => (i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
+  const from = i => (i.full ? 'za najlepszą część każdego rodzaju' : i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
   const mounted = slot => PART_SLOTS.some(s => s.id === slot);
+  /** Rower specjalny: ile z ośmiu najlepszych części już jest. Dotknięcie pokazuje go na modelu. */
+  const special = () => {
+    const done = topSlots(p.owned), left = PART_SLOTS.filter(s => !done.includes(s)), own = p.owned.includes(SPECIAL.id);
+    const see = () => { part = SPECIAL.slot; if (own) { delete tried[part]; P.buyOrWear(p, SPECIAL.id); app.save(); } else tried[part] = SPECIAL.id; drawer.scrollTop = 0; redraw(part); };
+    return h('button.specjalny', { onclick: see }, h('b', `Rower specjalny: ${SPECIAL.name}`), h('span.osiem', { 'aria-hidden': 'true' }, PART_SLOTS.map(s => h(`i${done.includes(s) ? '.jest' : ''}`))),
+      h('small', own ? (p.kit[SPECIAL.slot] === SPECIAL.id ? 'Komplet ulepszeń, jedziesz na nim.' : 'Komplet ulepszeń. Dotknij, żeby na niego wsiąść.') : left.length ? `Części z gwiazdką: ${done.length} z ${PART_SLOTS.length}. ${left.length > 4 ? 'Komplet odblokuje świecący rower z najszybszą ramą. Dotknij, żeby go zobaczyć.' : `Brakuje: ${left.map(s => s.name.toLowerCase()).join(', ')}.`}` : 'Masz komplet. Dotknij i odbierz.'));
+  };
   /** Warsztat: rodzaj części, części do wyboru i czasy, które z nich wynikają. */
   const works = () => {
     const now = trial(p, p.kit), next = trial(p, { ...p.kit, ...tried }), was = P.bodyOf(p).bike, bike = P.bodyOf(p, { ...p.kit, ...tried }).bike, start = trial(p, null), all = Math.round(start[0] - next[0]);
     const change = (d, good, bad, unit) => (Math.abs(d) < (unit === 's' ? 0.5 : 0.005) ? null : h(`em${d < 0 ? '.lepiej' : '.gorzej'}`, `${num(Math.abs(d), unit === 's' ? 0 : 2)} ${unit} ${d < 0 ? good : bad}`));
     return h('div.stack', h('div.opts.czesci', { role: 'group', 'aria-label': 'Część roweru' }, PART_SLOTS.map(s => h('button.opt', { 'aria-pressed': String(s.id === part), onclick: () => { part = s.id; redraw(part); } }, s.name))),
-      shelf(part),
+      shelf(part), special(),
       h('div.sec', h('h2', 'Co daje ten rower'), h('dl.proby', h('div', h('dt', 'Waga roweru'), h('dd', `${num(bike, 2)} kg`), change(bike - was, 'lżej', 'ciężej', 'kg')), TRIALS.map(([name], k) => h('div', h('dt', name), h('dd', clock(next[k])), change(next[k] - now[k], 'szybciej', 'wolniej', 's')))),
         h('p', `Czasy przy Twojej spokojnej mocy, ${num(p.ftp * PACE)} W. Oszczędność w watach dotyczy 35 km/h i porównania z częścią startową. ${all > 0 ? `Na rowerze startowym 10 km trwałoby ${all} s dłużej.` : 'Części działają w każdej jeździe, a rywale zostają na swoich rowerach.'}${p.totals.saved ? ` Na trasach części dały Ci już ${clock(p.totals.saved)}.` : ''}`)));
   };
@@ -354,7 +362,7 @@ export function garage(app, want = null) {
     h(mounted(slot) ? 'div.shop.regal' : 'div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
       const { own, locked } = state(i), fitting = tried[slot] === i.id, on = p.kit[slot] === i.id;
       return h(`button.item${fitting ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? fitting : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
-        ...(mounted(slot) ? [h('b', i.name), h('span', i.note), h('span.cechy', traits(i))] : [h(`span.swatch${i.design === 4 ? '.grochy' : ''}`, { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.trophy ? 'wygrana, odbierz' : i.stars ? 'prezent, odbierz' : price(i)));
+        ...(mounted(slot) ? [h('b', i.name, i.top ? icon('gwiazda') : null), h('span', i.note), h('span.cechy', traits(i))] : [h(`span.swatch${i.design === 4 ? '.grochy' : ''}`, { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.trophy ? 'wygrana, odbierz' : i.full ? 'komplet, odbierz' : i.stars ? 'prezent, odbierz' : price(i)));
     })));
   /** Co zmieni się w jeździe po założeniu części. */
   const gains = i => {
@@ -365,9 +373,14 @@ export function garage(app, want = null) {
   const label = () => {
     const i = tried[slotNow()] && P.shopItem(tried[slotNow()]); plate.hidden = !i; view.classList.toggle('mierzy', Boolean(i));
     if (!i) return;
-    const { locked, short } = state(i), away = P.lacking(p, i).rides, saving = p.wish === i.id, buy = () => { if (!P.buyOrWear(p, i.id)) return; delete tried[i.slot]; app.audio.medal(2); app.save(); redraw(i.slot); };
-    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.trophy ? 'Zdobyta w wyścigu wieloetapowym.' : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
-      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars || i.trophy ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
+    const { locked, short } = state(i), away = P.lacking(p, i).rides, saving = p.wish === i.id, buy = () => {
+      const before = fullyBuilt(p.owned);
+      if (!P.buyOrWear(p, i.id)) return;
+      delete tried[i.slot]; app.audio.medal(i.full ? 3 : 2); app.save(); redraw(i.slot);
+      if (!before && fullyBuilt(p.owned) && !p.owned.includes(SPECIAL.id)) dialog('Pełne ulepszenie!', h('p', `Masz najlepszą część każdego rodzaju, więc rower specjalny ${SPECIAL.name} jest Twój.`), [['Później'], ['Zobacz', () => { part = SPECIAL.slot; room = 'warsztat'; tried[part] = SPECIAL.id; redraw(part); }, 'main']]);
+    };
+    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.full ? 'Nagroda za pełne ulepszenie czeka.' : i.trophy ? 'Zdobyta w wyścigu wieloetapowym.' : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
+      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars || i.trophy || i.full ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
   };
   redraw(); if (first) model.look(slotNow());
   const page = sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), coins), view, drawer);
@@ -397,11 +410,12 @@ export function settings(app) {
     h('div.stack',
       options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),
       options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
+      options('Fotograf na trasie', yes, S.photos, v => { S.photos = v; redo(); }),
       options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }, { id: 'max', name: 'Najładniej', note: 'dla mocnych urządzeń' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
       h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')),
       h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
-      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', 'Kopia obejmuje wszystkie osoby i szczegóły jazd. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
+      h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', 'Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
       h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
         app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki tej osoby. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
 }
@@ -432,6 +446,14 @@ export function summary(app, out, { recovered = false } = {}) {
   }
   if (top) win(pin('szczyt', top.total ? 5 : 2), top.total ? `${top.info.name}, ${top.scale}%` : `${top.info.name}: ${Math.floor(top.share * 100)}% drogi`, top.total ? `${top.month ? 'Podjazd miesiąca, podwójna nagroda' : top.first ? 'Pierwszy raz w tej skali' : 'Kolejny raz na szczycie'}. Łączny czas ${clock(top.total)}, dukaty +${num(top.coins)}.` : `Do szczytu zostało ${num(top.left, 1)} km. Następnym razem ruszysz z tego miejsca.`);
   if (top?.opens) win(pin('strzalka', 6), 'Odblokowana skala 125%', `Dla tych, którym ${top.info.name} to za mało`);
+  if (out.course) {
+    const c = out.course; win(medal(c.medal), `${c.info.name} tor: ${num(c.score)} pkt`, c.medal === 3 ? 'Złoto na torze tygodnia' : `Do ${['brązu', 'srebra', 'złota'][c.medal]} zabrakło ${num(c.marks[c.medal] - c.score)} pkt`);
+    if (c.record) win(pin('strzalka', 5), 'Rekord toru w tym tygodniu', `Poprzednio ${num(c.before)} pkt`);
+    if (c.coins) win(pin('moneta', 3), `Nagroda za medal: ${count(c.coins, 'dukat', 'dukaty', 'dukatów')}`, 'Za każdy wyższy medal w tygodniu jest następna');
+    if (c.jumps) win(pin('stozek', 4), `Najdłuższy skok: ${num(c.far, 1)} m`, `Skoki: ${c.jumps}, zderzenia: ${c.hits}`);
+    if (c.opens) win(pin('kompas', 5), `Otwarty nowy tor: ${c.opens.name.toLowerCase()}`, c.opens.note);
+  }
+  if (result.forks?.turns) { const { roads, hard, paid, turns } = result.forks; win(pin('rozjazd', hard === turns ? 3 : 4), roads.map(q => q.name).join(', '), `${hard ? `Trudniejsza droga: ${hard} z ${turns}` : 'Same łagodne drogi'}${paid ? `, nagrody: ${count(paid, 'dukat', 'dukaty', 'dukatów')}` : ''}`); }
   if (result.group?.along >= 60) win(pin('grupa', result.group.bonus >= 2 ? 5 : result.group.bonus > 1.3 ? 4 : 2), `W grupie ${num(result.group.along / 60)} min`, `Premia doszła do ×${num(result.group.bonus, 1)}, z drogi ${count(result.group.coins, 'dukat', 'dukaty', 'dukatów')}`);
   if (result.beaten) win(pin('duch', result.beaten > 2 ? 5 : 3), `Pokonane duchy: ${result.beaten}`, 'Na sprintach i podjazdach tej trasy');
   if (result.saved >= 2) win(pin('klucz', 4), `Rower dał Ci ${num(result.saved)} s`, 'Tyle dłużej trwałaby ta trasa na rowerze startowym');
@@ -442,23 +464,29 @@ export function summary(app, out, { recovered = false } = {}) {
   for (const m of result.medals) if (m.medal) { const key = `${m.name}/${m.medal}`, g = groups.get(key) ?? { ...m, times: 0 }; g.times++; groups.set(key, g); }
   for (const m of [...groups.values()].sort((a, b) => b.medal - a.medal).slice(0, 6)) win(medal(m.medal), `${m.name}${m.times > 1 ? ` × ${m.times}` : ''}`, `${MEDALS[m.medal]}${m.times > 1 ? '' : m.watts ? `, ${num(m.watts)} W` : m.kmh ? `, ${num(m.kmh, 1)} km/h` : ''}`);
 
-  const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? (top ? 'Szczyt zdobyty!' : 'Meta!') : 'Jazda zapisana';
+  const title = recovered ? 'Odzyskana jazda' : result.place ? (result.place === 1 ? 'Wygrana!' : `${result.place}. miejsce`) : result.reason === 'test' && out.ftp ? `Twoje FTP: ${num(p.ftp)} W` : result.reason === 'trening' ? ['', 'Trening zrobiony', 'Dobry trening', 'Trening w punkt'][out.stars ?? 1] : result.complete ? (top ? 'Szczyt zdobyty!' : out.course ? 'Tor ukończony!' : 'Meta!') : 'Jazda zapisana';
   const next = out.level, bar = h('i', { style: { transform: `scaleX(${out.level.level > out.levelBefore ? 0 : clamp((next.into - out.xp.reduce((a, x) => a + x.value, 0)) / next.need, 0, 1)})` } });
   setTimeout(() => { bar.style.transform = `scaleX(${next.into / next.need})`; }, 350);
   const trace = powerTrace(result.samples, result.plan), parts = partsTable(result);
   const again = () => app.startRide(app.last), shopping = out.wish ? (out.wish.left ? null : out.wish.item) : out.reach;
   return h('section.sum',
-    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
+    h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group && !result.course && !result.forks ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
     wins.length ? h('div.wins', wins) : null,
+    out.shots?.length ? shotsBox(out.shots) : null,
     out.postcards.length ? h('div.sec', h('h2', out.postcards.length > 1 ? 'Nowe pocztówki' : 'Nowa pocztówka'), postcards(app, out.postcards)) : null,
     h('div.cols',
       result.order?.length ? h('div.sec', h('h2', 'Kolejność na mecie'), h('table', h('tbody', result.order.map((o, i) => h(`tr${o.id === 'ja' ? '.me' : ''}`, h('td', `${i + 1}.`), h('td', o.id === 'ja' ? p.name || 'Ty' : o.name), h('td.r', i ? `+${clock(o.time - result.order[0].time)}` : clock(o.time))))))) : null,
       parts ? h('div.sec', h('h2', 'Odcinek po odcinku'), h('p', partsLine(result)), parts) : null,
       trace ? h('div.sec', h('h2', 'Moc podczas jazdy'), trace) : null));
+}
+/** Zdjęcia z tej jazdy, od pierwszego. */
+function shotsBox(list) {
+  const box = h('div.sec'), draw = () => box.replaceChildren(...(list.length ? [h('h2', list.length > 1 ? 'Zdjęcia z jazdy' : 'Zdjęcie z jazdy'), photoGrid(list, (l, i) => viewer(l, i, draw))] : []));
+  draw(); return box;
 }
 function lead(p, out) {
   const near = P.closestBadges(p, 1)[0], left = p.goal - P.ridesInWeek(p).filter(P.countsForGoal).length;
