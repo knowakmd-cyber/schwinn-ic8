@@ -1,0 +1,7 @@
+{
+  "name": "szprycha-zapis",
+  "private": true,
+  "type": "module",
+  "description": "Zapis osiągów gry Szprycha na własnym koncie Cloudflare",
+  "scripts": { "deploy": "npx --yes wrangler@4 deploy" }
+}
