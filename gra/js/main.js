@@ -5,7 +5,7 @@ import { Strap } from './opaska.js';
 import { Stage } from './stage.js';
 import { Hud } from './hud.js';
 import { Ride } from './ride.js';
-import { DemoRider, sampleProfile } from './demo.js';
+import { DemoRider, demoProfile } from './demo.js';
 import { audio } from './audio.js';
 import { Route, getRoute } from './route.js';
 import { climbById, climbSpec, reached } from './gory.js';
@@ -53,7 +53,7 @@ const app = {
 
   save() {
     this.applySettings();
-    if (this.demo) return;
+    if (this.demo) return P.saveDemo(this.p);
     try { P.save(this.p); this.full = false; cloud.touch(); } catch (e) {
       console.error(e);
       if (this.full) return;
@@ -86,9 +86,9 @@ const app = {
   // ---------- osoby ----------
   /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
   enter(id) {
+    if (this.demo) this.dropDemo();
     P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; this.strapAsked = false; S.forget();
-    if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
-    this.applySettings();
+    this.matchQuality(); this.applySettings();
     // Odzyskana jazda należy do dnia i tygodnia ligi, w którym się odbyła, więc wchodzi przed rozliczeniem tygodnia.
     const lost = P.takePending(); let out = null;
     if (lost) try { out = this.close(lost); } catch (e) { console.error(e); }
@@ -112,7 +112,7 @@ const app = {
       try { debrief(this.p, ride, out, xp, now, this.others()); } catch (e) { console.error(e); out.coach = null; }
     });
   },
-  /** Pozostałe osoby z tego urządzenia. W pokazie nikogo nie pokazujemy. */
+  /** Pozostałe osoby z tego urządzenia. Demo nie ma z nimi nic wspólnego. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
   /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. Plan treningu wraca tam, skąd go otwarto. */
   back() {
@@ -175,7 +175,7 @@ const app = {
   },
   linkChip() {
     const { state } = this.link, on = state === 'on' ? '.on' : state === 'busy' ? '.busy' : '';
-    const text = this.demo ? 'Pokaz, zakończ' : state === 'on' ? 'Rower' : state === 'busy' ? 'Łączę…' : 'Połącz rower';
+    const text = this.demo ? 'Zakończ demo' : state === 'on' ? 'Rower' : state === 'busy' ? 'Łączę…' : 'Połącz rower';
     return h(`button.chip${on}`, { id: 'link', 'aria-label': state === 'on' && !this.demo ? 'Rower połączony' : null, onclick: () => (this.demo ? this.stopDemo() : state === 'on' ? S.dialog('Rower połączony', h('p', this.link.text), [['Zostaw', null, 'main'], ['Kalibruj opór', () => this.show('resistance')], ['Rozłącz', () => bike.disconnect()]]) : this.connect()) }, h('span.dot'), icon('bluetooth'), text);
   },
   setLink(link) {
@@ -198,7 +198,7 @@ const app = {
   async connect(options = {}) {
     audio.unlock();
     if (!Bike.supported) {
-      return S.dialog('Tu nie połączysz roweru', h('p', 'Ta przeglądarka nie obsługuje Bluetooth na stronach. Na tablecie otwórz grę w Chrome i sprawdź, czy adres zaczyna się od https.'), [['Rozumiem', null, 'main'], ['Zobacz pokaz', () => this.startDemo()]]);
+      return S.dialog('Tu nie połączysz roweru', h('p', 'Ta przeglądarka nie obsługuje Bluetooth na stronach. Na tablecie otwórz grę w Chrome i sprawdź, czy adres zaczyna się od https.'), [['Rozumiem', null, 'main'], ['Włącz demo', () => this.startDemo()]]);
     }
     if (this.connecting) return;
     this.connecting = true;
@@ -280,27 +280,38 @@ const app = {
     else if (state === 'on' && this.strapLost) { this.strapLost = false; this.hud.toast('Tętno wróciło', strap.name, { art: icon('serce', '#d7263d'), sec: 3 }); }
   },
 
-  // ---------- pokaz ----------
+  // ---------- użytkownik demo ----------
+  /** Osobny profil do prób: rower jedzie sam, a jazdy i zakupy zostają tylko w nim. */
   startDemo() {
     audio.unlock();
-    this.real = this.p; this.p = sampleProfile();
-    this.demo = new DemoRider({ ftp: this.p.ftp, view: () => (this.held ? null : this.ride) });
-    this.demo.addEventListener('data', e => this.feed(e.detail));
-    this.demo.connect();
-    this.link = { state: 'on', text: 'Pokaz' };
-    this.backdrop(); this.show('home');
-    S.dialog('Pokaz bez roweru', h('p', 'Jedzie za Ciebie komputer, a historia jazd jest przykładowa. Nic z pokazu nie trafi do Twojego profilu. Podczas jazdy przyciski − i + zmieniają siłę nóg.'), [['Pokaż mi grę', null, 'main']]);
+    if (this.ride || this.starting) return;
+    const saved = this.demo ? this.p : P.loadDemo();
+    if (!this.demo) {
+      this.real = this.p; this.p = saved ?? this.newDemo(); this.last = null; this.screen = ''; S.forget();
+      this.demo = new DemoRider({ ftp: this.p.ftp, view: () => (this.held ? null : this.ride) });
+      this.demo.addEventListener('data', e => this.feed(e.detail));
+      this.demo.connect();
+      this.link = { state: 'on', text: 'Demo' };
+      this.matchQuality();
+    }
+    this.from = null; this.backdrop(); this.show('home');
+    if (!saved) S.dialog('Użytkownik Demo', h('div.stack', h('p', 'Rower jedzie sam, a wszystko jest otwarte: krainy, tory, etapy i cały warsztat. Próbuj śmiało, bo nic stąd nie zmienia statystyk innych osób.'), h('p', 'Podczas jazdy − i + zmieniają siłę nóg, a przycisk „czas” przyspiesza jazdę.')), [['Zaczynamy', null, 'main']]);
   },
-  stopDemo() {
-    this.demo.disconnect(); this.demo = null; this.p = this.real; this.last = null;
-    this.link = this.bikeLink; // prawdziwy rower mógł być połączony przez cały pokaz
-    this.from = null; if (this.p) { this.applySettings(); this.backdrop(); } this.back();
+  newDemo() { const p = demoProfile(); p.settings.quality = this.stage.mode; return p; },
+  resetDemo() { P.clearDemo(); photos.clear(null).catch(() => {}); this.p = this.newDemo(); this.last = null; this.screen = ''; S.forget(); this.backdrop(); this.show('home'); },
+  /** Zamyka demo i oddaje miejsce osobie, która była przed nim. Ekran wybiera ten, kto to wywołał. */
+  dropDemo() {
+    this.save(); this.demo.disconnect(); this.demo = this.input = null; this.p = this.real; this.real = null; this.last = null; this.screen = ''; S.forget();
+    this.link = this.bikeLink; // prawdziwy rower mógł być połączony przez cały ten czas
+    if (this.p) this.matchQuality();
   },
+  stopDemo() { this.dropDemo(); this.from = null; if (this.p) this.backdrop(); this.back(); },
+  matchQuality() { if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality); },
 
   // ---------- jazda ----------
   feed(data) {
     this.input = data;
-    if (data.cadence > 0 || data.power > 0) this.movedAt = Date.now();
+    if ((data.cadence > 0 || data.power > 0) && (this.ride || !this.demo)) this.movedAt = Date.now();
     this.onInput?.(data);
     if (!this.ride) return this.beat();
     this.ride.setInput(data);
@@ -324,7 +335,7 @@ const app = {
     if (this.starting || this.ride) return;
     if (this.link.state !== 'on') {
       this.afterLink = () => this.startRide(cfg);
-      return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Zobacz pokaz', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]], () => { this.afterLink = null; });
+      return S.dialog('Najpierw połącz rower', h('p', 'Pokręć chwilę korbą, żeby konsola się obudziła, i wybierz rower z listy.'), [['Połącz rower', () => this.connect(), 'main'], ['Włącz demo', () => { this.afterLink = null; this.startDemo(); }], ['Wróć', () => { this.afterLink = null; }]], () => { this.afterLink = null; });
     }
     const { p } = this, rider = { ftp: p.ftp, ...P.bodyOf(p) }, opts = { mode: cfg.mode, rider }, extra = { body: current(p)?.battery };
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
@@ -372,6 +383,7 @@ const app = {
       extra.title = `Tor z przeszkodami, ${levelById(cfg.course).name.toLowerCase()}`;
     }
     if (spec.kind === 'rozjazdy') { opts.forks = { auto: Boolean(this.demo) }; extra.title = 'Droga z rozjazdami'; }
+    if (this.demo) this.demo.ftp = p.ftp;
     this.fullscreen(false);
     veil(true);
     await pause(60);
@@ -394,7 +406,7 @@ const app = {
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
     ride.on('meta', result => this.finish(result));
-    this.hud.open(ride, { demo: Boolean(this.demo), album: p.postcards, knob: Resistance.from(p.opor?.points) });
+    this.hud.open(ride, { demo: this.demo, album: p.postcards, knob: Resistance.from(p.opor?.points) });
     $('screen').replaceChildren(); this.screen = 'ride'; this.covered = this.inner = false; this.onInput = null;
     this.ride = ride; this.track();
     if (this.input) ride.setInput(this.input);
@@ -404,7 +416,7 @@ const app = {
     veil(false);
   },
   // ---------- zdjęcia ----------
-  /** Czyj album jest otwarty. W pokazie zdjęcia zostają tylko w pamięci gry. */
+  /** Czyj album jest otwarty. W demo zdjęcia zostają tylko w pamięci gry. */
   album() { return this.demo ? null : P.current(); },
   /** how: miejsce fotografa, a bez niego zdjęcie pokazuje to, co widać na ekranie, bez liczb. */
   snap(how = null, info = null) {
@@ -442,7 +454,7 @@ const app = {
   },
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
-  leave() { P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
+  leave() { if (!this.demo) P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
   endRide() { this.unpause(); this.ride = this.guide = this.lens = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); this.track(); },
 
   async finish(result) {
@@ -464,7 +476,7 @@ const app = {
   async exportBackup() {
     if (this.p) this.save();
     const all = await P.backup(this.demo ? null : this.p);
-    if (!all.people.length) return S.dialog('Nie ma jeszcze czego zapisać', h('p', 'Kopia obejmuje osoby zapisane na tym urządzeniu, a pokaz się nie zapisuje.'), [['Zamknij']]);
+    if (!all.people.length) return S.dialog('Nie ma jeszcze czego zapisać', h('p', 'Kopia obejmuje osoby zapisane na tym urządzeniu, a użytkownik Demo do niej nie wchodzi.'), [['Zamknij']]);
     download(`szprycha-kopia-${dayKey()}.json`, JSON.stringify(all), 'application/json');
   },
   async importBackup(file) {
@@ -485,7 +497,7 @@ const app = {
     [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
-  async erase() { cloud.forget(P.current()); await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
+  async erase() { if (this.demo) return; cloud.forget(P.current()); await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
 
   // ---------- ekran urządzenia ----------
   async fullscreen(toggle) {
@@ -542,16 +554,16 @@ function frame(now) {
   if (document.hidden) return;
   if (app.covered) return app.stage.salon?.tick(clamp(ms / 1000, 0.001, 0.1));
   app.stage.salon?.close();
-  const dt = clamp(ms / 1000, 0.001, 0.5), { ride, stage } = app;
+  const dt = clamp(ms / 1000, 0.001, 0.5), { ride, stage } = app, pace = app.demo?.pace ?? 1;
   if (ride) {
     // Po przycięciu obrazu fizyka nadrabia w krótkich krokach.
-    if (!app.held) for (let left = dt; left > 1e-4 && app.ride; left -= 0.05) ride.step(Math.min(left, 0.05));
+    if (!app.held) for (let left = dt * pace; left > 1e-4 && app.ride; left -= 0.05) ride.step(Math.min(left, 0.05));
     if (!app.ride) return;
-    const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5));
+    const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5) * pace);
     if (tip) app.hud.coach(tip);
-    stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt, 0.1));
+    stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt * pace, 0.1));
     app.hud.update(dt, stage);
-    if (!app.held) app.lens?.tick(Math.min(dt, 0.1));
+    if (!app.held) app.lens?.tick(Math.min(dt, 0.1) * pace);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
   if (ride || !halina()?.spare) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
@@ -568,7 +580,8 @@ function begin() {
   }
   app.hud = new Hud($('hud'), $('labels'), $('toasts'), {
     audio, camera: () => app.hud.toast('Kamera', app.stage.nextCamera(), { sec: 1.6 }), pause: () => app.pause(), photo: () => app.snap(), celebrate: () => app.stage.celebrate(app.ride.me.s + 9),
-    effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg w pokazie', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
+    effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
+    pace: () => { const d = app.demo; d.pace = d.pace >= 4 ? 1 : d.pace * 2; app.hud.toast(`Czas ×${d.pace}`, d.pace > 1 ? 'Jazda płynie szybciej' : 'Zwykłe tempo', { sec: 1.6 }); return d.pace; },
   });
   bike.addEventListener('status', e => { app.bikeLink = e.detail; if (!app.demo) app.setLink(e.detail); });
   // Opaska połączona z tabletem ma pierwszeństwo przed tętnem, które podaje rower.

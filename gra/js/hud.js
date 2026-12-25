@@ -35,7 +35,7 @@ export class Hud {
     this.tags = [0, 1, 2].map(() => { const d = h('div', { hidden: true }); labels.append(d); return d; });
   }
 
-  open(ride, { demo = false, knob = null, album = {} } = {}) {
+  open(ride, { demo = null, knob = null, album = {} } = {}) {
     this.reset();
     this.ride = ride; this.wait = 0;
     this.album = album; this.knob = knob; this.felt = null; this.advice = null; // opór w skali konsoli, gdy jest kalibracja
@@ -62,7 +62,7 @@ export class Hud {
         el('mult', h('div.mult', '×1')), h('span', 'Rytm'), h('div.coins', icon('moneta'), el('coins', h('span', '0'))),
         h('div', el('flow', meter(0)), el('xp', h('div.xp', '0 pkt')))),
       h('div.tools',
-        demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+')) : null,
+        demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+'), h('button.czas', { onclick: e => { e.currentTarget.firstChild.textContent = `×${this.actions.pace()}`; }, 'aria-label': 'Przyspiesz czas' }, h('b', `×${demo.pace}`), h('small', 'czas'))) : null,
         el('boost', h('button.boost', { hidden: true, onclick: () => ride.useBoost() })),
         ride.group ? el('coffee', h('button.kawa', { hidden: true, onclick: () => ride.group.stop() }, icon('kawa'), h('span', 'Postój'))) : null,
         h('button', { onclick: () => this.actions.photo(), 'aria-label': 'Zrób zdjęcie' }, icon('aparat')),

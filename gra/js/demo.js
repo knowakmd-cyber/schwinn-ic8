@@ -1,4 +1,4 @@
-// Udawany kolarz do trybu demo. Zgłasza te same zdarzenia co prawdziwy rower z ../bike.js,
+// Użytkownik demo i kolarz, który za niego jedzie. Zgłasza te same zdarzenia co prawdziwy rower z ../bike.js,
 // ale reaguje na trasę i zadania, żeby demo pokazywało prawdziwą rozgrywkę.
 
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
@@ -6,11 +6,12 @@ import { awardBadges, newProfile } from './profile.js';
 import { enough } from './gotowosc.js';
 import { coach } from './trener.js';
 
-/** Zmyślony rower z pokazu: ile watów daje opór r przy kadencji c. */
+/** Zmyślony rower z demo: ile watów daje opór r przy kadencji c. */
 export const demoWatts = (r, c) => (3.4 + 0.26 * r) ** 2 * (c / 80) ** 1.7;
 
 export class DemoRider extends EventTarget {
   effort = 0.85;   // ułamek FTP, zmieniany przyciskami na ekranie
+  pace = 1;        // ile razy szybciej płynie czas jazdy
   knob = null;     // { r, c }: w kalibracji jedzie z zadanym oporem i kadencją
   #timer = null;
   #power = 0;
@@ -25,7 +26,7 @@ export class DemoRider extends EventTarget {
 
   async connect() {
     this.#emit('status', { state: 'on', text: 'Demo: jedzie za Ciebie komputer' });
-    this.#timer = setInterval(() => this.tick(0.5), 500);
+    this.#timer = setInterval(() => this.tick(this.view() ? 0.5 * this.pace : 0.5), 500);
   }
   disconnect() {
     clearInterval(this.#timer);
@@ -39,7 +40,7 @@ export class DemoRider extends EventTarget {
     let goal = this.ftp * this.effort, cad = 86;
     if (ride && !ride.finished) {
       const target = ride.target;
-      if (target?.watts) { goal = target.watts * (0.94 + 0.1 * this.effort); cad = target.cad ?? 88; }
+      if (target?.watts) { goal = target.watts * (0.94 + 0.1 * this.effort); cad = target.cad ?? 88; if (ride.mode === 'test') goal = Math.min(goal, this.ftp * 1.36 * (this.effort / 0.85)); } // w teście w końcu brakuje sił
       else {
         const grade = ride.route.gradeAt(ride.me.s);
         if (grade > 0.025) { goal *= 1.12; cad = 78; }
@@ -64,7 +65,14 @@ export class DemoRider extends EventTarget {
   }
 }
 
-/** Zmyślona historia do pokazu: dziesięć tygodni jazdy, żeby wykresy i odznaki miały co pokazać. */
+/** Użytkownik demo: przykładowa historia i od razu otwarte wszystko, żeby było co sprawdzać. */
+export function demoProfile(now = new Date()) {
+  const p = Object.assign(sampleProfile(now), { demo: true, name: 'Demo', xp: 30500, coins: 20000 }); // poziom 14 otwiera wszystkie krainy i cały garaż
+  p.owned.push('j-fiolet'); p.kit.jersey = 'j-fiolet'; // własny kolor, żeby od razu było widać, kto jedzie
+  return p;
+}
+
+/** Zmyślona historia: dziesięć tygodni jazdy, żeby wykresy i odznaki miały co pokazać. */
 export function sampleProfile(now = new Date()) {
   const p = newProfile({ name: '', kg: 78, goal: 3 }), r = rng(4711), week = weekKey(now);
   const names = ['Dolina Rudego Lisa', 'Hala Orlich Piór', 'Klify Dziewiątej Fali', 'Łąki Siedmiu Wiatraków', 'Szlak Białej Sowy', 'Zatoka Dwóch Kotwic'];
@@ -97,7 +105,7 @@ export function sampleProfile(now = new Date()) {
   }
   for (const [i, id] of ['ratusz', 'grunwaldzki', 'krasnale', 'eiffel', 'triumf', 'pagoda'].entries()) p.postcards[id] = shiftWeek(week, i - 6);
   p.owned.push('j-blekit', 'r-turkus', 'c-karbon', 'c-kola35', 'c-op28', 'c-jastrzab', 'c-czarny'); p.wish = 'c-kola50';
-  awardBadges(p, week); // odznaki za tę historię są już zdobyte, więc po pierwszej jeździe w pokazie wpadają tylko nowe
+  awardBadges(p, week); // odznaki za tę historię są już zdobyte, więc po pierwszej jeździe w demo wpadają tylko nowe
   Object.assign(p.kit, { jersey: 'j-blekit', bike: 'r-turkus', rama: 'c-karbon', kola: 'c-kola35', opony: 'c-op28', naped: 'c-jastrzab', lancuch: 'c-czarny' });
   // Trochę mniej sił niż zwykle, żeby było widać, jak gra przycina trening.
   p.shape = { at: now.getTime(), source: 'reczne', battery: enough(now) - 8, rest: 54, usual: 52, hrv: { status: 'BALANCED' }, sleep: { sec: 23400, score: null } };

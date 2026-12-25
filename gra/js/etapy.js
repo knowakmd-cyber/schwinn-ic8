@@ -27,11 +27,11 @@ const EDGE = { plaska: 0.08, pagorki: 0.04, scianki: -0.03, serpentyny: -0.06, g
 /** Mnożnik mocy na danym terenie: sprinterzy mają swoje dni na płaskim, a górale w górach. */
 export const formOn = (type, kind) => 1 + (EDGE[kind] ?? 0) * (type === 'sprinter' ? 1 : type === 'gorski' ? -1 : 0);
 
-/** Zapis na nową edycję. Skład dobiera się tak, żeby w każdej klasyfikacji było z kim walczyć. */
+/** Zapis na nową edycję. Skład dobiera się tak, żeby w każdej klasyfikacji było z kim walczyć. W demo na żaden etap nie trzeba czekać. */
 export function enroll(p, now = new Date()) {
   const no = p.tourNo = (p.tourNo ?? 0) + 1, r = rng(hash(`peleton/${no}/${p.created}/${dayKey(now)}`)), of = type => r.shuffle(RIVALS.filter(q => q.type === type)).slice(0, 2);
   const sure = [...of('gorski'), ...of('sprinter')], rest = r.shuffle(RIVALS.filter(q => !sure.includes(q))).slice(0, 5);
-  return (p.tour = { no, start: dayKey(now), rivals: [...sure, ...rest].map(q => q.id), done: [], specs: [] });
+  return (p.tour = { no, start: dayKey(p.demo ? new Date(now - 28 * 86400e3) : now), rivals: [...sure, ...rest].map(q => q.id), done: [], specs: [] });
 }
 export const over = t => t.done.length >= LEGS.length;
 /** Dwa etapy na tydzień. Spóźnienie nic nie kosztuje, etap po prostu czeka. */

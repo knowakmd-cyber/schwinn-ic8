@@ -39,12 +39,12 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 
 /* ---------- ekran główny: drogowskaz ---------- */
 .home { position: fixed; inset: 0; overflow: auto; padding: 1.4rem 1.8rem 1.6rem; display: grid; grid-template: auto 1fr / 34rem 1fr; gap: 1.2rem 2rem; }
-.top { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem; }
-.brand { font: 700 2.3rem/1 var(--head); color: #fff; background: var(--ink); padding: .5rem 1rem .55rem; border-radius: .35rem; margin-right: auto; }
+.top { grid-column: 1 / -1; display: flex; align-items: center; gap: .7rem; }
+.brand { font: 700 2.3rem/1 var(--head); color: #fff; background: var(--ink); padding: .5rem 1rem .55rem; border-radius: .35rem; margin-right: auto; flex: none; }
 .chip { min-height: 3.1rem; display: flex; align-items: center; gap: .7rem; padding: 0 1rem; background: var(--paper); border-radius: .35rem; font-weight: 600; font-size: 1.1rem; }
-.chip .dot { width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
+.chip .dot { flex: none; width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
 .chip.on .dot { background: var(--green); } .chip.busy .dot { background: var(--yellow); }
-.chip svg { width: 1.5rem; height: 1.5rem; flex: none; } .top .chip { white-space: nowrap; }
+.chip svg { width: 1.5rem; height: 1.5rem; flex: none; } .top .chip { flex: none; white-space: nowrap; padding-inline: .85rem; } .top .stopien { flex: 0 1 auto; min-width: 6.8rem; } .stopien span { flex: 0 1 6rem; width: 6rem; min-width: 0; }
 .puls svg { color: var(--ink-2); }
 .puls.bije { gap: .55rem; background: var(--red); color: #fff; } .puls.bije svg { width: 1.8rem; height: 1.8rem; color: #fff; animation: bicie var(--takt, .8s) ease-out infinite; }
 .puls.bije span { min-width: 3.1rem; text-align: center; font: 700 2.3rem/1 var(--head); font-variant-numeric: tabular-nums; } .puls small { font-size: 1rem; font-weight: 600; }
@@ -66,7 +66,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .board.today small { color: #3a3208; font-size: 1.12rem; }
 .board.today .time { font-size: 2.3rem; }
 .links { display: flex; gap: .7rem; margin-top: .3rem; position: relative; }
-.links .btn { flex: 1; background: var(--ink); color: #fff; }
+.links .btn { flex: 1 1 auto; padding-inline: .5rem; background: var(--ink); color: #fff; }
 .aside { align-self: end; justify-self: end; width: 25rem; display: grid; gap: .8rem; }
 .plate { background: var(--paper); border-radius: .35rem; padding: 1.1rem 1.25rem 1.2rem; }
 .plate h3 { font-size: 1.5rem; display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
@@ -102,7 +102,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .person .watch { display: flex; align-items: center; gap: .4rem; margin-top: .25rem; } .person .watch svg { flex: none; width: 1.15rem; height: 1.15rem; }
 .person.me { box-shadow: inset 0 0 0 .22rem var(--yellow); }
 .shirt { width: 3.4rem; height: 3rem; border-radius: .35rem; } .shirt[aria-pressed="true"] { box-shadow: 0 0 0 .2rem #fff, 0 0 0 .42rem var(--ink); }
-.person .plus { border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font: 700 3.4rem/1 var(--head); padding-bottom: .4rem; }
+.person .plus { border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font: 700 3.4rem/1 var(--head); padding-bottom: .4rem; position: static; transform: none; animation: none; color: var(--ink); text-shadow: none; }
 
 /* ---------- ekrany treści ---------- */
 .sheet { position: fixed; inset: 0; background: var(--paper); display: grid; grid-template-rows: auto 1fr; }
@@ -431,7 +431,7 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 .tools .boost { grid-auto-flow: column; gap: .7rem; padding: 0 1.3rem; background: var(--yellow); color: var(--ink); font: 700 1.6rem var(--head); }
 .tools .boost.live { background: #fff; }
 .tools .kawa { grid-auto-flow: column; gap: .7rem; padding: 0 1.3rem; font: 700 1.6rem var(--head); }
-.tools .pm { display: flex; } .tools .pm button { font: 700 2rem var(--head); }
+.tools .pm { display: flex; } .tools .pm button { width: 2.8rem; min-width: 0; padding: 0; font: 700 2rem var(--head); } .tools .pm .czas { display: grid; align-content: center; justify-items: center; gap: .1rem; } .czas b { font: 700 1.6rem/1 var(--head); } .czas small { font: 600 .95rem/1 var(--body); }
 .bigcount { position: absolute; inset: 0; padding-top: 13vh; display: grid; place-content: start center; text-align: center; font: 700 15rem/.8 var(--head); text-shadow: 0 .4rem 0 var(--ink), 0 0 2rem rgba(0, 0, 0, .55); }
 .bigcount small { display: block; font-size: 2.6rem; line-height: 1.2; text-shadow: 0 .15rem 0 var(--ink), 0 0 1rem rgba(0, 0, 0, .8); }
 .linkbar { position: absolute; left: 50%; top: 1.2rem; transform: translateX(-50%); background: var(--red); padding: .7rem 1.4rem; border-radius: .4rem; font-weight: 600; z-index: 3; }

@@ -55,12 +55,13 @@ export function dialog(title, body, buttons, cancel = null) {
 const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
 /** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
 export function people(app) {
-  const now = new Date(), all = P.people(), me = app.p && P.current();
+  const now = new Date(), all = P.people(), me = app.demo ? 'demo' : app.p && P.current(), demo = app.demo ? app.p : P.loadDemo() ?? P.newProfile({ jersey: 'j-fiolet' });
   const last = p => { const r = p.rides.at(-1); return r ? `ostatnio ${shortDay(r.day)}` : 'jeszcze bez jazdy'; };
   const week = p => { const rs = P.ridesInWeek(p, weekKey(now)); return rs.length ? `W tym tygodniu ${count(rs.length, 'jazda', 'jazdy', 'jazd')}, ${hours(rs.reduce((a, r) => a + r.sec, 0))}` : 'W tym tygodniu bez jazdy'; };
   return h('section.home.crew', h('div.top', h('div.brand', 'Szprycha'), me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
     h('div.crewbox', h('h1', 'Kto dziś jedzie?'),
       h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p)), P.watch(false, id) ? h('small.watch', icon('zegar'), 'Zegarek Garmin') : null))),
+        h(`button.person.demo${app.demo ? '.me' : ''}`, { onclick: () => app.startDemo() }, face(demo), h('span', h('h2', 'Demo'), h('small', 'Rower jedzie sam, a wszystko jest otwarte'), h('small', 'Do prób, nie zmienia niczyich statystyk'))),
         h('button.person.add', { onclick: () => app.show('welcome', { more: true }) }, h('span.plus', '+'), h('span', h('h2', 'Nowa osoba'), h('small', 'Własna historia, poziom, liga i trasy'))))));
 }
 
@@ -85,7 +86,7 @@ export function welcome(app, { more = false } = {}) {
       h('p.small', 'Od wagi zależy prędkość pod górę. ' + (app.cloud.on ? 'Dane trafią też na Twój serwer.' : 'Dane zostają na tym urządzeniu.')),
       h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals), asks,
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
-      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz'), app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
+      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Wypróbuj demo'), app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
 }
 
 // ---------- ekran główny ----------
@@ -99,8 +100,8 @@ export function home(app) {
   const min = v => [String(Math.round(v)), h('span', ' min')];
   return h('section.home',
     h('div.top', h('div.brand', 'Szprycha'),
-      app.demo ? null : h('button.chip.who', { onclick: () => app.show('people'), 'aria-label': 'Zmień osobę' }, face(p), p.name || 'Osoby'),
-      h('div.chip', `Poziom ${lvl.level}`, h('span', { style: { width: '6rem' } }, meter(lvl.into / lvl.need, 'xp'))),
+      h('button.chip.who', { onclick: () => app.show('people'), 'aria-label': 'Zmień osobę' }, face(p), p.name || 'Osoby'),
+      h('div.chip.stopien', `Poziom ${lvl.level}`, h('span', meter(lvl.into / lvl.need, 'xp'))),
       wish ? h('button.chip', { onclick: () => app.show('garage', wish.item.id), 'aria-label': wish.left ? `Zbierasz na: ${P.fullName(wish.item)}. Masz ${num(p.coins)} z ${num(wish.item.price)} dukatów` : `Stać Cię na: ${P.fullName(wish.item)}` }, icon('moneta'), wish.left ? `${num(p.coins)} z ${num(wish.item.price)}` : `${num(p.coins)}, czas na zakup`) : h('div.chip', icon('moneta'), num(p.coins)),
       app.linkChip(), app.heartChip(),
       h('button.chip', { onclick: () => app.fullscreen(true), 'aria-label': 'Pełny ekran' }, icon('pelny')),
@@ -111,7 +112,7 @@ export function home(app) {
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Góry, morze albo Wrocław, Paryż, Nowy Jork i Tokio', '', () => app.show('route')),
       board('', icon('grupa'), 'Przygody', teaser(p, now), '', () => app.show('adventures')),
-      h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'))),
+      h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'), app.demo ? null : h('button.btn', { onclick: () => app.startDemo(), 'aria-label': 'Demo: rower jedzie sam' }, 'Demo'))),
     h('aside.aside',
       coachPlate(app),
       shapePlate(app, body, fresh),
@@ -425,8 +426,8 @@ export function settings(app) {
       P.GARMIN.on ? h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')) : null,
       app.demo ? null : h('div.pick', h('span', 'Zapis na serwerze'), h('div.opts', h('button.btn', { onclick: () => app.show('cloud') }, app.cloud.on ? 'Sprawdź zapis' : 'Połącz z serwerem')), h('small', app.cloud.on ? cloudState(app.cloud) : 'Osiągi przetrwają zmianę tabletu i zobaczysz je na każdym urządzeniu.')),
       h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', `Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć.${app.cloud.on ? '' : ' Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.'}`)),
-      h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
-        app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', `Znikną jazdy, odznaki, poziom i wyniki tej osoby${app.cloud.on ? ', także na serwerze i na pozostałych urządzeniach' : ''}. Tego nie da się cofnąć.`), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
+      app.demo ? h('div.pick', h('span', 'Demo'), h('div.opts', h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ demo'), h('button.btn.warn', { onclick: () => dialog('Zacząć demo od nowa?', h('p', 'Znikną jazdy i zakupy z demo. U innych osób nic się nie zmieni.'), [['Zostaw'], ['Od nowa', () => app.resetDemo(), 'warn']]) }, 'Zacznij od nowa')), h('small', 'Ten profil zostaje na tym urządzeniu. Nie trafia do kopii postępu ani na serwer.'))
+        : h('div.opts', h('button.btn', { onclick: () => app.startDemo() }, 'Włącz demo'), h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', `Znikną jazdy, odznaki, poziom i wyniki tej osoby${app.cloud.on ? ', także na serwerze i na pozostałych urządzeniach' : ''}. Tego nie da się cofnąć.`), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
 }
 /** Kilka poprawek FTP jednego dnia zostawia tylko ostatnią. */
 const dedupe = list => list.filter((x, i) => !(x.source === 'reczne' && list[i + 1]?.source === 'reczne' && list[i + 1].day === x.day));
@@ -480,7 +481,7 @@ export function summary(app, out, { recovered = false } = {}) {
   const again = () => app.startRide(app.last), shopping = out.wish ? (out.wish.left ? null : out.wish.item) : out.reach;
   return h('section.sum',
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group && !result.course && !result.forks ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
-    app.demo ? h('p.note', 'To był pokaz: jechał komputer, a wynik nie zapisuje się w Twoim profilu.') : null,
+    app.demo ? h('p.note', 'Jechał komputer. Ta jazda zapisuje się tylko u użytkownika Demo.') : null,
     app.demo ? null : savedLine(app),
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),

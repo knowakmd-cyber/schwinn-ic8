@@ -119,7 +119,7 @@ export const thisWeek = (now = new Date()) => weekKey(now);
 /** Wyniki z bieżącego tygodnia. Od poniedziałku jest nowy tor i czysta tablica. */
 export function boardOf(p, now = new Date()) { const week = thisWeek(now); if (p.tor.week !== week) Object.assign(p.tor, { week, best: {}, spec: {} }); return p.tor; }
 /** Trudniejszy tor otwiera medal na łatwiejszym, zdobyty kiedykolwiek. */
-export const levelOpen = (p, id) => { const i = LEVELS.findIndex(q => q.id === id); return i <= 0 || (p.tor.ever[LEVELS[i - 1].id] ?? 0) > 0; };
+export const levelOpen = (p, id) => { const i = LEVELS.findIndex(q => q.id === id); return i <= 0 || Boolean(p.demo) || (p.tor.ever[LEVELS[i - 1].id] ?? 0) > 0; };
 /** Dopisuje ukończony przejazd. Nagroda jest za każdy medal, którego w tym tygodniu jeszcze nie było. */
 export function noteCourse(p, r, now = new Date()) {
   const b = boardOf(p, now), level = levelById(r.level), old = r.week === b.week ? b.best[r.level] ?? null : null, fresh = r.week === b.week ? Math.max(0, r.medal - (old?.medal ?? 0)) : 0, was = levelOpen(p, nextOf(r.level));

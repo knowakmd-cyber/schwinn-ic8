@@ -35,7 +35,7 @@ export function ascent(q, meters, steep) {
 export const logOf = (p, id) => p.climbs?.[id] ?? { at: {}, sec: {}, best: {}, done: {} };
 /** Metry od dołu, z których rusza następna rata. */
 export const reached = (p, id, scale) => logOf(p, id).at[scale] ?? 0;
-export const scaleOpen = (p, id, scale) => scale <= 100 || Boolean(logOf(p, id).done[100]);
+export const scaleOpen = (p, id, scale) => scale <= 100 || Boolean(p.demo || logOf(p, id).done[100]);
 export const conquered = p => Object.values(p.climbs ?? {}).filter(q => Object.values(q.done).some(Boolean)).length;
 export function restart(p, id, scale) { const log = p.climbs?.[id]; if (log) { delete log.at[scale]; delete log.sec[scale]; } }
 /** Dukaty za szczyt: pełna nagroda za pierwszy raz w tej skali, potem ćwiartka. W swoim miesiącu góra płaci podwójnie, ale tylko raz. */

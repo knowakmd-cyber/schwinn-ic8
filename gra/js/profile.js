@@ -21,6 +21,7 @@ const WHO = 'szprycha.osoba';
 const BRAKE = 'szprycha.opor.v1'; // rower jest wspólny, więc kalibracja też
 /** Łączenie z zegarkiem Garmin na razie wyłączone: liczby wpisuje się ręcznie, a połączenie czeka gotowe na później. */
 export const GARMIN = { on: false };
+const DEMO = 'szprycha.demo.v1'; // użytkownik demo leży osobno, więc nie ma go na liście osób, w kopii postępu ani na serwerze
 const WATCH = 'szprycha.zegarek.v1'; // adres i kod pośrednika trzymamy poza profilem, żeby nie trafiły do kopii postępu
 
 // Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
@@ -79,19 +80,30 @@ export function fill(p) {
 export function load(id = who) {
   try { const p = JSON.parse(localStorage.getItem(at(KEY, id))); return p?.v === 1 ? { ...fill(p), opor: brake() ?? p.opor ?? null } : null; } catch { return null; }
 }
-/** Gdy brakuje miejsca, ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
+/** Gdy brakuje miejsca, pierwszy ustępuje użytkownik demo. */
+function write(key, text) {
+  try { localStorage.setItem(key, text); } catch (e) { if (!localStorage.getItem(DEMO)) throw e; clearDemo(); localStorage.setItem(key, text); }
+}
+/** Potem ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
 export function save(p) {
-  const put = () => localStorage.setItem(at(KEY, who), JSON.stringify(p));
+  if (p.demo) return saveDemo(p); // demo nigdy nie może trafić w miejsce prawdziwej osoby
+  const put = () => write(at(KEY, who), JSON.stringify(p));
   try { put(); } catch { clearPending(); trimGhosts(p, 8); trimPace(p, 20); put(); }
   if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
 }
 /** Zapisuje osobę bez przełączania na nią. Tak wchodzą dane z serwera. Kalibracja oporu ustępuje tylko nowszej. */
 export function put(id, p) {
-  const write = () => localStorage.setItem(at(KEY, id), JSON.stringify(p)), now = brake();
-  try { write(); } catch { trimGhosts(p, 8); trimPace(p, 20); write(); }
+  const put = () => write(at(KEY, id), JSON.stringify(p)), now = brake();
+  try { put(); } catch { trimGhosts(p, 8); trimPace(p, 20); put(); }
   if (p.opor && (!now || p.opor.day > now.day)) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
 }
 export function add(p) { const id = freeId(); put(id, p); return id; }
+
+// ---------- użytkownik demo ----------
+export function loadDemo() { try { const p = JSON.parse(localStorage.getItem(DEMO)); return p?.v === 1 && p.demo ? fill(p) : null; } catch { return null; } }
+export function saveDemo(p) { trimGhosts(p, 8); trimPace(p, 20); try { localStorage.setItem(DEMO, JSON.stringify(p)); } catch { clearDemo(); } }
+export function clearDemo() { localStorage.removeItem(DEMO); }
+
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const p = load(id);
@@ -171,7 +183,7 @@ export const wishOf = p => { const item = p.wish && !p.owned.includes(p.wish) ? 
 /** Części w zasięgu: jest na nie poziom i dukaty. */
 const affordable = p => PARTS.filter(i => !i.full && !p.owned.includes(i.id) && i.price <= p.coins && i.level <= levelOf(p.xp).level);
 /** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera albo za wygraną klasyfikację wyścigu. */
-export const earned = (p, item) => (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.full || fullyBuilt(p.owned));
+export const earned = (p, item) => p.demo || (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.full || fullyBuilt(p.owned));
 export function kitColors(p) {
   const { skin, hair, tail, beard } = p.look, { color, design = p.look.design } = shopItem(p.kit.jersey);
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
