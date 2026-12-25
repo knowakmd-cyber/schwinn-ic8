@@ -1,6 +1,7 @@
 // Spina wszystko: pętlę obrazu, rower, ekrany, jazdę i zapis postępu.
 
 import { Bike } from '../../bike.js';
+import { Strap } from './opaska.js';
 import { Stage } from './stage.js';
 import { Hud } from './hud.js';
 import { Ride } from './ride.js';
@@ -27,7 +28,7 @@ import * as S from './screens.js';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const bike = new Bike();
+const bike = new Bike(), strap = new Strap();
 const OFF = { state: 'off', text: 'Połącz rower' };
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
@@ -38,7 +39,7 @@ function veil(on) {
 }
 
 const app = {
-  p: null, stage: null, ride: null, demo: null, audio,
+  p: null, stage: null, ride: null, demo: null, audio, strap,
   link: OFF, bikeLink: OFF, held: false, covered: false, inner: false, last: null, movedAt: Date.now(), day: dayKey(),
 
   save() {
@@ -56,7 +57,7 @@ const app = {
   // ---------- osoby ----------
   /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
   enter(id) {
-    P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; S.forget();
+    P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; this.strapAsked = false; S.forget();
     if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality);
     this.applySettings();
     // Odzyskana jazda należy do dnia i tygodnia ligi, w którym się odbyła, więc wchodzi przed rozliczeniem tygodnia.
@@ -144,8 +145,8 @@ const app = {
   },
   linkChip() {
     const { state } = this.link, on = state === 'on' ? '.on' : state === 'busy' ? '.busy' : '';
-    const text = this.demo ? 'Pokaz, zakończ' : state === 'on' ? 'Rower połączony' : state === 'busy' ? 'Łączę…' : 'Połącz rower';
-    return h(`button.chip${on}`, { id: 'link', onclick: () => (this.demo ? this.stopDemo() : state === 'on' ? S.dialog('Rower połączony', h('p', this.link.text), [['Zostaw', null, 'main'], ['Kalibruj opór', () => this.show('resistance')], ['Rozłącz', () => bike.disconnect()]]) : this.connect()) }, h('span.dot'), icon('bluetooth'), text);
+    const text = this.demo ? 'Pokaz, zakończ' : state === 'on' ? 'Rower' : state === 'busy' ? 'Łączę…' : 'Połącz rower';
+    return h(`button.chip${on}`, { id: 'link', 'aria-label': state === 'on' && !this.demo ? 'Rower połączony' : null, onclick: () => (this.demo ? this.stopDemo() : state === 'on' ? S.dialog('Rower połączony', h('p', this.link.text), [['Zostaw', null, 'main'], ['Kalibruj opór', () => this.show('resistance')], ['Rozłącz', () => bike.disconnect()]]) : this.connect()) }, h('span.dot'), icon('bluetooth'), text);
   },
   setLink(link) {
     this.link = link;
@@ -177,8 +178,12 @@ const app = {
     if (!error) {
       audio.step();
       const next = this.afterLink; this.afterLink = null;
-      if (next) next();
-      else if (!this.ride && !this.p?.opor && !this.asked) this.askResistance();
+      const go = () => { if (next) next(); else if (!this.ride && !this.p?.opor && !this.asked) this.askResistance(); };
+      // Kto jeździ z opaską, dostaje pytanie o nią od razu po połączeniu roweru.
+      if (!this.ride && this.p?.settings.strap && strap.state === 'off' && !this.strapAsked) {
+        this.strapAsked = true;
+        S.dialog('Opaska tętna na miejscu?', h('p', 'Załóż ją i wybierz z listy, a tętno pokaże się podczas jazdy.'), [['Połącz opaskę', () => this.connectHeart(go), 'main'], ['Jadę bez tętna', go]], go);
+      } else go();
     } else {
       // W jeździe po zamknięciu tego okna wraca pauza, a poza nią odkładamy to, co miało się zacząć po połączeniu.
       const chose = error.name !== 'NotFoundError', leave = () => { this.pauseBox = this.afterLink = null; if (this.ride) this.pause(); }, again = o => () => { this.pauseBox = null; this.connect(o); };
@@ -195,9 +200,41 @@ const app = {
     this.asked = true;
     S.dialog('Rower połączony', h('p', 'Chcesz od razu skalibrować opór? To trzy minuty kręcenia, a potem gra podpowie konkretną liczbę na pokrętle.'), [['Kalibruj opór', () => this.show('resistance'), 'main'], ['Później']]);
   },
-  async connectHeart() {
-    if (!Bike.supported) return this.connect();
-    try { await bike.connectHeartRate(); this.hud.toast('Tętno połączone', 'Zobaczysz je podczas jazdy'); } catch (e) { if (e.name !== 'NotFoundError') S.dialog('Nie udało się połączyć tętna', h('p', e.message), [['Zamknij']]); }
+
+  // ---------- opaska tętna ----------
+  heartChip() {
+    if (this.demo) return null;
+    const { state, rate } = strap, text = state === 'on' ? String(rate ?? '–') : state === 'busy' ? '…' : 'Tętno';
+    return h(`button.chip.puls${state === 'off' ? '' : `.${state}`}`, { id: 'opaska', onclick: () => this.heartButton(), 'aria-label': state === 'on' ? `Opaska połączona: ${strap.name}` : state === 'busy' ? 'Łączę opaskę tętna' : 'Połącz opaskę tętna' }, icon('serce'), h('span', text));
+  },
+  heartButton() {
+    const { state, name, rate, battery } = strap;
+    if (state === 'off') return this.connectHeart();
+    S.dialog(state === 'on' ? 'Opaska połączona' : 'Szukam opaski', h('p', state === 'on' ? `${name}. ${rate ? `Tętno teraz: ${rate}.` : 'Jeszcze bez pomiaru. Sprawdź, czy opaska dobrze przylega.'}${battery === null ? '' : ` Bateria: ${battery}%.`}` : `${name} zniknęła z zasięgu. Połączy się sama, gdy wróci.`), [['Zostaw', null, 'main'], ['Rozłącz', () => { strap.disconnect(); if (this.screen === 'settings') this.show('settings'); }]]);
+  },
+  /** then: co dalej, niezależnie od tego, czy się udało. */
+  async connectHeart(then = null) {
+    audio.unlock();
+    if (!Strap.supported) return S.dialog('Tu nie połączysz opaski', h('p', 'Ta przeglądarka nie obsługuje Bluetooth na stronach. Na tablecie otwórz grę w Chrome i sprawdź, czy adres zaczyna się od https.'), [['Rozumiem', then, 'main']], then);
+    const { p } = this;
+    try { await strap.connect(); } catch (e) {
+      const chose = e.name !== 'NotFoundError', again = () => this.connectHeart(then);
+      return S.dialog(chose ? 'Nie udało się połączyć opaski' : 'Nie widać opaski?', h('ol',
+        h('li', 'Załóż opaskę. Pas na klatkę budzi się dopiero na skórze, a jego elektrody najlepiej zwilżyć. Opaskę na ramię włącz przyciskiem.'), h('li', 'Zamknij aplikacje, które mogą ją trzymać, na przykład Wahoo albo Zwift.'),
+        h('li', 'Włącz Bluetooth i pozwól Chrome na dostęp do urządzeń w pobliżu.')), [['Spróbuj ponownie', again, 'main'], ['Zamknij', then]], then);
+    }
+    if (p && !this.demo) { p.settings.strap = true; if (this.p === p) this.save(); }
+    this.hud.toast('Opaska połączona', strap.name, { art: icon('serce', '#d7263d'), sec: 3 }); audio.step();
+    if (this.screen === 'settings' && !then) this.show('settings');
+    then?.();
+  },
+  /** Opaska zmieniła stan. W czasie jazdy zerwane połączenie wraca samo, więc wystarczy krótka wiadomość. */
+  setStrap() {
+    const { state } = strap, was = this.strapWas; this.strapWas = state;
+    $('opaska')?.replaceWith(this.heartChip() ?? '');
+    if (!this.ride || this.demo || was === state) return;
+    if (was === 'on' && state === 'busy') { this.strapLost = true; this.hud.toast('Opaska się rozłączyła', 'Jedź dalej, łączę ją ponownie', { art: icon('serce', '#d7263d') }); }
+    else if (state === 'on' && this.strapLost) { this.strapLost = false; this.hud.toast('Tętno wróciło', strap.name, { art: icon('serce', '#d7263d'), sec: 3 }); }
   },
 
   // ---------- pokaz ----------
@@ -355,8 +392,10 @@ const app = {
       const keep = then(() => this.pause());
       this.pauseBox = { lost: false, shut: S.dialog('Na pewno odrzucić?', h('p', `Przepadnie ${count(Math.round(ride.samples.length / 60), 'minuta', 'minuty', 'minut')} jazdy razem z punktami.`), [['Zostaw jazdę', keep, 'main'], ['Odrzuć', then(() => this.leave()), 'warn']], keep) };
     });
+    // Lista urządzeń przykrywa pauzę, a po wyborze pauza wraca.
+    const heart = () => { this.pauseBox = { lost: false, shut() {} }; this.connectHeart(() => { this.pauseBox = null; this.pause(); }); };
     this.pauseBox = { lost, shut: S.dialog(lost ? 'Rower się rozłączył' : 'Pauza', h('p', long ? 'Twój wynik czeka. Możesz wrócić na trasę albo zapisać to, co już jest.' : 'Jazda krótsza niż minuta się nie zapisze.'),
-      [lost ? ['Połącz rower', then(() => this.connect()), 'main'] : ['Jedź dalej', back, 'main'], ['Zakończ i zapisz', then(() => (long ? ride.stop() : this.leave()))], ['Odrzuć jazdę', drop, 'warn']], back) };
+      [lost ? ['Połącz rower', then(() => this.connect()), 'main'] : ['Jedź dalej', back, 'main'], ['Zakończ i zapisz', then(() => (long ? ride.stop() : this.leave()))], !lost && !this.demo && this.p.settings.strap && strap.state === 'off' ? ['Połącz opaskę', heart] : null, ['Odrzuć jazdę', drop, 'warn']].filter(Boolean), back) };
   },
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
@@ -399,7 +438,7 @@ const app = {
       } catch { S.dialog('Nie udało się wczytać całej kopii', h('p', 'Przeglądarce brakuje miejsca. Zwolnij trochę pamięci na urządzeniu i spróbuj ponownie.'), [['Zamknij']]); }
     };
     S.dialog('Wczytać kopię?', h('div.stack', h('ul', b.people.map(x => h('li', `${x.name}: ${rides(x.p.rides.length)}${x.id ? `, na tym urządzeniu ${rides(x.here)}` : ', nowa osoba'}`))),
-      known.length ? h('p', 'Osoby, które już tu są, możesz zostawić albo zastąpić wersją z kopii.') : null, fresh.length ? h('p', 'Nowym osobom zegarek trzeba przypisać jeszcze raz, bo kopia nie zawiera kodu dostępu.') : null),
+      known.length ? h('p', 'Osoby, które już tu są, możesz zostawić albo zastąpić wersją z kopii.') : null, fresh.length && P.GARMIN.on ? h('p', 'Nowym osobom zegarek trzeba przypisać jeszcze raz, bo kopia nie zawiera kodu dostępu.') : null),
     [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
@@ -489,7 +528,10 @@ function begin() {
     effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg w pokazie', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
   });
   bike.addEventListener('status', e => { app.bikeLink = e.detail; if (!app.demo) app.setLink(e.detail); });
-  bike.addEventListener('data', e => { if (!app.demo) app.feed(e.detail); });
+  // Opaska połączona z tabletem ma pierwszeństwo przed tętnem, które podaje rower.
+  bike.addEventListener('data', e => { if (!app.demo) app.feed(strap.rate ? { ...e.detail, heartRate: strap.rate } : e.detail); });
+  strap.addEventListener('change', () => app.setStrap());
+  strap.addEventListener('rate', () => { const chip = $('opaska')?.querySelector('span'); if (chip && strap.state === 'on') chip.textContent = String(strap.rate ?? '–'); });
 
   // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
   const all = P.people();

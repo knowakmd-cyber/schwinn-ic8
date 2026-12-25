@@ -14,7 +14,29 @@ const FRESH = 3 * 3600e3;
 export const current = (p, now = Date.now()) => (p.shape && now - p.shape.at < FRESH && dayKey(new Date(p.shape.at)) === dayKey(new Date(now)) ? p.shape : null);
 
 /** Czy odczyt mówi cokolwiek o siłach. */
-export const knows = r => Boolean(r && ((r.battery !== null && r.battery !== undefined) || r.hrv || r.feel !== undefined));
+export const knows = r => Boolean(r && ((r.battery !== null && r.battery !== undefined) || r.hrv || r.sleep || (r.rest && r.usual) || r.feel !== undefined));
+
+// ---------- o co gra pyta ----------
+/** Każda osoba wybiera sama: liczby z zegarka, samo samopoczucie albo żadnych pytań. */
+export const MODES = [{ id: 'liczby', name: 'Samopoczucie i liczby z zegarka' }, { id: 'czucie', name: 'Tylko samopoczucie' }, { id: 'nie', name: 'Bez pytań' }];
+export const askMode = p => (!p.settings.check ? 'nie' : p.settings.numbers ? 'liczby' : 'czucie');
+export function setAskMode(p, id) {
+  p.settings.check = id !== 'nie';
+  if (id === 'nie') p.shape = null; else p.settings.numbers = id === 'liczby';
+}
+/** Początek wpisywania. Body Battery i samopoczucie szybko tracą ważność, a sen, tętno spoczynkowe i HRV zostają na cały dzień. */
+export function draft(p, now = Date.now()) {
+  const r = p.shape; if (r?.source !== 'reczne' || dayKey(new Date(r.at)) !== dayKey(new Date(now))) return null;
+  if (current(p, now)) return r;
+  const { feel, ...rest } = r; return rest.sleep || rest.rest || rest.hrv ? { ...rest, battery: null, at: now } : null;
+}
+/** Tętno spoczynkowe z ostatnich dni. Jeden wpis na dzień, najwyżej dwa tygodnie. */
+export function noteRest(p, v, day = dayKey()) { p.rests = [...p.rests.filter(x => x.day !== day), { day, v }].slice(-14); }
+/** Zwykłe tętno spoczynkowe z siedmiu ostatnich wpisów sprzed dzisiaj, a przy mniej niż trzech jeszcze nieznane. */
+export function usualRest(p, day = dayKey()) {
+  const list = p.rests.filter(x => x.day < day).slice(-7);
+  return list.length < 3 ? null : Math.round(list.reduce((a, x) => a + x.v, 0) / list.length);
+}
 
 /** Body Battery spada przez cały dzień, więc rano wymagamy więcej niż wieczorem. */
 export function enough(at) {
@@ -43,6 +65,7 @@ export function judge(r) {
   if (r.rest && r.usual && r.rest - r.usual >= 7) { level = Math.min(level, 1); why.push(`Tętno spoczynkowe wyższe niż zwykle o ${r.rest - r.usual}. Jeśli czujesz, że bierze Cię choroba, odpuść.`); }
   if (sleep && ((sleep.score && sleep.score < 60) || (sleep.sec && sleep.sec < 5 * 3600))) { level = Math.min(level, 2); why.push('Noc była słaba.'); }
   level = Math.max(level, 0);
+  if (!why.length) why.push('Nic nie każe zwalniać, więc jedziesz według planu.');
   return { level, name: LEVELS[level], why: why.join(' ') };
 }
 

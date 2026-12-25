@@ -19,6 +19,8 @@ const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
 const WHO = 'szprycha.osoba';
 const BRAKE = 'szprycha.opor.v1'; // rower jest wspólny, więc kalibracja też
+/** Łączenie z zegarkiem Garmin na razie wyłączone: liczby wpisuje się ręcznie, a połączenie czeka gotowe na później. */
+export const GARMIN = { on: false };
 const WATCH = 'szprycha.zegarek.v1'; // adres i kod pośrednika trzymamy poza profilem, żeby nie trafiły do kopii postępu
 
 // Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
@@ -28,7 +30,7 @@ export const current = () => who;
 export function choose(id) { who = id; localStorage.setItem(WHO, id); }
 export const brake = () => { try { return JSON.parse(localStorage.getItem(BRAKE)); } catch { return null; } };
 /** Połączenie z zegarkiem tej osoby: { url, code }. Sam kod bez adresu to połączenie dopiero zakładane. */
-export function watch(draft = false, id = who) { try { const link = JSON.parse(localStorage.getItem(at(WATCH, id))); return link?.url || draft ? link : null; } catch { return null; } }
+export function watch(draft = false, id = who) { if (!GARMIN.on) return null; try { const link = JSON.parse(localStorage.getItem(at(WATCH, id))); return link?.url || draft ? link : null; } catch { return null; } }
 export function setWatch(link, id = who) { link ? localStorage.setItem(at(WATCH, id), JSON.stringify(link)) : localStorage.removeItem(at(WATCH, id)); }
 /** Imię innej osoby, która ma już przypisany ten sam zegarek. */
 export function watchTwin(url, id = who) { const all = people(), i = all.findIndex(x => x.id !== id && watch(false, x.id)?.url === url); return i < 0 ? null : nameOf(all[i].p, i); }
@@ -44,7 +46,7 @@ export const nameOf = (p, i = 0) => p.name || `Kolarz ${i + 1}`;
 /** Najlepsze czasy innych osób na tej trasie, od najszybszego. */
 export const othersOn = (key, others) => others.filter(o => o.p.routes[key]?.best).map(o => ({ name: o.name, best: o.p.routes[key].best, ghost: o.p.routes[key].ghost })).sort((a, b) => a.best - b.best);
 
-export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona' } = {}) {
+export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona', numbers = true } = {}) {
   const today = dayKey();
   return {
     v: 1, name, kg, goal, created: today,
@@ -55,6 +57,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     league: { division: 0, week: weekKey(), season: 0, stages: {}, best: 0, last: null }, raceScale: 1, h2h: {},
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
+    rests: [], // wpisane tętna spoczynkowe z ostatnich dni: { day, v }
     coach: null, // plan, stopnie i zadania od trenera, opis w trener.js
     owned: [jersey, 'r-czarny', 'k-bialy', ...START_PARTS], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy', ...startKit() },
     tour: null, tours: [], tourNo: 0, trophies: [], // wyścig wieloetapowy: bieżąca edycja, ukończone i zdobyte koszulki, opis w etapy.js
@@ -64,7 +67,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     tor: { week: null, best: {}, spec: {}, ever: {}, runs: 0, gold: 0 }, // tor z przeszkodami, opis w tor.js
     wish: null, // część, na którą odkłada dukaty
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
-    settings: { sound: true, voice: false, quality: 'auto', check: true, photos: true },
+    settings: { sound: true, voice: false, quality: 'auto', check: true, numbers, photos: true, strap: false },
   };
 }
 

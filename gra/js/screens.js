@@ -12,7 +12,8 @@ import { gallery, photoGrid, viewer } from './zdjecia.js';
 import { auraName } from './look.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
-import { current, fit, judge, knows, mayAdd } from './gotowosc.js';
+import { MODES, askMode, current, fit, judge, knows, mayAdd, setAskMode } from './gotowosc.js';
+import { silyPlate } from './sily.js';
 import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
 import { partsLine, partsTable } from './trening.js';
@@ -23,7 +24,8 @@ import { shirt, teaser } from './przygody.js';
 import { LEGS, RANKS } from './etapy.js';
 export { adventures, climb, tour } from './przygody.js';
 export { resistance } from './kalibracja.js';
-export { before, watch } from './zegarek.js';
+export { watch } from './zegarek.js';
+export { before, sily } from './sily.js';
 export { trainer } from './trenerka.js';
 export { workout } from './trening.js';
 
@@ -62,13 +64,15 @@ export function people(app) {
 
 // ---------- pierwsze uruchomienie ----------
 export function welcome(app, { more = false } = {}) {
-  const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
-  const kg = h('output', '80 kg'), goals = h('div'), colors = h('div.opts');
+  const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, numbers: false, jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
+  const kg = h('output', '80 kg'), goals = h('div'), asks = h('div'), colors = h('div.opts');
   const drawColors = () => colors.replaceChildren(...shirts.map(id => h('button.shirt', { 'aria-pressed': String(id === f.jersey), 'aria-label': P.shopItem(id).name, style: { background: css(P.shopItem(id).color) }, onclick: () => { f.jersey = id; drawColors(); } })));
   drawColors();
   const step = d => { f.kg = clamp(f.kg + d, 35, 180); kg.textContent = `${f.kg} kg`; };
   const drawGoals = () => goals.replaceChildren(options('Ile jazd w tygodniu?', [2, 3, 4, 5].map(n => ({ id: n, name: String(n) })), f.goal, v => { f.goal = v; drawGoals(); }));
   drawGoals();
+  const drawAsks = () => asks.replaceChildren(options('Wpisywać przed treningiem Body Battery, sen albo HRV z zegarka?', [{ id: false, name: 'Nie' }, { id: true, name: 'Tak, wpiszę' }], f.numbers, v => { f.numbers = v; drawAsks(); }));
+  drawAsks();
   const go = () => { if (more && !f.name) { const box = document.getElementById('imie'); box.placeholder = 'Wpisz imię lub pseudonim'; box.focus(); return; } app.create(f); };
   return h('section.home.start', h('div.top', h('div.brand', 'Szprycha')),
     h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
@@ -77,7 +81,7 @@ export function welcome(app, { more = false } = {}) {
       h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', enterkeyhint: 'done', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
       h('p.small', 'Od wagi zależy prędkość pod górę. Dane zostają na tym urządzeniu.'),
-      h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals),
+      h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals), asks,
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
       h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Najpierw zobacz pokaz'), backupButton(app, 'Mam kopię postępu')]))));
 }
@@ -96,7 +100,7 @@ export function home(app) {
       app.demo ? null : h('button.chip.who', { onclick: () => app.show('people'), 'aria-label': 'Zmień osobę' }, face(p), p.name || 'Osoby'),
       h('div.chip', `Poziom ${lvl.level}`, h('span', { style: { width: '6rem' } }, meter(lvl.into / lvl.need, 'xp'))),
       wish ? h('button.chip', { onclick: () => app.show('garage', wish.item.id), 'aria-label': wish.left ? `Zbierasz na: ${P.fullName(wish.item)}. Masz ${num(p.coins)} z ${num(wish.item.price)} dukatów` : `Stać Cię na: ${P.fullName(wish.item)}` }, icon('moneta'), wish.left ? `${num(p.coins)} z ${num(wish.item.price)}` : `${num(p.coins)}, czas na zakup`) : h('div.chip', icon('moneta'), num(p.coins)),
-      app.linkChip(),
+      app.linkChip(), app.heartChip(),
       h('button.chip', { onclick: () => app.fullscreen(true), 'aria-label': 'Pełny ekran' }, icon('pelny')),
       h('button.chip', { onclick: () => app.show('settings'), 'aria-label': 'Ustawienia' }, icon('ustawienia'))),
     h('nav.post', { 'aria-label': 'Dokąd jedziemy' },
@@ -116,7 +120,8 @@ export function home(app) {
 /** Siły na dziś. Zegarek należy do wybranej osoby, więc jego dane pobierają się zaraz po wyborze profilu. */
 function shapePlate(app, body, fresh) {
   if (app.reading?.p === app.p) return h('div.plate.shape', { role: 'status' }, h('span.num', '…'), h('span', h('b', 'Pobieram dane z zegarka'), h('small', 'Zaraz dopasuję do nich trening.')));
-  if (!fresh || (body.battery === null && !body.hrv)) return app.trouble && !app.demo && P.watch() ? h('button.plate.shape', { onclick: () => { app.syncAt = 0; app.sync(true); app.show('home'); } }, h('span.num', '!'), h('span', h('b', 'Nie mam danych z zegarka'), h('small', `${app.trouble} Dotknij, żeby spróbować ponownie.`))) : null;
+  if (!knows(body) && app.trouble && !app.demo && P.watch()) return h('button.plate.shape', { onclick: () => { app.syncAt = 0; app.sync(true); app.show('home'); } }, h('span.num', '!'), h('span', h('b', 'Nie mam danych z zegarka'), h('small', `${app.trouble} Dotknij, żeby spróbować ponownie.`)));
+  if (body?.source !== 'zegarek') return silyPlate(app, body, fresh);
   return h('button.plate.shape', { onclick: () => app.show('watch') }, h('span.num', body.battery === null ? '–' : String(body.battery)), h('span', h('b', fresh.name), h('small', `Body Battery o ${new Date(body.at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`)));
 }
 /** Siedem dni bieżącego tygodnia. Dotknięcie otwiera kalendarz. */
@@ -406,15 +411,16 @@ export function settings(app) {
       h('div.field', h('label', { for: 'imie' }, 'Podpis'), h('input', { id: 'imie', type: 'text', maxlength: '16', value: p.name, autocomplete: 'off', onchange: e => { p.name = e.target.value.trim(); app.save(); } })),
       number('Waga', 'kg', () => p.kg, d => { p.kg = clamp(p.kg + d, 35, 180); }),
       number('FTP', 'W', () => p.ftp, d => { P.setFtp(p, null, p.ftp + d * 5, 'reczne'); p.ftpHistory = dedupe(p.ftpHistory); }),
-      options('Jazd w tygodniu', [2, 3, 4, 5, 6].map(n => ({ id: n, name: String(n) })), p.goal, v => { p.goal = v; redo(); })),
+      options('Jazd w tygodniu', [2, 3, 4, 5, 6].map(n => ({ id: n, name: String(n) })), p.goal, v => { p.goal = v; redo(); }),
+      app.demo ? null : h('div.pick', h('span', 'Opaska tętna'), h('div.opts', h('button.btn', { onclick: () => app.heartButton() }, app.strap.state === 'off' ? 'Połącz opaskę Wahoo' : `Połączona: ${app.strap.name}`)), h('small', 'Działa TICKR, TICKR FIT, TRACKR i każda inna opaska z Bluetooth.')),
+      h('div', options('O co pytać przed treningiem', MODES, askMode(p), v => { setAskMode(p, v); redo(); }), h('small.dopisek', 'Z odpowiedzi gra dopasuje trening do Twoich sił. Każda osoba ma własny wybór.'))),
     h('div.stack',
       options('Dźwięki', yes, S.sound, v => { S.sound = v; redo(); }),
       options('Zapowiedzi głosem', yes, S.voice, v => { S.voice = v; redo(); if (v) app.audio.say('Zapowiedzi włączone'); }),
       options('Fotograf na trasie', yes, S.photos, v => { S.photos = v; redo(); }),
       options('Obraz', [{ id: 'auto', name: 'Dopasuj sam' }, { id: 'niska', name: 'Płynność' }, { id: 'wysoka', name: 'Szczegóły' }, { id: 'max', name: 'Najładniej', note: 'dla mocnych urządzeń' }], S.quality, v => { S.quality = v; app.stage.setQuality(v); redo(); }),
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
-      h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')),
-      h('div.pick', h('span', 'Czujnik tętna'), h('div.opts', h('button.btn', { onclick: () => app.connectHeart() }, 'Połącz pas lub opaskę')), h('small', 'Pas sparowany z rowerem działa bez tego kroku.')),
+      P.GARMIN.on ? h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')) : null,
       h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', 'Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć. Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.')),
       h('div.opts', app.demo ? h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ pokaz') : h('button.btn', { onclick: () => app.startDemo() }, 'Pokaz bez roweru'),
         app.demo ? null : h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', 'Znikną jazdy, odznaki, poziom i wyniki tej osoby. Tego nie da się cofnąć.'), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));

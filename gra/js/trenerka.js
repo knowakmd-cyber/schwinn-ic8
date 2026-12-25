@@ -179,7 +179,7 @@ export function trainer(app, open = 'plan') {
         h('div.list', list.map((s, i) => row(s, i, i === pickId, tip)))),
       pickId < 0 && list.some(s => !s.ride) ? h('div.note', h('b', `Na dziś: ${tip.title}. `), tip.why, h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn.dark', { onclick: () => app.startSuggested(tip) }, 'Jedź'))) : null,
       goal ? h('div.sec', h('h2', `Cel cyklu: ${num(goal.target)} W`), h('p', `Zaczęło się od ${num(goal.from)} W, teraz masz ${num(p.ftp)} W. Sprawdzimy to w tygodniu od ${shortDay(goal.testWeek)}. To kierunek, a nie obietnica: ciało rośnie we własnym tempie.`), h('div', { style: { maxWidth: '42rem', marginTop: '.6rem' } }, meter(goal.share, 'ok'))) : null,
-      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Większość jazd jest spokojna, a mocne są najwyżej dwie w tygodniu i nigdy dzień po dniu.', 'Trzy tygodnie pracy, a w czwartym odpoczynek i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Zaliczam też jazdy spoza planu, jeśli wysiłek był podobny.', 'Dane z zegarka mogą zamienić mocną jazdę na lekką, zanim wyruszysz.'].map(t => h('li', t)))),
+      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Większość jazd jest spokojna, a mocne są najwyżej dwie w tygodniu i nigdy dzień po dniu.', 'Trzy tygodnie pracy, a w czwartym odpoczynek i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Zaliczam też jazdy spoza planu, jeśli wysiłek był podobny.', 'Samopoczucie i liczby wpisane przed jazdą mogą zamienić mocną jazdę na lekką.'].map(t => h('li', t)))),
     ];
   }
   function row(s, i, pick, tip) {

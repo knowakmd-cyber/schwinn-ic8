@@ -44,7 +44,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .chip { min-height: 3.1rem; display: flex; align-items: center; gap: .7rem; padding: 0 1rem; background: var(--paper); border-radius: .35rem; font-weight: 600; font-size: 1.1rem; }
 .chip .dot { width: .85rem; height: .85rem; border-radius: 50%; background: var(--red); }
 .chip.on .dot { background: var(--green); } .chip.busy .dot { background: var(--yellow); }
-.chip svg { width: 1.5rem; height: 1.5rem; }
+.chip svg { width: 1.5rem; height: 1.5rem; flex: none; } .top .chip { white-space: nowrap; }
+.puls svg { color: var(--ink-2); } .puls.on svg { color: var(--red); } .puls span { min-width: 2.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+.dopisek { display: block; margin-top: .4rem; color: var(--ink-2); } .wpis .small { color: var(--ink-2); }
 .post { position: relative; display: flex; flex-direction: column; justify-content: center; gap: .95rem; padding-left: .2rem; }
 .post::before { content: ""; position: absolute; left: 3.4rem; top: 0; bottom: -1.6rem; width: 1.15rem; border-radius: .5rem .5rem 0 0; background: linear-gradient(90deg, #5f4430, var(--wood) 35%, #94704e 70%, #6b4c35); }
 .board { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.1rem; padding: .85rem 3rem .9rem 1.1rem; background: var(--paper); clip-path: polygon(0 0, calc(100% - 2rem) 0, 100% 50%, calc(100% - 2rem) 100%, 0 100%); transition: transform .16s ease-out; }

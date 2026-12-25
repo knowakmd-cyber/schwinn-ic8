@@ -438,11 +438,11 @@ export function cycleGoal(p, now = new Date()) {
 export function hello(p, now = new Date(), others = []) {
   const c = coach(p), plan = weekPlan(p, now), r = rng(hash(`halina/${dayKey(now)}/${p.rides.length}`)), list = sessions(p, plan), left = list.filter(s => !s.ride).length, days = daysLeft(now);
   if (!c.met) return { mood: 'radosc', pose: 'macha', text: `Cześć${p.name ? `, ${p.name}` : ''}! Jestem ${NAME}, kozica z Tatr i Twoja trenerka. Powiedz, na czym Ci zależy, a ułożę plan.` };
-  const last = p.rides.at(-1), gap = last ? daysBetween(last.day, dayKey(now)) : null, body = current(p, now.getTime()), v = body && (body.battery !== null || body.hrv) ? judge(body) : null;
+  const last = p.rides.at(-1), gap = last ? daysBetween(last.day, dayKey(now)) : null, body = current(p, now.getTime()), v = knows(body) ? judge(body) : null;
   if (!last) return { mood: 'radosc', pose: 'kciuk', text: 'Plan gotowy, brakuje tylko Ciebie na siodełku. Zaczniemy od dwunastu lekkich minut.' };
   if (gap === 0 && P.countsForGoal(last)) return left ? { mood: 'duma', pose: 'kciuk', text: `${r.pick(['Dobra robota.', 'Dziś odhaczone.', 'Pięknie.'])} Teraz woda, coś do zjedzenia i odpoczynek. W planie ${plural(left, 'zostaje', 'zostają', 'zostaje')} ${count(left, 'jazda', 'jazdy', 'jazd')}.` } : { mood: 'duma', pose: 'kciuk', text: 'Cały plan tygodnia zrobiony. Jestem z Ciebie dumna i nie zamierzam tego ukrywać.' };
   if (gap >= 10) return { mood: 'radosc', pose: 'macha', text: `Dobrze Cię widzieć! ${gap} dni przerwy to nic strasznego. Zaczniemy lekko, a stopnie wrócą szybko.` };
-  if (v?.level === 0) return { mood: 'troska', pose: 'spokoj', text: 'Zegarek mówi, że bateria jest prawie pusta. Dziś najlepszym treningiem jest odpoczynek.' };
+  if (v?.level === 0) return { mood: 'troska', pose: 'spokoj', text: 'Sił masz dziś naprawdę mało. Najlepszym treningiem będzie odpoczynek.' };
   if (v?.level === 1 && left) return { mood: 'spokoj', pose: 'spokoj', text: 'Sił jest dziś trochę mniej niż zwykle, więc wybieram lżejszą jazdę. Mocna poczeka na lepszy dzień.' };
   const report = c.log.at(-1);
   if (report?.week === shiftWeek(plan.week, -1) && !P.ridesInWeek(p, plan.week).length && days >= 5) {

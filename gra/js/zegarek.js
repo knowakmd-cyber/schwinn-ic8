@@ -1,10 +1,9 @@
-// Zegarek Garmin: pobranie danych przez pośrednika, ekran przed treningiem i ekran połączenia.
+// Zegarek Garmin: pobranie danych przez pośrednika i ekran połączenia. Na razie wyłączony, przełącznik GARMIN jest w profile.js.
 
-import { clamp, dayKey, num } from './util.js';
-import { h, meter, stepper } from './ui.js';
-import { workoutById, workoutSeconds } from './training.js';
-import { FEEL, HRV, current, fit, judge, knows, mayAdd } from './gotowosc.js';
-import { dialog, options, sheet, stepBars } from './screens.js';
+import { dayKey, num } from './util.js';
+import { h, meter } from './ui.js';
+import { HRV, current } from './gotowosc.js';
+import { dialog, options, sheet } from './screens.js';
 import * as P from './profile.js';
 
 const KEY_PAGE = 'https://connect.garmin.com/app/settings/personalApiToken', CLOUD = 'https://deploy.workers.cloudflare.com/?url=https://github.com/knowakmd-cyber/schwinn-ic8/tree/main/gra/posrednik';
@@ -15,7 +14,7 @@ const PROBLEM = {
   limit: 'Garmin prosi o przerwę, bo zapytań było za dużo. Spróbuj za kilka minut.',
   garmin: 'Garmin teraz nie odpowiada. Spróbuj za chwilę.',
 };
-const time = at => new Date(at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+export const time = at => new Date(at).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
 /** Garmin podaje czas UTC bez oznaczenia strefy. */
 const utc = t => { const at = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(t) ? t : `${t}Z`); return Number.isFinite(at) ? at : null; };
 const whole = v => (Number.isFinite(v) ? Math.round(v) : null);
@@ -43,69 +42,10 @@ export async function fetchShape({ url, code }, now = Date.now()) {
 
 const fact = (label, value) => h('div', h('dt', label), h('dd', value));
 const sleepText = s => [s.sec ? `${Math.floor(Math.round(s.sec / 60) / 60)} h ${Math.round(s.sec / 60) % 60} min` : null, s.score ? `ocena ${s.score}` : null].filter(Boolean).join(', ');
-function readings(r) {
+export function readings(r) {
   return h('div.stack',
     r.battery === null ? null : h('div.battery', h('div.num', String(r.battery)), h('div', h('h2', 'Body Battery'), meter(r.battery / 100, 'ok'), r.wake ? h('small', `Po przebudzeniu ${r.wake}`) : null)),
     h('dl.facts', r.hrv ? fact('stan HRV', HRV[r.hrv.status]) : null, r.hrv?.week ? fact(r.hrv.low ? `HRV z tygodnia, norma ${r.hrv.low} do ${r.hrv.high}` : 'HRV z tygodnia', `${r.hrv.week} ms`) : null, r.sleep ? fact('sen', sleepText(r.sleep)) : null, r.rest ? fact(r.usual ? `tętno spoczynkowe, zwykle ${r.usual}` : 'tętno spoczynkowe', num(r.rest)) : null));
-}
-
-// ---------- przed treningiem ----------
-export function before(app, cfg) {
-  const { p } = app, link = app.demo ? null : P.watch(), test = cfg.mode === 'test', w = test ? null : workoutById(cfg.workout), bonus = mayAdd(p);
-  const left = h('div.stack'), right = h('div.stack');
-  let r = current(p), hand = r?.source === 'reczne' || (!link && !app.demo), busy = false, problem = '';
-  if (hand && r?.source !== 'reczne') r = null;
-
-  const keep = () => { if (r) { p.shape = r; app.save(); } }, go = level => { keep(); app.startRide({ ...cfg, level }); };
-  async function load() {
-    busy = true; problem = ''; draw();
-    try { r = await app.readWatch(); hand = false; } catch (e) { problem = e.message; if (!r) hand = true; }
-    busy = false; if (left.isConnected) draw();
-  }
-  function manual() {
-    const value = h('output', r?.battery === null || !r ? '?' : String(r.battery));
-    const put = part => { r = { battery: null, hrv: null, sleep: null, ...(r?.source === 'reczne' ? r : {}), at: Date.now(), source: 'reczne', ...part }; };
-    const set = part => { put(part); draw(); };
-    // Przy samej liczbie lewa strona zostaje na miejscu, żeby działało przytrzymanie przycisku.
-    const step = d => { put({ battery: clamp((r?.battery ?? 50 - d) + d, 5, 100) }); value.textContent = String(r.battery); right.replaceChildren(...plan().filter(Boolean)); };
-    const feel = options('Jak się dziś czujesz?', FEEL.map((name, id) => ({ id, name })), r?.feel ?? null, v => set({ feel: v }));
-    return [
-      link ? null : feel,
-      h('div.pick', h('span', link ? 'Body Battery z zegarka' : 'Body Battery, jeśli masz zegarek Garmin'), stepper(value, d => step(d * 5), { big: true })),
-      options('Stan HRV', [{ id: null, name: 'Nie wiem' }, { id: 'BALANCED', name: 'Zrównoważony' }, { id: 'UNBALANCED', name: 'Niezrównoważony' }, { id: 'LOW', name: 'Niski lub słaby' }], r?.hrv?.status ?? null, v => set({ hrv: v ? { status: v } : null })),
-      link ? feel : null,
-      h('div.actions', link ? h('button.btn', { onclick: load }, 'Pobierz z zegarka') : h('button.btn', { onclick: () => app.show('watch') }, 'Połącz zegarek Garmin'), h('button.btn', { onclick: () => { p.settings.check = false; app.save(); app.startRide({ ...cfg, level: 2 }); } }, 'Nie pytaj więcej')),
-    ];
-  }
-  function draw() {
-    const old = r?.sync && Date.now() - r.sync > 2 * 3600e3;
-    left.replaceChildren(...[
-      problem ? h('p.note.bad', problem) : null,
-      ...(busy ? [h('p.say', 'Pobieram dane z zegarka…')] : hand ? manual() : [
-        readings(r),
-        h('p', { style: { color: 'var(--ink-2)' } }, app.demo ? 'Przykładowe dane, tak wygląda odczyt z zegarka Garmin.' : r.sync ? `Zegarek wysłał dane o ${time(r.sync)}.${old ? ' Otwórz Garmin Connect w telefonie, a potem odśwież, żeby wynik był świeży.' : ''}` : `Pobrane o ${time(r.at)}.`),
-        app.demo ? null : h('div.actions', h('button.btn', { onclick: load }, 'Odśwież'), h('button.btn', { onclick: () => { hand = true; r = null; draw(); } }, 'Wpisz ręcznie')),
-      ])].filter(Boolean));
-    right.replaceChildren(...plan().filter(Boolean));
-  }
-  function plan() {
-    const v = knows(r) ? judge(r) : null;
-    const head = v ? h('div.sec', h('h2', v.name), h('p', v.why)) : h('div.sec', h('h2', busy ? 'Chwila…' : 'Ile masz dziś sił?'), h('p', busy ? 'Za moment dopasuję trening.' : 'Powiedz, jak się czujesz, a trening dopasuje się do tego, co dziś dasz radę zrobić.'));
-    if (test) {
-      const easy = v && v.level < 2, instead = easy && fit(workoutById('baza'), v.level);
-      return [head, easy ? h('p.note', 'Test na zmęczonych nogach pokaże mniej, niż naprawdę potrafisz, i ustawi za łatwe treningi.') : null, h('div.actions',
-        easy ? h('button.btn.main', { onclick: () => app.startRide({ mode: 'trening', workout: 'baza', level: v.level }) }, `Zamiast testu: ${instead.name}`) : null,
-        h(`button.btn${easy ? '' : '.main'}`, { onclick: () => go(2) }, easy ? 'Zrób test mimo to' : 'Zaczynam test'))];
-    }
-    const mine = v ? fit(w, v.level, { bonus }) : { ...w, change: null }, minutes = q => `${Math.round(workoutSeconds(q) / 60)} min`;
-    const bars = (q, label) => h('div.planrow', stepBars(q.steps), h('span', h('b', q.name), h('small', label)), h('span.big', minutes(q)));
-    return [head, bars(mine, mine.change ?? w.why), mine.change ? bars(w, 'Pierwotny plan') : null, h('div.actions',
-      h('button.btn.main', { disabled: busy, onclick: () => go(v?.level ?? 2) }, mine.change ? 'Jedź dopasowany' : 'Jedziemy'),
-      mine.change ? h('button.btn', { onclick: () => go(2) }, 'Jedź według planu') : null,
-      h('button.btn', { onclick: () => { keep(); app.show('workout', w.id); } }, 'Zobacz plan'))];
-  }
-  if (link && !hand && (!r || Date.now() - r.at > 5 * 60e3)) load(); else draw();
-  return sheet(app, 'Przed startem', null, h('div.cols', left, right));
 }
 
 // ---------- połączenie ----------
