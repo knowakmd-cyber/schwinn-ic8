@@ -17,7 +17,7 @@ import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
 import { current, fit, mayAdd } from './gotowosc.js';
 import { fetchShape } from './zegarek.js';
-import { clamp, count, dayKey } from './util.js';
+import { clamp, count, dayKey, num } from './util.js';
 import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
@@ -114,10 +114,10 @@ const app = {
   },
   /** Pozostałe osoby z tego urządzenia. Demo nie ma z nimi nic wspólnego. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
-  /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista albo powitanie. Plan treningu wraca tam, skąd go otwarto. */
+  /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista profili. Plan treningu wraca tam, skąd go otwarto. */
   back() {
     const { from } = this;
-    if (from && this.p) { this.show(from.name, ...from.args); const body = $('screen').querySelector('.body'); if (body) body.scrollTop = from.top; } else this.show(this.p ? 'home' : P.people().length ? 'people' : 'welcome');
+    if (from && this.p) { this.show(from.name, ...from.args); const body = $('screen').querySelector('.body'); if (body) body.scrollTop = from.top; } else this.show(this.p ? 'home' : 'people');
   },
 
   // ---------- powrót ----------
@@ -497,7 +497,21 @@ const app = {
     [fresh.length ? [known.length ? 'Dodaj tylko nowe osoby' : 'Wczytaj', load(false), 'main'] : null, known.length ? [fresh.length ? 'Wczytaj wszystko i zastąp' : 'Zastąp wersją z kopii', load(true), 'warn'] : null, ['Anuluj']].filter(Boolean));
   },
   create(f) { P.addPerson({ ...P.newProfile(f), opor: P.brake() }); navigator.storage?.persist?.(); audio.unlock(); this.enter(P.current()); },
-  async erase() { if (this.demo) return; cloud.forget(P.current()); await photos.clear(P.current()).catch(() => {}); await P.erase(); location.reload(); },
+  erase() { return this.demo ? null : this.remove([P.current()]); },
+  /** Usuwa profile razem z jazdami i zdjęciami, także z serwera. Demo i kalibracja roweru zostają. */
+  async remove(ids) {
+    if (ids.includes(P.current())) { if (this.demo) this.real = null; else { this.p = this.last = null; S.forget(); } } // nic nie może ich już zapisać z powrotem
+    const jobs = ids.flatMap(id => { cloud.forget(id); return [P.erase(id), photos.clear(id).catch(() => {})]; });
+    cloud.sync(); this.from = null; this.show('people');
+    await Promise.all(jobs);
+  },
+  /** Jednorazowe porządki: czy zacząć od czystej listy profili. Tego nie da się cofnąć, więc decyduje dotknięcie na urządzeniu. */
+  tidy() {
+    if (P.tidied()) return;
+    const all = P.people(); if (!all.length) return P.setTidied();
+    S.dialog('Usunąć dotychczasowe profile?', h('div.stack', h('ul', all.map(({ p }, i) => h('li', `${P.nameOf(p, i)}: ${count(p.rides.length, 'jazda', 'jazdy', 'jazd')}, ${num(p.totals.km)} km`))), h('p', S.lossOf(this))),
+      [['Zostaw', () => P.setTidied()], ['Najpierw zapisz kopię', () => { this.exportBackup(); this.tidy(); }], ['Usuń profile', () => { P.setTidied(); this.remove(all.map(x => x.id)); }, 'warn']]);
+  },
 
   // ---------- ekran urządzenia ----------
   async fullscreen(toggle) {
@@ -589,11 +603,10 @@ function begin() {
   strap.addEventListener('change', () => app.setStrap());
   strap.addEventListener('rate', () => app.beat());
 
-  // Jedna osoba wchodzi od razu, przy kilku gra pyta, kto dziś jedzie.
-  const all = P.people();
+  // Gra zawsze zaczyna od wyboru profilu.
   if (history.state?.szprycha) history.replaceState(null, ''); // odświeżenie strony zaczyna od domu
   watchWindows(() => { app.track(); if (!topWindow()) cloud.poke(); });
-  try { if (all.length === 1) app.enter(all[0].id); else { app.backdrop(); app.back(); } } catch (e) {
+  try { app.backdrop(); app.back(); } catch (e) {
     console.error(e);
     $('veilText').textContent = 'Coś poszło nie tak przy starcie gry. Odśwież stronę, postęp jest nadal zapisany.';
     return;
@@ -601,7 +614,7 @@ function begin() {
   app.stage.warm(); halina(); // model trenerki też powstaje za zasłoną
   requestAnimationFrame(t => { last = t; frame(t); veil(false); });
 
-  app.invite(); cloud.sync();
+  app.invite(); if (!topWindow()) app.tidy(); cloud.sync();
   addEventListener('popstate', () => app.retreat());
   addEventListener('hashchange', () => app.invite());
   addEventListener('online', () => cloud.sync());

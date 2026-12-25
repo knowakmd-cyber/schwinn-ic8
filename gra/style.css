@@ -100,6 +100,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .person .face, .person .plus { width: 5.4rem; height: 5.4rem; }
 .person h2 { font-size: 2.1rem; margin-bottom: .2rem; } .person small { display: block; font-size: 1.05rem; color: var(--ink-2); }
 .person .watch { display: flex; align-items: center; gap: .4rem; margin-top: .25rem; } .person .watch svg { flex: none; width: 1.15rem; height: 1.15rem; }
+.person .usun { color: var(--red); font-weight: 600; }
 .person.me { box-shadow: inset 0 0 0 .22rem var(--yellow); }
 .shirt { width: 3.4rem; height: 3rem; border-radius: .35rem; } .shirt[aria-pressed="true"] { box-shadow: 0 0 0 .2rem #fff, 0 0 0 .42rem var(--ink); }
 .person .plus { border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font: 700 3.4rem/1 var(--head); padding-bottom: .4rem; position: static; transform: none; animation: none; color: var(--ink); text-shadow: none; }

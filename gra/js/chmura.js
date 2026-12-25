@@ -169,6 +169,7 @@ export class Cloud extends EventTarget {
       if (id && !this.#may(id)) { this.#late = true; continue; }
       if (r.gone) { delete link.people[id]; delete link.shots[uid]; this.#keep(); await store.remove(id); this.swap({ id, kind: 'gone' }); continue; }
       const { v, data } = await server.get(key); stop();
+      if (link.gone.includes(uid)) continue; // w międzyczasie usunięta na tym urządzeniu
       if (data?.v !== 1) throw new Trouble('nowsza');
       const theirs = store.fill(data); id ??= this.#twin(uid, theirs);
       if (id && !this.#may(id)) { this.#late = true; continue; }
@@ -204,6 +205,7 @@ export class Cloud extends EventTarget {
   }
   async #push(id, list) {
     const { store, link } = this, p = this.#mine(id); let m = link.people[id];
+    if (!p) return;
     if (!m) {
       if (!p.uid || list.has(`osoba/${p.uid}`) || this.#idOf(p.uid)) p.uid = newUid();
       m = link.people[id] = { uid: p.uid, v: 0, sig: '', base: null }; store.put(id, p); this.#keep();

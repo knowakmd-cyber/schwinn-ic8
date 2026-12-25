@@ -22,6 +22,7 @@ const BRAKE = 'szprycha.opor.v1'; // rower jest wspólny, więc kalibracja też
 /** Łączenie z zegarkiem Garmin na razie wyłączone: liczby wpisuje się ręcznie, a połączenie czeka gotowe na później. */
 export const GARMIN = { on: false };
 const DEMO = 'szprycha.demo.v1'; // użytkownik demo leży osobno, więc nie ma go na liście osób, w kopii postępu ani na serwerze
+const TIDY = 'szprycha.porzadki.v1'; // pytanie o usunięcie starych profili pada tylko raz
 const WATCH = 'szprycha.zegarek.v1'; // adres i kod pośrednika trzymamy poza profilem, żeby nie trafiły do kopii postępu
 
 // Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
@@ -104,6 +105,8 @@ export function loadDemo() { try { const p = JSON.parse(localStorage.getItem(DEM
 export function saveDemo(p) { trimGhosts(p, 8); trimPace(p, 20); try { localStorage.setItem(DEMO, JSON.stringify(p)); } catch { clearDemo(); } }
 export function clearDemo() { localStorage.removeItem(DEMO); }
 
+export const tidied = () => localStorage.getItem(TIDY) !== null;
+export function setTidied() { try { localStorage.setItem(TIDY, '1'); } catch { /* najwyżej zapyta jeszcze raz */ } }
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const p = load(id);

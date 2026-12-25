@@ -54,18 +54,30 @@ export function dialog(title, body, buttons, cancel = null) {
 // ---------- osoby ----------
 const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
 /** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
-export function people(app) {
+export function people(app, { cut = false } = {}) {
   const now = new Date(), all = P.people(), me = app.demo ? 'demo' : app.p && P.current(), demo = app.demo ? app.p : P.loadDemo() ?? P.newProfile({ jersey: 'j-fiolet' });
   const last = p => { const r = p.rides.at(-1); return r ? `ostatnio ${shortDay(r.day)}` : 'jeszcze bez jazdy'; };
   const week = p => { const rs = P.ridesInWeek(p, weekKey(now)); return rs.length ? `W tym tygodniu ${count(rs.length, 'jazda', 'jazdy', 'jazd')}, ${hours(rs.reduce((a, r) => a + r.sec, 0))}` : 'W tym tygodniu bez jazdy'; };
-  return h('section.home.crew', h('div.top', h('div.brand', 'Szprycha'), me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
+  const top = (...chips) => h('div.top', h('div.brand', 'Szprycha'), chips);
+  // Usuwanie: ta sama lista, ale dotknięcie pyta, czy skasować profil.
+  if (cut && all.length) {
+    const ask = (list, title) => dialog(title, h('p', lossOf(app)), [['Zostaw'], [list.length > 1 ? 'Usuń wszystkie' : 'Usuń profil', () => app.remove(list.map(x => x.id)), 'warn']]);
+    return h('section.home.crew', top(h('button.chip', { onclick: () => app.show('people') }, icon('wstecz'), 'Wróć')),
+      h('div.crewbox', h('h1', 'Który profil usunąć?'),
+        h('div.cards', all.map((x, i) => h('button.person', { onclick: () => ask([x], `Usunąć profil: ${P.nameOf(x.p, i)}?`) }, face(x.p), h('span', h('h2', P.nameOf(x.p, i)), h('small', `Poziom ${P.levelOf(x.p.xp).level}, ${num(x.p.totals.km)} km, ${last(x.p)}`), h('small.usun', 'Dotknij, żeby usunąć'))))),
+        all.length > 1 ? h('div.actions', h('button.btn.warn', { onclick: () => ask(all, 'Usunąć wszystkie profile?') }, 'Usuń wszystkie profile')) : null));
+  }
+  return h('section.home.crew', top(all.length ? h('button.chip', { onclick: () => app.show('people', { cut: true }) }, 'Usuń profile') : null, me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
     h('div.crewbox', h('h1', 'Kto dziś jedzie?'),
       h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p)), P.watch(false, id) ? h('small.watch', icon('zegar'), 'Zegarek Garmin') : null))),
         h(`button.person.demo${app.demo ? '.me' : ''}`, { onclick: () => app.startDemo() }, face(demo), h('span', h('h2', 'Demo'), h('small', 'Rower jedzie sam, a wszystko jest otwarte'), h('small', 'Do prób, nie zmienia niczyich statystyk'))),
-        h('button.person.add', { onclick: () => app.show('welcome', { more: true }) }, h('span.plus', '+'), h('span', h('h2', 'Nowa osoba'), h('small', 'Własna historia, poziom, liga i trasy'))))));
+        h('button.person.add', { onclick: () => app.show('welcome', { more: all.length > 0 }) }, h('span.plus', '+'), h('span', h('h2', 'Stwórz nowy profil'), h('small', 'Własna historia, poziom, liga i trasy'))))));
 }
 
-// ---------- pierwsze uruchomienie ----------
+/** Co przepada razem z profilem. */
+export const lossOf = app => `Znikną jazdy, odznaki, poziom i zdjęcia${app.cloud.on ? ', także na serwerze i na pozostałych urządzeniach' : ''}. Demo zostaje. Tego nie da się cofnąć.`;
+
+// ---------- nowy profil ----------
 export function welcome(app, { more = false } = {}) {
   const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, numbers: false, jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
   const kg = h('output', '80 kg'), goals = h('div'), asks = h('div'), colors = h('div.opts');
@@ -79,14 +91,14 @@ export function welcome(app, { more = false } = {}) {
   const go = () => { if (more && !f.name) { const box = document.getElementById('imie'); box.placeholder = 'Wpisz imię lub pseudonim'; box.focus(); return; } app.create(f); };
   return h('section.home.start', h('div.top', h('div.brand', 'Szprycha')),
     h('div.plate', { style: { alignSelf: 'center' } }, h('div.form',
-      more ? h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Nowa osoba'), h('p', { style: { marginTop: '.6rem' } }, 'Będzie mieć osobną historię, poziom, ligę i trasy. Kalibracja oporu jest wspólna, bo rower jest ten sam.'))
+      more ? h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Nowy profil'), h('p', { style: { marginTop: '.6rem' } }, 'Będzie mieć osobną historię, poziom, ligę i trasy. Kalibracja oporu jest wspólna, bo rower jest ten sam.'))
         : h('div', h('h1', { style: { fontSize: '2.8rem' } }, 'Kręcisz naprawdę, jedziesz przez góry'), h('p', { style: { marginTop: '.6rem' } }, 'Nowe trasy, wyścigi z rywalami i treningi dopasowane do Twojej mocy.')),
       h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', enterkeyhint: 'done', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
       h('p.small', 'Od wagi zależy prędkość pod górę. ' + (app.cloud.on ? 'Dane trafią też na Twój serwer.' : 'Dane zostają na tym urządzeniu.')),
       h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals), asks,
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
-      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), more ? h('button.btn', { onclick: () => app.show('people') }, 'Wróć') : [h('button.btn', { onclick: () => app.startDemo() }, 'Wypróbuj demo'), app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
+      h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), h('button.btn', { onclick: () => app.show('people') }, 'Wróć'), more ? null : [app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
 }
 
 // ---------- ekran główny ----------
