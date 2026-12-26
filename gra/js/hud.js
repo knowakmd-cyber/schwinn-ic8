@@ -47,8 +47,8 @@ export class Hud {
     const el = (name, node) => (E[name] = node);
     document.body.classList.toggle('tor', Boolean(ride.course)); document.documentElement.classList.add('jazda');
     const steer = (d, cls, name) => h(`button.ster.${cls}`, { onpointerdown: e => { e.preventDefault(); this.#steer(d); }, onkeydown: e => { if (e.key === 'Enter') this.#steer(d); }, 'aria-label': name }, h('i', icon('wstecz')));
-    // Obroty i opór: nazwa, wartość teraz i pod nią cel w innym kolorze.
-    const gauge = (name, label) => h('div', h('span', label), el(name, h('b', '–')), el(`${name}Box`, h('p.cel', { hidden: true }, 'cel ', el(`${name}Goal`, h('strong', '')))));
+    // Obroty i opór: nazwa, wartość teraz i pod nią cel, który wyróżnia sam żółty kolor.
+    const gauge = (name, label) => h('div', h('span', label), el(name, h('b', '–')), el(`${name}Box`, h('p.cel', { hidden: true }, el(`${name}Goal`, h('strong', '')))));
     // replaceChildren wypisuje null jako tekst, dlatego puste miejsca trzeba odsiać.
     this.root.replaceChildren(...[
       ...(ride.course ? [el('left3', steer(-1, 'lewo', 'Zmień pas w lewo')), el('right3', steer(1, 'prawo', 'Zmień pas w prawo')), h('section.pl.pack', h('div.head', el('cScore', h('b', '0')), h('div', h('h2', `Tor: ${ride.course.level.name.toLowerCase()}`), el('cNext', h('span', '')))), el('cBar', meter(0)), el('cSay', h('p.say', '')))] : []),
