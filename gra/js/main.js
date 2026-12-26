@@ -518,8 +518,7 @@ const app = {
     try {
       if (document.fullscreenElement) { if (toggle) await document.exitFullscreen(); return; }
       if (!toggle && !matchMedia('(pointer: coarse)').matches) return;
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      await screen.orientation.lock?.('landscape');
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); // bez blokady obrotu: jeździ się w pionie albo w poziomie
     } catch { /* nie każda przeglądarka na to pozwala, gra działa i bez tego */ }
   },
   /** Ekran nie gaśnie w jeździe i przy połączonym rowerze. Po dziesięciu minutach bez kręcenia i dotyku może odpocząć. */

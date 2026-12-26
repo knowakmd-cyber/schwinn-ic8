@@ -1,13 +1,13 @@
 {
   "name": "Szprycha",
   "short_name": "Szprycha",
-  "description": "Gra rowerowa na tablet dla roweru Schwinn IC8",
+  "description": "Gra rowerowa na tablet, telefon i komputer dla roweru Schwinn IC8",
   "lang": "pl",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#14211d",
   "theme_color": "#14211d",
   "icons": [

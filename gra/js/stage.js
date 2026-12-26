@@ -21,6 +21,8 @@ const VIEWS = [
   { back: 15, up: 9, side: 2.5, look: 14, lookUp: 0, fov: 54 },
   { back: -6.2, up: 1.7, side: -1.4, look: -3, lookUp: 1.05, fov: 56 },
 ];
+/** Na wąskim ekranie telefonu kąt w pionie rośnie tak, żeby w poziomie zostało co najmniej 40 stopni drogi. */
+const wide = aspect => (Math.atan(Math.tan(Math.PI / 9) / aspect) * 360) / Math.PI;
 /** Szerokość obrazu w pikselach: od oszczędnej do ostrej. */
 const WIDTHS = [860, 1000, 1160, 1340, 1560, 1840, 2200];
 
@@ -232,7 +234,7 @@ export class Stage {
     cam.rotateZ(-pose.lean * 0.16);
     const rough = this.calm ? 0 : ({ bruk: 0.012, szuter: 0.007, snieg: 0.003 }[me.rough] ?? 0) * Math.min(1, me.v / 8);
     if (rough) { const t = this.time; cam.position.y += (Math.sin(t * 71) + 0.6 * Math.sin(t * 113)) * rough; cam.rotateZ(Math.sin(t * 83) * rough * 0.14); }
-    const fov = v.fov + clamp((me.v - 6) * 0.75, 0, 9);
+    const fov = Math.max(v.fov, wide(cam.aspect)) + clamp((me.v - 6) * 0.75, 0, 9);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 1.5); cam.updateProjectionMatrix(); }
   }
   /** Łagodne spojrzenie w stronę zabytku, tym wyżej, im jest wyższy. */

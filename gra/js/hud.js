@@ -43,10 +43,10 @@ export class Hud {
     this.quipAt = 25;
     const E = this.E = {};
     const el = (name, node) => (E[name] = node);
-    document.body.classList.toggle('tor', Boolean(ride.course));
+    document.body.classList.toggle('tor', Boolean(ride.course)); document.documentElement.classList.add('jazda');
     const steer = (d, cls, name) => h(`button.ster.${cls}`, { onpointerdown: e => { e.preventDefault(); this.#steer(d); }, onkeydown: e => { if (e.key === 'Enter') this.#steer(d); }, 'aria-label': name }, h('i', icon('wstecz')));
     this.root.replaceChildren(
-      ...(ride.course ? [steer(-1, 'lewo', 'Zmień pas w lewo'), steer(1, 'prawo', 'Zmień pas w prawo'), h('section.pl.pack', h('div.head', el('cScore', h('b', '0')), h('div', h('h2', `Tor: ${ride.course.level.name.toLowerCase()}`), el('cNext', h('span', '')))), el('cBar', meter(0)), el('cSay', h('p.say', '')))] : []),
+      ...(ride.course ? [el('left3', steer(-1, 'lewo', 'Zmień pas w lewo')), el('right3', steer(1, 'prawo', 'Zmień pas w prawo')), h('section.pl.pack', h('div.head', el('cScore', h('b', '0')), h('div', h('h2', `Tor: ${ride.course.level.name.toLowerCase()}`), el('cNext', h('span', '')))), el('cBar', meter(0)), el('cSay', h('p.say', '')))] : []),
       h('section.pl.effort',
         h('div.watts', el('power', h('b', '0')), h('span', 'W')),
         el('zones', h('div.zone', ZONES.map(() => h('i')))),
@@ -61,8 +61,8 @@ export class Hud {
       h('section.pl.points',
         el('mult', h('div.mult', '×1')), h('span', 'Rytm'), h('div.coins', icon('moneta'), el('coins', h('span', '0'))),
         h('div', el('flow', meter(0)), el('xp', h('div.xp', '0 pkt')))),
+      demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+'), h('button.czas', { onclick: e => { e.currentTarget.firstChild.textContent = `×${this.actions.pace()}`; }, 'aria-label': 'Przyspiesz czas' }, h('b', `×${demo.pace}`), h('small', 'czas'))) : null,
       h('div.tools',
-        demo ? h('div.pm', h('button', { onclick: () => this.actions.effort(-0.1), 'aria-label': 'Lżej' }, '−'), h('button', { onclick: () => this.actions.effort(0.1), 'aria-label': 'Mocniej' }, '+'), h('button.czas', { onclick: e => { e.currentTarget.firstChild.textContent = `×${this.actions.pace()}`; }, 'aria-label': 'Przyspiesz czas' }, h('b', `×${demo.pace}`), h('small', 'czas'))) : null,
         el('boost', h('button.boost', { hidden: true, onclick: () => ride.useBoost() })),
         ride.group ? el('coffee', h('button.kawa', { hidden: true, onclick: () => ride.group.stop() }, icon('kawa'), h('span', 'Postój'))) : null,
         h('button', { onclick: () => this.actions.photo(), 'aria-label': 'Zrób zdjęcie' }, icon('aparat')),
@@ -82,7 +82,7 @@ export class Hud {
     this.#wire(ride);
     this.update(0, null, true);
   }
-  close() { document.body.classList.remove('tor', 'rozdroze'); this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
+  close() { document.body.classList.remove('tor', 'rozdroze'); document.documentElement.classList.remove('jazda'); for (const name of ['--pod', '--kom']) document.documentElement.style.removeProperty(name); this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
 
   #profile() {
     const { profile } = this.E, { ride } = this;
@@ -97,13 +97,21 @@ export class Hud {
       profile.prepend(h('div', { style: { position: 'absolute', inset: '0', display: 'flex', alignItems: 'flex-end', gap: steps.length > 30 ? '0' : '2px' } }, steps.map(s => h('i', { style: { display: 'block', width: `${(s.sec / total) * 100}%`, height: `${clamp(pct(s) / top, 0.12, 1) * 100}%`, background: ZONES[zoneOf(pct(s))].color } }))));
       this.total = total;
     }
-    // Pełny ekran i obrót tabletu przychodzą już po starcie jazdy, więc szerokości śledzi obserwator.
+    // Pełny ekran i obrót urządzenia przychodzą już po starcie jazdy, więc wymiary śledzi obserwator.
     this.watcher = new ResizeObserver(() => {
-      this.pw = profile.clientWidth; this.gw = this.E.goal.clientWidth;
+      this.pw = profile.clientWidth; this.gw = 0; this.place();
       if (!ride.steps) drawProfile(canvas, ride.route);
     });
     ride.on('droga', () => { this.span = null; drawProfile(canvas, ride.route); });
-    this.watcher.observe(profile); this.watcher.observe(this.E.goal);
+    for (const el of [profile, this.root, ...this.root.querySelectorAll('.effort, .trip, .goal, .wybor, .board-live, .pack, .linkbar')]) this.watcher.observe(el);
+  }
+  /** Ile miejsc i komunikatów mieści ten ekran (decyduje style.css) i gdzie kończy się to, co leży nad komunikatami. */
+  place() {
+    const css = getComputedStyle(this.root), read = (name, or) => Number(css.getPropertyValue(name)) || or, slots = read('--miejsca', 7); this.most = read('--komunikaty', 2);
+    if (slots !== this.slots) { this.slots = slots; if (this.rows && !this.E.rank.hidden) this.#rank(); }
+    let low = 0; for (const el of this.root.querySelectorAll(innerHeight > innerWidth ? '.effort, .trip, .goal, .wybor, .board-live, .pack' : '.goal, .wybor')) if (!el.hidden) low = Math.max(low, el.getBoundingClientRect().bottom);
+    const under = (name, y) => document.documentElement.style.setProperty(name, y ? `calc(${y.toFixed(0)}px + .8rem)` : '0px');
+    under('--pod', low); under('--kom', this.E.link.hidden ? low : this.E.link.getBoundingClientRect().bottom);
   }
 
   #wire(ride) {
@@ -182,7 +190,7 @@ export class Hud {
   }
 
   toast(title, text, { art = null, sec = 3.4 } = {}) {
-    while (this.toasts.children.length > 1) this.toasts.firstChild.remove();
+    while (this.toasts.children.length >= (this.root.hidden ? 2 : this.most ?? 2)) this.toasts.firstChild.remove();
     const t = h('div.toast', art, h('div', h('b', title), text));
     this.toasts.append(t);
     setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
@@ -203,7 +211,7 @@ export class Hud {
     setTimeout(() => t.classList.add('out'), sec * 1000); setTimeout(() => t.remove(), sec * 1000 + 320);
   }
   quip(r) {
-    if (this.toasts.children.length > 1) return;
+    if (this.toasts.children.length >= (this.most ?? 2)) return;
     const t = h('div.toast.quip', h('div', h('b', r.name), `„${this.random.pick(r.quips)}”`));
     this.toasts.append(t);
     setTimeout(() => t.remove(), 4200);
@@ -302,6 +310,8 @@ export class Hud {
     put(E.cScore, num(c.score)); put(E.cNext, goal ? `${['do brązu', 'do srebra', 'do złota'][c.medal]} ${num(goal - c.score)} pkt` : 'masz złoto'); scale(E.cBar.firstChild, goal ? (c.score - from) / (goal - from) : 1);
     put(E.cSay, c.push > 0 ? 'Dopalenie!' : c.slow > 0 ? 'Błoto, dołóż mocy' : c.time < 12 ? 'Dotknij lewej lub prawej strony ekranu' : ride.multiplier < 3 ? 'Kręć równo, bidony będą warte więcej' : 'Każdy bidon liczy się potrójnie');
     E.cSay.classList.toggle('uwaga', c.slow > 0);
+    // Na skrajnym pasie strzałka nic nie da, a zasłaniałaby kolarza.
+    E.left3.classList.toggle('brzeg', c.at === 0); E.right3.classList.toggle('brzeg', c.at === 2);
   }
   /** Krótki napis nad kolarzem. */
   pop(text, cls = '') {
@@ -333,7 +343,7 @@ export class Hud {
       E.needle = h('i'); E.gBar = h('i');
       E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? (E.gauge = h('div.gauge', E.needle)) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
     }
-    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * ((this.gw ||= E.goal.clientWidth) - 42)).toFixed(0)}px)`; };
+    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * (this.gw ||= E.gauge.clientWidth)).toFixed(0)}px)`; };
     // Zielone pole pokazuje dokładnie te granice, w których odcinek się liczy.
     const green = (from, to) => { const key = `${from}/${to}`; if (key === this.green) return; this.green = key; E.gauge.style.setProperty('--od', `${(clamp(from, 0, 1) * 100).toFixed(1)}%`); E.gauge.style.setProperty('--do', `${(clamp(to, 0, 1) * 100).toFixed(1)}%`); };
     const { me } = ride;
@@ -407,14 +417,14 @@ export class Hud {
   }
 
   #rank() {
-    const { ride } = this, { me } = ride;
+    const { ride, slots: n = 7 } = this, { me } = ride, up = n >> 1;
     let list;
     if (ride.mode === 'wyscig') {
-      const all = ride.ranking(), i = all.indexOf(me), from = clamp(i - 3, 0, Math.max(0, all.length - 7));
-      list = all.slice(from, from + 7).map((r, k) => ({ r, place: from + k + 1 }));
+      const all = ride.ranking(), i = all.indexOf(me), from = clamp(i - up, 0, Math.max(0, all.length - n));
+      list = all.slice(from, from + n).map((r, k) => ({ r, place: from + k + 1 }));
     } else {
       const near = [...ride.riders, ...(ride.ghostRider ? [ride.ghostRider] : [])].filter(r => Math.abs(r.s - me.s) < 700 || r.ghost).sort((a, b) => b.s - a.s), i = near.indexOf(me);
-      list = near.slice(Math.max(0, i - 3), i + 3).map(r => ({ r, place: '' }));
+      list = near.slice(Math.max(0, i - up), i + up + (n < 7 ? 1 : 0)).map(r => ({ r, place: '' }));
     }
     this.rows.forEach((li, k) => {
       const it = list[k];
