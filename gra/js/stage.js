@@ -144,8 +144,9 @@ export class Stage {
     const power = r.me ? r.power / this.ftp : (r.now ?? r.power) / Math.max(r.power, 1);
     const wants = r.cadence > 30 && (power > 1.35 || (p.grade > 0.055 && Math.sin(this.time / 9 + (r.phase ?? 0)) > 0.55)) ? 1 : 0;
     a.stand += (wants - a.stand) * Math.min(1, dt * 2.2);
-    a.x = p.x - Math.sin(p.heading) * r.lane; a.y = p.y; a.z = p.z + Math.cos(p.heading) * r.lane;
-    a.heading = p.heading + (r.quick ? clamp((r.laneTo - r.lane) * 0.14, -0.2, 0.2) : clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08)); a.pitch = Math.atan(p.grade);
+    const w = r.axis = this.world.lane(r.s, r.lane); // metry od osi drogi
+    a.x = p.x - Math.sin(p.heading) * w; a.y = p.y; a.z = p.z + Math.cos(p.heading) * w;
+    a.heading = p.heading + (this.world.lane(r.s + 3, r.lane) - w) / 3 + (r.quick ? clamp((r.laneTo - r.lane) * 0.14, -0.2, 0.2) : clamp((r.laneTo - r.lane) * 0.08, -0.08, 0.08)); a.pitch = Math.atan(p.grade);
     a.crank = r.crank; a.color = r.color; a.bike = r.bike ?? BIKES[(r.id?.length ?? 0) % BIKES.length]; a.helmet = r.helmet ?? r.color; a.body = r.body; a.gear = r.gear;
     a.look = r.me ? 0 : Math.sin(this.time / 3 + (r.phase ?? 0)) * 0.15;
     a.grade = p.grade; a.up = r.up ?? 0; a.y += a.up;
@@ -167,7 +168,7 @@ export class Stage {
     const g = ride.ghostRider;
     this.ghostPack.update(g && Math.abs(g.s - me.s) < 420 && ride.phase !== 'meta' ? [this.#pose(g, dt)] : []);
     this.#hareAndCoins(ride, dt);
-    if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time); else this.course?.hide();
+    if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time, this.world); else this.course?.hide();
     this.#moveCamera(me, mine, dt);
     this.world.update(this.camera, mine, this.time);
     this.zoo.update(dt, me, ride.riders, this.camera);
@@ -191,17 +192,17 @@ export class Stage {
     const t = ride.active?.type === 'zajac' ? ride.active : null, p = {};
     this.hare.visible = Boolean(t);
     if (t) {
-      this.route.at(t.s, p);
+      this.route.at(t.s, p); const w = this.world.lane(t.s, 1.1);
       const hop = (this.hop = (this.hop ?? 0) + dt * clamp(3 + t.v * 0.7, 4, 11)), up = Math.abs(Math.sin(hop));
-      this.hare.position.set(p.x - Math.sin(p.heading) * 1.1, p.y + up * 0.42, p.z + Math.cos(p.heading) * 1.1);
+      this.hare.position.set(p.x - Math.sin(p.heading) * w, p.y + up * 0.42, p.z + Math.cos(p.heading) * w);
       this.hare.rotation.set(0, -p.heading, Math.atan(p.grade) + Math.cos(hop) * Math.sign(Math.sin(hop) || 1) * 0.32, 'YXZ');
     }
     let n = 0;
     for (const c of ride.trail) {
       if (n >= 24) break;
       this.route.at(c.s, p);
-      const k = Math.min(1, c.left * 1.6);
-      M.compose(P.set(p.x - Math.sin(p.heading) * ride.me.lane, p.y + 0.95 + Math.sin(this.time * 3 + c.s) * 0.08, p.z + Math.cos(p.heading) * ride.me.lane), Q.setFromAxisAngle(UP, this.time * 3.4 + c.s), S.setScalar(k));
+      const k = Math.min(1, c.left * 1.6), w = this.world.lane(c.s, ride.me.lane);
+      M.compose(P.set(p.x - Math.sin(p.heading) * w, p.y + 0.95 + Math.sin(this.time * 3 + c.s) * 0.08, p.z + Math.cos(p.heading) * w), Q.setFromAxisAngle(UP, this.time * 3.4 + c.s), S.setScalar(k));
       this.coins.setMatrixAt(n++, M);
     }
     this.coins.count = n; this.coins.visible = n > 0; this.coins.instanceMatrix.needsUpdate = true;
@@ -211,7 +212,7 @@ export class Stage {
     const v = VIEWS[this.view], cam = this.camera, route = this.route;
     // Kamera jedzie po tej samej drodze, więc nie wchodzi w zbocze na zakrętach.
     const b = route.at(me.s - Math.max(v.back, -20)), f = route.at(me.s + v.look);
-    const lane = pose.x === undefined ? 0 : me.lane, side = v.side + lane * 0.75;
+    const lane = pose.x === undefined ? 0 : me.axis, side = v.side + lane * 0.75;
     P.set(b.x - Math.sin(b.heading) * side, Math.max(b.y, pose.y - 0.4) + v.up, b.z + Math.cos(b.heading) * side);
     S.set(f.x - Math.sin(f.heading) * lane * 0.5, lerp(f.y, pose.y, 0.35) + v.lookUp, f.z + Math.cos(f.heading) * lane * 0.5);
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 7);

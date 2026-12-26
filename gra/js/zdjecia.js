@@ -88,20 +88,20 @@ export class Photographer {
   #drop(q) { this.soon.splice(this.soon.indexOf(q), 1); }
   /** Nikt nie może stać między aparatem a kolarzem. */
   #clear(s, lane) {
-    const { me, riders } = this.ride, dx = me.s - s, dy = me.lane - lane, len = Math.hypot(dx, dy);
-    return riders.every(r => { if (r.me || r === me) return true; const a = r.s - s, b = r.lane - lane, t = (a * dx + b * dy) / len; return t < 0 || t > len + 0.5 || Math.abs(a * dy - b * dx) / len > 0.75; });
+    const { me, riders } = this.ride, at = r => r.axis ?? r.lane, dx = me.s - s, dy = at(me) - lane, len = Math.hypot(dx, dy);
+    return riders.every(r => { if (r.me || r === me) return true; const a = r.s - s, b = at(r) - lane, t = (a * dx + b * dy) / len; return t < 0 || t > len + 0.5 || Math.abs(a * dy - b * dx) / len > 0.75; });
   }
   /** Z drugiej strony drogi, tak żeby zabytek stał za kolarzem. Undefined: okazja minęła, null: jeszcze nie teraz. */
   #beside({ sight }) {
     const { route, me } = this.ride, p = route.at(sight.s, {}), side = -Math.sin(p.heading) * (sight.x - p.x) + Math.cos(p.heading) * (sight.z - p.z), wide = Math.abs(side), at = sight.s + wide * 0.32;
     if (me.s < at) return null;
     if (me.s > at + 45) return undefined;
-    const lane = -Math.sign(side) * 5.2, s = me.s + ((lane - me.lane) * (sight.s - me.s)) / (side - me.lane) + 1.1;
+    const lane = -Math.sign(side) * 5.2, w = me.axis ?? me.lane, s = me.s + ((lane - w) * (sight.s - me.s)) / (side - w) + 1.1;
     return this.#clear(s, lane) ? { s, lane, up: 0.85, sight } : null;
   }
   /** Z przodu, przy krawędzi drogi, z bramą w tle. */
   #ahead(q) {
-    const { me } = this.ride, lane = me.lane > 0 ? 3 : -3, s = me.s + 6.5;
+    const { me } = this.ride, w = me.axis ?? me.lane, lane = (w > 0 ? 1 : -1) * Math.min(3.6, Math.max(3, Math.abs(w) + 1.4)), s = me.s + 6.5;
     q.tries = (q.tries ?? 0) + 1;
     return this.#clear(s, lane) || q.tries > 90 ? { s, lane, up: 0.95, sight: q.gate ?? null } : null;
   }

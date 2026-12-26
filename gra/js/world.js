@@ -813,6 +813,8 @@ export class World {
     p.x = x; p.z = z;
     return p;
   }
+  /** Gdzie na jezdni jest pas jazdy w: na ulicy z torami dalej w prawo, na asfalcie. */
+  lane(s, w) { return this.town ? this.town.ride(s, w) : w; }
   /** Jak daleko od osi drogi można dobiec: w mieście tylko do ściany domów. */
   room(s, far) { const front = this.town?.block(s).rows[0]?.at; return front && front < 30 ? Math.min(far, front - 1.6) : far; }
   /** Wszystko, na co można wpaść między s0 a s1, do `wide` metrów od osi drogi: miejsce wzdłuż, w bok i promień. */

@@ -42,12 +42,12 @@ export class CourseView {
     }));
   }
   hide() { for (const m of Object.values(this.sets)) { m.count = 0; m.visible = false; } }
-  update(ride, time) {
+  update(ride, time, world) {
     const { course, route, me } = ride, n = Object.fromEntries(KINDS.map(k => [k, 0])), p = {};
     for (let i = Math.max(0, course.next - 6); i < course.items.length; i++) {
       const q = course.items[i]; if (q.s > me.s + 190) break; if (q.s < me.s - 14 || n[q.type] >= MOST) continue;
       const age = q.done ? course.time - q.done : -1, lying = LYING.has(q.type), good = q.type === 'bidon' || q.type === 'dukat'; if (good && age > 0.28) continue;
-      route.at(q.s, p); const x = LANES[q.lane]; let lane = x, y = 0, turn = -p.heading, roll = 0, k = Math.min(1, (190 - (q.s - me.s)) / 25);
+      route.at(q.s, p); let lane = world.lane(q.s, LANES[q.lane]), y = 0, turn = -p.heading, roll = 0, k = Math.min(1, (190 - (q.s - me.s)) / 25);
       if (good) { y = 0.85 + Math.sin(time * 3 + q.s) * 0.07; turn = time * 3 + q.s; if (age >= 0) { y += age * 4; k *= 1 - age / 0.28; } }
       // Potrącone bele i pachołki lecą na pobocze.
       else if (age >= 0 && !lying) { const t = Math.min(age, 1.1); lane += q.side * t * 4.2; y = Math.max(0, 3.1 * t - 4.2 * t * t); roll = t * 5.5; }

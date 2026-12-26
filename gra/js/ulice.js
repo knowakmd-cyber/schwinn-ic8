@@ -2,7 +2,7 @@
 // To tylko wygląd. Plan ulic ma własne losowanie, więc trasy, rekordy i opór roweru zostają takie same.
 
 import * as THREE from 'three';
-import { clamp, hash, rng } from './util.js';
+import { clamp, hash, rng, smooth } from './util.js';
 import { addModels, ball, box, cone, cyl, tube } from './props.js';
 import { LINE, label } from './auta.js';
 import './zabytki.js';
@@ -11,14 +11,14 @@ import './fasady.js';
 export const EDGE = 3.8, BAY = 2.15, SLOT = 6; // krawężnik zwykle, o ile dalej jest przy zatoce, długość miejsca parkingowego
 
 /**
- * Rodzaje ulic. road: [linia w osi: 1 przerywana, 2 podwójna żółta, 3 ciągła, 4 żółta; linie przy krawędzi; tory; droga rowerowa: 1 czerwona, 2 zielona, 3 niebieskie strzałki],
+ * Rodzaje ulic. road: [linia w osi: 1 przerywana, 2 podwójna żółta, 3 ciągła, 4 żółta; linie przy krawędzi; tory: 1 na środku, więcej niż 1 to odległość na lewo od osi; droga rowerowa: 1 czerwona, 2 zielona, 3 niebieskie strzałki],
  * look: [jasność asfaltu, płyty, miejsca parkingowe: 2 z liniami, 1 szeroka boczna ulica; przejście: 1 pasy, 2 nowojorska drabinka, 3 na ukos].
  * park: jaka część krawężnika to zatoki, cobble: kostka zamiast asfaltu (tylko boczne ulice).
  */
 const TOWN = {
   wroclaw: {
     streets: {
-      zwykla: { road: [1, 0, 0, 0], look: [1, 0, 2, 1], park: 0.8 }, tory: { road: [0, 0, 1, 0], look: [0.94, 0, 2, 1], park: 0.6 }, stara: { road: [0, 0, 0, 0], look: [1.32, 1, 0, 1], park: 0 },
+      zwykla: { road: [1, 0, 0, 0], look: [1, 0, 2, 1], park: 0.8 }, tory: { road: [0, 0, 2.15, 0], look: [0.94, 0, 2, 1], park: 0.6 }, stara: { road: [0, 0, 0, 0], look: [1.32, 1, 0, 1], park: 0 },
       rowerowa: { road: [1, 0, 0, 1], look: [1.05, 0, 0, 1], park: 0 }, park: { road: [0, 1, 0, 0], look: [1.14, 0, 0, 1], park: 0 }, boczna: { road: [0, 0, 0, 0], look: [0.92, 0, 0, 1], cobble: true }, szyny: { road: [0, 0, 1, 0], look: [0.9, 0, 0, 1], tram: true },
     },
     main: 'zwykla', scenes: { rynek: 'tory', ostrow: 'stara', bulwar: 'rowerowa', szczytnicki: 'park' }, side: ['boczna', 'szyny', 'boczna'], every: [70, 125], half: 3,
@@ -70,6 +70,7 @@ export class Town {
   constructor(route, blocks, { probe, busy }) {
     const T = this.T = TOWN[route.biome], names = this.names = Object.keys(T.streets), r = rng(hash(`${route.seed}/ulice`)), p = {}; this.blocks = blocks; this.cross = []; this.bays = { 1: new Set(), [-1]: new Set() }; this.stops = new Map();
     for (const b of blocks) { b.street = T.scenes[b.id] ?? T.main; b.code = names.indexOf(b.street); }
+    this.rails = []; for (const { street, s0, s1 } of blocks) if (T.streets[street].road[2]) { const q = this.rails.at(-1); if (q && s0 - q[1] < 1) q[1] = s1; else this.rails.push([s0, s1]); }
     let last = -1e9, turn = 0;
     for (const b of blocks) {
       const front = b.rows[0], n = front ? Math.floor((b.s1 - b.s0) / front.w) : 0; if (!front || front.at > 20 || n < 3) continue;
@@ -103,6 +104,8 @@ export class Town {
     }
   }
   block(s) { return this.blocks.find(o => s >= o.s0 && s < o.s1) ?? this.blocks.at(-1); }
+  /** Ile metrów od osi naprawdę jedzie ktoś, kto trzyma się pasa w. Tam, gdzie po lewej biegną tory, wszyscy łagodnie zjeżdżają na asfalt po prawej. */
+  ride(s, w) { let k = 0; for (const [a, b] of this.rails) k = Math.max(k, smooth(a - 45, a - 5, s) * (1 - smooth(b + 5, b + 45, s))); return w + k * (1.3 - 0.14 * w); }
   /** Odległość krawężnika od osi drogi. */
   kerb(s, side) {
     const B = this.bays[side < 0 ? -1 : 1], i = Math.floor(s / SLOT), u = s - i * SLOT; if (B.has(i)) return EDGE + BAY;

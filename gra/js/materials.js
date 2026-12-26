@@ -178,9 +178,9 @@ const STREET = `
       if (A.w > 2.5) way = mix(way, vec3(0.05, 0.2, 0.5), arrow * 0.8 * clean * worn);
       else { way = mix(way, (A.w < 1.5 ? vec3(0.36, 0.085, 0.06) : vec3(0.07, 0.27, 0.13)) * (0.55 + 1.6 * way.g), band(lane, 0.62, aw) * 0.86 * clean * step(3.8, far)); white += band(lane + 0.66, 0.05, aw) * clear + arrow; }
     }
-    if (A.z > 0.5) { // tor tramwajowy w bruku
-      float bed = main * step(side, 1.16); way = mix(way, texture2D(uPave, vec2(0.5 + w * 0.125, s / 12.0)).rgb * 0.92, bed * step(vPave, 0.5)); way = mix(way, vec3(0.27, 0.265, 0.25) * (0.7 + 1.2 * way.g), band(side - 1.2, 0.07, aw) * main);
-      way = mix(way, vec3(0.03), band(side - 0.67, 0.035, aw)); way = mix(way, uSkyTint * 0.36 + 0.06, band(side - 0.735, 0.035, aw));
+    if (A.z > 0.5) { // tor tramwajowy w bruku, na środku albo po lewej stronie
+      float u = w + (A.z > 1.5 ? A.z : 0.0), off = abs(u), bed = main * step(off, 1.16); way = mix(way, texture2D(uPave, vec2(0.5 + u * 0.125, s / 12.0)).rgb * 0.92, bed * step(vPave, 0.5)); way = mix(way, vec3(0.27, 0.265, 0.25) * (0.7 + 1.2 * way.g), band(off - 1.2, 0.07, aw) * main);
+      way = mix(way, vec3(0.03), band(off - 0.67, 0.035, aw)); way = mix(way, uSkyTint * 0.36 + 0.06, band(off - 0.735, 0.035, aw));
     }
     if (vPlan.y > 7.5) { way = mix(way, vec3(0.03), band(far - 0.67, 0.035, as)); way = mix(way, uSkyTint * 0.36 + 0.06, band(far - 0.735, 0.035, as)); } // tory z bocznej ulicy w poprzek
     if (A.x > 0.5) {
