@@ -7,8 +7,14 @@ const CAD = 80;                 // kadencja, do której sprowadzamy pomiary
 const EXPONENT = 1.6;           // jak moc rośnie z kadencją, dopóki kalibracja nie zmierzy tego sama
 const SAME = 1.5;               // pomiary bliższe niż tyle to ten sam opór
 
-/** Kolejne ustawienia w kalibracji. fast: ten sam opór, szybsze nogi. */
-export const PLAN = [{ r: 15 }, { r: 25 }, { r: 35 }, { r: 35, fast: true }, { r: 45 }, { r: 55 }];
+/** Kolejne ustawienia w kalibracji. fast: ten sam opór, szybsze nogi. c: kadencja, gdy inna niż zwykle. */
+export const PLAN = [{ r: 15 }, { r: 25 }, { r: 35 }, { r: 35, fast: true }, { r: 50, c: 65 }, { r: 70, c: 65 }];
+
+/** Kształt całej skali 0 do 100: waty typowego IC8 przy 80 obrotach, zmierzone przez właścicieli pedałami z miernikiem mocy.
+ *  Skrajne wartości to przedłużenie. Gra sięga po to tylko poza zmierzonymi oporami i dopasowuje do najbliższego pomiaru. */
+const TYPICAL = [[0, 20], [15, 119], [25, 190], [35, 259], [45, 318], [55, 378], [65, 440], [75, 500], [85, 563], [100, 660]];
+const along = (v, from, to) => { let i = 1; while (i < TYPICAL.length - 1 && v > TYPICAL[i][from]) i++; const a = TYPICAL[i - 1], b = TYPICAL[i]; return a[to] + ((v - a[from]) / (b[from] - a[from])) * (b[to] - a[to]); };
+export const typical = r => along(r, 0, 1);
 
 /** Grupuje pomiary z tym samym oporem. */
 function groups(points) {
@@ -31,7 +37,7 @@ export class Resistance {
       if (dc > 0.08) { up += Math.log(b.p / a.p) * dc; down += dc * dc; }
     }
     this.k = down ? clamp(up / down, 1, 2.4) : EXPONENT;
-    // Pierwiastek z mocy rośnie z oporem prawie liniowo, więc dobrze znosi odczyt między punktami i poza nimi.
+    // Pierwiastek z mocy rośnie z oporem prawie liniowo, więc dobrze znosi odczyt między punktami.
     const nodes = sets.map(set => ({ r: mean(set.map(q => q.r)), y: mean(set.map(q => Math.sqrt(this.#flat(q.p, q.c)))), n: 1 }));
     // Większy opór nie może dawać mniejszej mocy: sprzeczne sąsiednie punkty łączą się w jeden.
     for (let i = 1; i < nodes.length;) {
@@ -52,18 +58,21 @@ export class Resistance {
     return m.nodes.length > 1 ? m : null;
   }
 
+  /** Najbliższy pomiar, gdy wartość leży poza zmierzonymi oporami. */
+  #beyond(value, key) { const a = this.nodes[0], b = this.nodes.at(-1); return value < a[key] ? a : value > b[key] ? b : null; }
   #segment(value, key) { const { nodes } = this; let i = 1; while (i < nodes.length - 1 && value > nodes[i][key]) i++; return [nodes[i - 1], nodes[i]]; }
 
   /** Opór odczytany z mocy i kadencji albo null, gdy nie da się go określić. */
   read(power, cadence) {
     if (!(power > 0) || !(cadence >= 30)) return null;
-    const y = Math.sqrt(this.#flat(power, cadence)), [a, b] = this.#segment(y, 'y');
+    const y = Math.sqrt(this.#flat(power, cadence)), edge = this.#beyond(y, 'y'), [a, b] = this.#segment(y, 'y');
+    if (edge) return clamp(along(typical(edge.r) * (y / edge.y) ** 2, 1, 0), 0, 100);
     return clamp(a.r + ((y - a.y) / (b.y - a.y)) * (b.r - a.r), 0, 100);
   }
   /** Ile watów da ten opór przy tej kadencji. */
   watts(r, cadence = CAD) {
-    const [a, b] = this.#segment(r, 'r'), y = Math.max(0, a.y + ((r - a.r) / (b.r - a.r)) * (b.y - a.y));
-    return y * y * (cadence / CAD) ** this.k;
+    const edge = this.#beyond(r, 'r'), [a, b] = this.#segment(r, 'r'), y = a.y + ((r - a.r) / (b.r - a.r)) * (b.y - a.y);
+    return (edge ? edge.y ** 2 * (typical(r) / typical(edge.r)) : y * y) * (cadence / CAD) ** this.k;
   }
   /** Jaki opór ustawić, żeby przy tej kadencji wyszły zadane waty. */
   need(watts, cadence = CAD) { return Math.round(this.read(watts, cadence)); }

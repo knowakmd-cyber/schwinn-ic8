@@ -4,10 +4,11 @@
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
 import { awardBadges, newProfile } from './profile.js';
 import { enough } from './gotowosc.js';
+import { typical } from './opor.js';
 import { coach } from './trener.js';
 
 /** Zmyślony rower z demo: ile watów daje opór r przy kadencji c. */
-export const demoWatts = (r, c) => (3.4 + 0.26 * r) ** 2 * (c / 80) ** 1.7;
+export const demoWatts = (r, c) => { const q = clamp(r, 15, 45); return (3.4 + 0.26 * q) ** 2 * (typical(r) / typical(q)) * (c / 80) ** 1.7; };
 
 export class DemoRider extends EventTarget {
   effort = 0.85;   // ułamek FTP, zmieniany przyciskami na ekranie
