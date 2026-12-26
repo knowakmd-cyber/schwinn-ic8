@@ -319,7 +319,7 @@ function patch(material, kind) {
       // Każda nawierzchnia to osobna warstwa tekstury, liczona w metrach wprost z położenia, więc łaty stykają się bez szwów.
       f = f.replace('#include <map_fragment>', `
         diffuseColor.rgb *= vColor.rgb;
-        vec2 q = vFlat / (vLayer < 0.5 ? 12.0 : vLayer < 2.5 ? 6.0 : vLayer < 3.5 ? 4.0 : 8.0);
+        vec2 q = vFlat / (vLayer < 0.5 ? 12.0 : vLayer < 2.5 ? 6.0 : vLayer < 3.5 ? 4.0 : vLayer < 4.5 ? 4.2 : 8.0);
         vec3 close = texture(uPlot, vec3(q, vLayer)).rgb * 2.0, wide = texture(uPlot, vec3(q * 0.19 + vec2(0.37, 0.11), vLayer)).rgb * 2.0;
         diffuseColor.rgb *= mix(vec3(1.0), wide, vLayer < 0.5 ? 1.0 : 0.45) * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
     }

@@ -2,7 +2,7 @@
 
 import { Ink } from './miejsca.js';
 
-const AREA = { 1: '#b9cf95', 2: '#93b272', 11: '#c3cf9a', 3: '#a5c97e', 4: '#c98f74', 5: '#a7bfae', 9: '#e6d8b0', 10: '#cbb18e', 8: '#7fb3cc', 6: '#c9cac8', 7: '#d9d3c6' };
+const AREA = { 1: '#b9cf95', 2: '#93b272', 11: '#c3cf9a', 3: '#a5c97e', 4: '#c98f74', 5: '#a7bfae', 9: '#e6d8b0', 10: '#cbb18e', 8: '#7fb3cc', 12: '#7fb3cc', 13: '#7fb3cc', 6: '#c9cac8', 7: '#d9d3c6' };
 const ROOF = ['#b8674a', '#9a5644', '#836250', '#7d8087', '#a3a29f', '#b9b7b0', '#7ba796'];
 const last = new Map(); // dane rozkodowane raz na miejsce
 function shapes(P) {
@@ -12,7 +12,7 @@ function shapes(P) {
   k = new Ink(D.ways); while (k.more) { const code = k.num(); k.num(); const wide = k.num() / 10; out.ways.push([code, wide, k.line()]); }
   k = new Ink(D.tram); while (k.more) out.tram.push(k.line());
   k = new Ink(D.houses); while (k.more) { for (let i = 0; i < 3; i++) k.num(); const tone = k.num(); for (let i = 0; i < 3; i++) k.num(); const loops = []; let n = k.num(); while (n--) { const p = []; let m = k.num(); while (m--) { p.push(k.pt()); k.num(); } loops.push(p); } out.homes.push([tone, loops]); }
-  out.areas.sort((a, b) => (a[0] === 8) - (b[0] === 8)); last.set(P.id, out); return out;
+  const wet = q => +(AREA[q[0]] === AREA[8]); out.areas.sort((a, b) => wet(a) - wet(b)); last.set(P.id, out); return out;
 }
 
 /** Rysuje okolicę, pętlę i podpisy. small: mała mapka na karcie, bez podpisów. */

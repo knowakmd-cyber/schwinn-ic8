@@ -3,6 +3,7 @@
 
 import { clamp, lerp, smooth } from './util.js';
 import { BISKUPIN } from './okolica-biskupin.js';
+import { ODRA } from './okolica-odra.js';
 
 export const PLACES = {
   biskupin: {
@@ -20,6 +21,20 @@ export const PLACES = {
     labels: [['Biskupin', 560, 330], ['Sępolno', 60, -300], ['Park Szczytnicki', -980, -560], ['Zoo', -1330, 230], ['Hala Stulecia', -1290, -130]], // podpisy na mapce: x, z
     sights: [{ type: 'hala', x: -1428, z: -133, tall: 42 }],
   },
+  odra: {
+    data: ODRA, name: 'Wały nad Odrą', city: 'Wrocław', biome: 'wroclaw', km: 10.1,
+    about: 'Pętla wokół Wielkiej Wyspy: wałem nad Odrą za zoo aż do jazu Opatowice, z powrotem wzdłuż kanału, a na koniec przez Park Szczytnicki, obok Ogrodu Japońskiego i pergoli pod Halę Stulecia.',
+    credit: ['Ulice, domy, woda i zieleń: © autorzy ', ['OpenStreetMap', 'https://www.openstreetmap.org/copyright'], '. Wysokości i kolory dachów: ', ['Geoportal, GUGiK', 'https://www.geoportal.gov.pl'], '.'],
+    sprints: [[1300, 'Wał za zoo'], [5700, 'Wał nad kanałem']],
+    scenes: [['szczytnicki', 8870, 9430]], setts: { Wajdy: 'Bruk przy moście Zwierzynieckim', Mickiewicza: 'Bruk na Mickiewicza', Pergola: 'Kostka przy pergoli' },
+    marks: [
+      [430, 'Odra', 'Dalej jedziesz koroną wału. Po lewej masz zoo, a po prawej rzekę.'], [2060, 'Most Olimpijski', 'Górą biegnie aleja Wielkiej Wyspy.'], [4700, 'Jaz Opatowice', 'Piętrzy wodę w Odrze. Niedaleko stąd zaczyna się Kanał Powodziowy.'],
+      [5170, 'Kanał powodziowy', 'Przejmuje część wody, gdy Odra wzbiera.'], [6700, 'Mosty Chrobrego', 'Koniec wałów. Dalej ulicą Mickiewicza w stronę parku.'],
+      [8880, 'Park Szczytnicki', 'Największy park Wrocławia, ponad 80 hektarów.'], [9600, 'Ogród Japoński', 'Powstał na wystawę w 1913 roku, razem z Halą.'],
+    ],
+    labels: [['Odra', 330, 900], ['Zoo', -1560, 130], ['Biskupin', 560, 330], ['Kanał powodziowy', 1330, -40], ['Park Szczytnicki', -980, -560], ['Hala Stulecia', -1290, -130]],
+    sights: [{ type: 'hala', x: -1408, z: -119, tall: 42 }],
+  },
 };
 export const placeSpec = id => ({ seed: id, kind: 'okolica', km: PLACES[id].km, biome: PLACES[id].biome, steep: 1, v: 2 });
 
@@ -35,6 +50,8 @@ export class Ink {
 }
 
 const LEVEL = 110; // tyle metrów nad poziomem morza to zero w grze
+/** Wał: połowa korony, nachylenie skarpy (metry w bok na metr w dół) i zasięg nasypu od osi drogi. */
+export const BANK = { top: 3.2, slope: 2.3, reach: 18 };
 const opened = new Map();
 /**
  * Otwiera miejsce: zamknięta pętla wygładzona na zakrętach (co ok. 1 m), teren w siatce i funkcja wysokości.
@@ -82,18 +99,28 @@ export function openPlace(id) {
     return out;
   };
 
-  const { nx, nz, step: G } = D.land, X0 = D.land.x, Z0 = D.land.z, land = new Float32Array(nx * nz), read = new Ink(D.land.data), q = {}; h = 1150;
+  const { nx, nz, step: G } = D.land, X0 = D.land.x, Z0 = D.land.z, land = new Float32Array(nx * nz), q = {}; let read = new Ink(D.land.data); h = 1150;
   for (let i = 0; i < nx * nz; i++) { h += read.num(); land[i] = h / 10 - LEVEL; }
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (near(X0 + i * G, Z0 + j * G, 3, null, q) && q.d < 80) land[j * nx + i] = lerp(high(q.s), land[j * nx + i], smooth(30, 80, q.d));
-  /** Wysokość gruntu, dokładnie taka jak na narysowanej siatce trójkątów. */
-  const height = (a, b) => {
-    const fx = clamp((a - X0) / G, 0, nx - 1.0001), fz = clamp((b - Z0) / G, 0, nz - 1.0001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * nx + i, p = land[o], r = land[o + nx + 1];
-    return u > v ? p + (land[o + 1] - p) * u + (r - land[o + 1]) * v : p + (land[o + nx] - p) * v + (r - land[o + nx]) * u;
+  if (!D.flat) for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (near(X0 + i * G, Z0 + j * G, 3, null, q) && q.d < 80) land[j * nx + i] = lerp(high(q.s), land[j * nx + i], smooth(30, 80, q.d));
+  // Przy brzegach i na wałach kafelek ma w środku siatkę co 5 m: poprawki do zwykłego terenu, po 5 cm.
+  const fine = new Map(); read = new Ink(D.fine ?? ''); for (let cell = 0; read.more;) { cell += read.num(); const a = new Float32Array(36); let d = 0; for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { d += read.num(); a[j * 6 + (j % 2 ? 5 - i : i)] = d / 20; } fine.set(cell, a); }
+  /** Wysokość gruntu bez nasypu wału, dokładnie taka jak na narysowanej siatce trójkątów. */
+  const ground = (a, b) => {
+    const fx = clamp((a - X0) / G, 0, nx - 1.0001), fz = clamp((b - Z0) / G, 0, nz - 1.0001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * nx + i, p = land[o], r = land[o + nx + 1], y = u > v ? p + (land[o + 1] - p) * u + (r - land[o + 1]) * v : p + (land[o + nx] - p) * v + (r - land[o + nx]) * u, f = fine.get(o); if (!f) return y;
+    const U = u * 5, V = v * 5, m = Math.min(4, Math.floor(U)), n = Math.min(4, Math.floor(V)), k = n * 6 + m, s = U - m, t = V - n; return y + (s > t ? f[k] + (f[k + 1] - f[k]) * s + (f[k + 7] - f[k + 1]) * t : f[k] + (f[k + 6] - f[k]) * t + (f[k + 7] - f[k + 6]) * s);
   };
+  // Wał pod drogą: płaska korona i skarpy, które wchodzą w teren.
+  const banks = (D.banks ?? []).map(b => b.map(fromMap)), onBank = s => banks.some(([a, b]) => s >= a && s <= b), here = {}, cellOf = (a, b) => clamp(Math.floor((b - Z0) / G), 0, nz - 2) * nx + clamp(Math.floor((a - X0) / G), 0, nx - 2);
+  /** Wysokość, na której stoi się w tym miejscu, razem z wałem. */
+  const height = banks.length ? (a, b) => { const y = ground(a, b); if (!fine.has(cellOf(a, b))) return y; const o = near(a, b, 1, null, here); return o && o.d < BANK.reach && onBank(o.s) ? Math.max(y, high(o.s) - Math.max(0, o.d - BANK.top) / BANK.slope) : y; } : ground;
+  // Woda: paski po 5 m z poziomem lustra zmierzonym na mapie.
+  const wide = (nx - 1) * 5, wet = new Int16Array(wide * (nz - 1) * 5).fill(-9999), pools = []; read = new Ink(D.water ?? ''); while (read.more) { const y = read.num(); let n = read.num(), j = 0, i = 0; while (n--) { j += read.num(); i += read.num(); const m = read.num(); pools.push([y / 20, X0 + i * 5, Z0 + j * 5, m * 5]); wet.fill(y, j * wide + i, j * wide + i + m); } }
+  /** Poziom lustra wody, która leży tu albo tuż obok, i to samo tylko tam, gdzie grunt jest pod wodą. */
+  const level5 = (a, b) => { const i = Math.floor((a - X0) / 5), j = Math.floor((b - Z0) / 5), v = i >= 0 && j >= 0 && i < wide && j < (nz - 1) * 5 ? wet[j * wide + i] : -9999; return v > -9999 ? v / 20 : null; }, water = (a, b) => { const v = level5(a, b); return v !== null && ground(a, b) < v ? v : null; };
   const streets = D.streets.map(([s, name, surface, wide]) => ({ s: fromMap(s), name, surface, wide }));
   /** Ulica w tym miejscu i połowa szerokości jezdni. */
   const street = s => { s = ((s % length) + length) % length; let r = streets[0]; for (const o of streets) if (o.s <= s + 0.01) r = o; return r; };
   const half = s => { let v = 0; for (let k = -2; k <= 2; k++) v += street(s + k * 5).wide; return v / 10; };
-  const P = { id, ...PLACES[id], length, on, near, high, height, street, streets, half, fromMap, land, grid: { x: X0, z: Z0, step: G, nx, nz } };
+  const P = { id, ...PLACES[id], length, on, near, high, ground, height, water, level: level5, pools, fine, banks, onBank, street, streets, half, fromMap, land, grid: { x: X0, z: Z0, step: G, nx, nz } };
   opened.set(id, P); return P;
 }

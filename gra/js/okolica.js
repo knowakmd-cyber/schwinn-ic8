@@ -3,13 +3,14 @@
 
 import * as THREE from 'three';
 import { clamp, hash, lerp, noise2, rng, smooth } from './util.js';
-import { Ink } from './miejsca.js';
+import { BANK, Ink } from './miejsca.js';
 import { roof } from './dachy.js';
 import { Herd, Sheet, solid } from './okolica-rzeczy.js';
 import { Colliders } from './kolizje.js';
 import { GRAIN, plotMaterial, plotTexture, shared } from './materials.js';
 import { Builder, ball, box, cone, cyl, modelFor } from './props.js';
 import { MAST, plateCell, platesTexture } from './okolica-modele.js';
+import { landmarks } from './wyspa.js';
 
 const TILE = 200, G = 25, N = TILE / G, VIEW = 700, PI = Math.PI;
 const tint = new THREE.Color(), rgb = (hex, k = 1) => { tint.set(hex); return [tint.r * k, tint.g * k, tint.b * k]; };
@@ -26,7 +27,9 @@ const isBrick = c => (c >> 16) > 1.45 * ((c >> 8) & 255);
 /** Krzewy w ogródkach: liście i te, które akurat kwitną. */
 const SHRUB = [0x5a8a3a, 0x6f9c45, 0x4c7a3a, 0x7fa650, 0x5f8f4a, 0xc9718f, 0xe6e2cf, 0xd9b83f], BINS = [0x2f6a42, 0x33383a, 0xc99a22, 0x2c5b94];
 /** Jak gęsto stoją auta przy krawężniku: [po prawej, po lewej]. */
-const PARKED = { Olszewskiego: [0.3, 0.12], Wróblewskiego: [0.1, 0], Wystawowa: [0.3, 0.3], Mickiewicza: [0.12, 0.06], '8 Maja': [0.7, 0.6], Dembowskiego: [0.55, 0.45], Partyzantów: [0.72, 0.62], Cassino: [0.6, 0.55], Bacciarellego: [0.62, 0.5] };
+const PARKED = { Olszewskiego: [0.3, 0.12], Wróblewskiego: [0.1, 0], Wystawowa: [0.3, 0.3], Mickiewicza: [0.12, 0.06], '8 Maja': [0.7, 0.6], Dembowskiego: [0.55, 0.45], Partyzantów: [0.72, 0.62], Cassino: [0.6, 0.55], Bacciarellego: [0.62, 0.5], Wajdy: [0, 0], Gierymskich: [0, 0], Dąbska: [0, 0], Kopernika: [0.4, 0.3] };
+/** Alejki, przy których stoją latarnie. Na wałach i w głębi parku ich nie ma. */
+const LIT = new Set(['Pergola', 'Ogród Japoński', 'Hala Stulecia']);
 const CARS = [['hatch', 5, 2], ['kombi', 3.5, 2.3], ['sedan', 2, 2.35], ['suv', 2.4, 2.3], ['van', 0.7, 2.7]], PAINT = [0x2f6fc0, 0xc8372f, 0xeceeed, 0xe6e8e8, 0x3a3f46, 0x20242a, 0x8f979e, 0xa9afb4, 0x3f7f62, 0xd9ac45, 0x7b2d36];
 const BAY = 2.15; // szerokość zatoki postojowej
 const CROWD = { meta: [-60, 14, 2.6], start: [-6, 40, 3.2], premia: [-40, 8, 3.4], sprint: [-10, 14, 4], koniec: [-26, 8, 4] };
@@ -54,6 +57,7 @@ export class Place {
     this.world = world; this.group = new THREE.Group(); this.group.visible = false; world.scene.add(this.group);
     shared.uPlot.value ??= plotTexture();
     this.landMat = plotMaterial(); this.paintMat = plotMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, depthWrite: false });
+    this.wave = null;
     this.markMat = plotMaterial({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false });
     const base = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-PI / 2), new THREE.MeshLambertMaterial({ color: 0x7f9f58 })); base.renderOrder = -8; base.frustumCulled = false; this.base = base; this.group.add(base);
   }
@@ -81,6 +85,8 @@ export class Place {
   /** Dane z mapy rozłożone na kafle. */
   #read() {
     const { P } = this, D = P.data, g = P.grid, read = text => new Ink(text ?? '');
+    this.knots = new Map(); this.banked = new Set(); for (const [a, b] of P.banks) for (let s = a; s < b; s += 5) for (let w = -18; w <= 18; w += 6) { const [x, z] = this.#side(s, w); this.banked.add(Math.floor((z - g.z) / G) * g.nx + Math.floor((x - g.x) / G)); }
+    this.low = Math.min(2, P.land.reduce((a, b) => Math.min(a, b), 9) - 0.5);
     this.nx = Math.ceil((g.nx - 1) / N); this.nz = Math.ceil((g.nz - 1) / N); this.solid = solid();
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.tiles.set(j * 64 + i, { i, j, x: g.x + (i + 0.5) * TILE, z: g.z + (j + 0.5) * TILE, houses: [], parts: [], sheds: [], bars: [], bridges: [], posts: [], flats: [], meshes: [], ready: false });
     const home = (x, z) => this.tiles.get(clamp(Math.floor((z - g.z) / TILE), 0, this.nz - 1) * 64 + clamp(Math.floor((x - g.x) / TILE), 0, this.nx - 1));
@@ -96,22 +102,28 @@ export class Place {
     }
     ink = read(D.parts); while (ink.more) { const q = { g: ink.num() / 10 - 110, low: ink.num() / 10, top: ink.num() / 10, rise: ink.num() / 10, type: ink.num(), p: ink.line() }; home(...q.p[0]).parts.push(q); }
     ink = read(D.sheds); while (ink.more) { const q = { g: ink.num() / 10 - 110, tall: ink.num() / 10, p: ink.line() }; home(...q.p[0]).sheds.push(q); }
-    ink = read(D.bars); while (ink.more) { const kind = ink.num(), tall = ink.num() / 10, p = ink.line(); for (let i = 0; i < p.length - 1; i++) home(...p[i]).bars.push({ kind, tall, a: p[i], b: p[i + 1] }); }
+    ink = read(D.bars); while (ink.more) { const kind = ink.num(), tall = ink.num() / 10, p = ink.line(); for (let i = 0; i < p.length - 1; i++) for (const [a, b] of this.#gate(p[i], p[i + 1])) home(...a).bars.push({ kind, tall, a, b }); }
     ink = read(D.bridges); while (ink.more) { const q = { up: ink.num() / 10, wide: ink.num() / 10, p: ink.line() }; home(...q.p[0]).bridges.push(q); }
 
     // Wszystko, co leży płasko, od trawnika po linie na jezdni. Każdy kawałek trafia do kafli, które przecina.
     const put = (z, polys, color, layer) => { for (const p of polys) { if (flatArea(p) > 0) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); this.#share({ z, p: q, c: color, layer }); } else this.#share({ z, p, c: color, layer }); } };
-    ink = read(D.areas); this.lots = [];
-    while (ink.more) { const kind = ink.num(), p = ink.line(), f = FIELD[kind]; if (!f || p.length < 3) continue; put(f[2] + (kind === 8 ? 0.5 : 0), pieces(p), rgb(f[0]), f[1]); if (kind === 6 || kind === 7) this.lots.push({ kind, p }); if (kind === 3) this.#pitch(put, p); }
+    ink = read(D.areas); this.lots = []; this.basins = [];
+    while (ink.more) { const kind = ink.num(), p = ink.line(), f = FIELD[kind]; if (kind === 13 && p.length > 2) this.basins.push(p); if (!f || p.length < 3) continue; put(f[2] + (kind === 8 ? 0.5 : 0), pieces(p), rgb(f[0]), f[1]); if (kind === 6 || kind === 7) this.lots.push({ kind, p }); if (kind === 3) this.#pitch(put, p); }
     this.drive = solid(); // jezdnie bocznych ulic i podjazdy
     ink = read(D.tram); this.rails = []; while (ink.more) this.rails.push(ink.line());
     for (const p of this.rails) { put(6, this.#strip(p, 2.7), rgb(0x9a8f80), 4); for (const w of [-0.72, 0.72]) put(12, this.#strip(p, 0.16, w), rgb(0x3b3a3a), 5); for (const w of [-0.72, 0.72]) put(13, this.#strip(p, 0.07, w), rgb(0xb8bcc2), 5); }
-    ink = read(D.ways); this.ways = []; this.paved = solid();
-    while (ink.more) { const code = ink.num(), surf = ink.num(), wide = ink.num() / 10, p = ink.line(), [c, layer] = SURF[surf] ?? SURF[0]; put(code === 1 ? 7 : code === 2 ? 8 : 9, this.#strip(p, wide), code === 2 && !surf ? rgb(0x8d5a4c) : rgb(c, code === 1 && !surf ? 1.18 : 1), layer); if (code !== 1) this.ways.push({ code, wide, p }); const ground = code === 1 || code === 2 ? this.paved : this.drive; for (let i = 0; i < p.length - 1; i++) { const n = Math.ceil(Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) / 1.2); for (let k = 0; k < n; k++) ground.add(lerp(p[i][0], p[i + 1][0], k / n), lerp(p[i][1], p[i + 1][1], k / n), wide / 2); } }
-    this.#mouths();
+    ink = read(D.ways); this.ways = []; this.paved = solid(); this.cycle = solid();
+    while (ink.more) { const code = ink.num(), surf = ink.num(), wide = ink.num() / 10, p = ink.line(), [c, layer] = SURF[surf] ?? SURF[0]; put(code === 1 ? 7 : code === 2 ? 8 : 9, this.#strip(p, wide), code === 2 && !surf ? rgb(0x8d5a4c) : rgb(c, code === 1 && !surf ? 1.18 : 1), layer); if (code !== 1) this.ways.push({ code, wide, p }); const ground = code === 1 || code === 2 ? this.paved : this.drive; for (let i = 0; i < p.length - 1; i++) { const n = Math.ceil(Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]) / 1.2); for (let k = 0; k < n; k++) ground.add(lerp(p[i][0], p[i + 1][0], k / n), lerp(p[i][1], p[i + 1][1], k / n), wide / 2); if (code === 2) for (let k = 0; k < n; k++) this.cycle.add(lerp(p[i][0], p[i + 1][0], k / n), lerp(p[i][1], p[i + 1][1], k / n), wide / 2); } }
+    this.#mouths(); this.#lake(); this.#dyke(); this.glade = solid();
+    landmarks({ place: this, P, group: this.group, world: this.world, solid: this.solid, glade: this.glade, basins: this.basins, wave: this.#wave(), herds: this.herds, home, put, drop: (x, z, r) => { const out = q => Math.hypot(q.x - x, q.z - z) < r, part = q => Math.hypot(q.p[0][0] - x, q.p[0][1] - z) < r; this.houses = this.houses.filter(q => !out(q)); for (const t of this.tiles.values()) { t.houses = t.houses.filter(q => !out(q)); t.parts = t.parts.filter(q => !part(q)); t.sheds = t.sheds.filter(q => !part(q)); } }, keep: (mesh, view) => { if (mesh) { if (view) mesh.userData.view = view; this.#keep(mesh); } return mesh; } });
     ink = read(D.spots); this.spots = []; while (ink.more) { const kind = ink.num(), [x, z] = ink.pt(); this.spots.push({ kind, x, z }); if (kind === 10 || kind === 12) home(x, z).posts.push({ kind, x, z }); }
     this.#zebras(put); this.#plant(read(D.trees)); this.#fences(); this.chains = this.#link(); this.#wires(); this.#corners(home); this.#park(put); this.#gardens(put, home); this.#carriageway(put);
     for (const t of this.tiles.values()) t.flats.sort((a, b) => a.z - b.z);
+  }
+  /** Mur albo płot, który na mapie przecina naszą drogę, dostaje w tym miejscu przejazd. */
+  #gate(a, b) {
+    const { P } = this, L = Math.hypot(b[0] - a[0], b[1] - a[1]), q = {}, m = P.near((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1, null, q); if (!m || q.d > L / 2 + 5) return [[a, b]];
+    const n = Math.max(1, Math.ceil(L / 0.8)), at = k => [lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)], out = []; let from = null; for (let k = 0; k <= n; k++) { const free = !P.near(...at(k), 1, null, q) || q.d > P.half(q.s) + 0.7; if (free) from ??= k; if ((!free || k === n) && from !== null) { const to = free ? k : k - 1; if (to > from) out.push([at(from), at(to)]); from = null; } } return out;
   }
   /** Zapisuje płaski kawałek w każdym kaflu, na który zachodzi. */
   #share(q) {
@@ -160,28 +172,65 @@ export class Place {
     const m = sheet.mesh(this.markMat); if (m) { m.renderOrder = -2; this.#keep(m); }
   }
   #keep(m) { this.fixed.push(m); this.group.add(m); return m; }
+  /** Ścieżka bez krawężników: wał, żwir albo alejka. */
+  #soft(s) { const q = this.P.street(s); return q.surface > 3 || q.wide <= 5 || this.P.onBank(s); }
+
+  /** Ta sama tafla co w innych krainach, w kolorach Odry i prawie bez białych grzyw. */
+  #wave() {
+    if (this.wave) return this.wave; const { world } = this, m = this.wave = world.sea.material.clone(); for (const [a, b] of [['* 0.4 * calm', '* 0.03 * calm'], ['p + uTime * vec2(0.013, 0.008)', 'p * 2.3 + uTime * vec2(0.02, 0.012)'], ['p * 2.7 - uTime', 'p * 7.1 - uTime * 1.6'], ['smoothstep(0.35, 0.72, a * 0.6 + b * 0.4)', '0.3 + 0.36 * smoothstep(0.3, 0.75, a * 0.6 + b * 0.4)'], ['.g) * 0.6);', '.g) * 0.12);'], ['90.0) * 0.8', '90.0) * 0.4']]) m.fragmentShader = m.fragmentShader.replace(a, b);
+    Object.assign(m.uniforms, { ...world.seaUniforms, shallow: { value: new THREE.Color(0x7d9a80) }, deep: { value: new THREE.Color(0x3f625a) } }); return m;
+  }
+  /** Rzeka, kanał i stawy: płaskie lustro na zmierzonym poziomie. Brzeg wyznacza grunt, który z niego wystaje. */
+  #lake() {
+    const blocks = new Map(); for (const [y, x, z, long] of this.P.pools) for (let a = x; a < x + long - 0.1;) { const b = Math.min(x + long, (Math.floor((a + 0.1) / 240) + 1) * 240), k = `${Math.floor((a + 0.1) / 240)}/${Math.floor(z / 240)}`; if (!blocks.has(k)) blocks.set(k, { p: [], i: [] }); const { p, i } = blocks.get(k), n = p.length / 3; p.push(a, y, z, b, y, z, b, y, z + 5, a, y, z + 5); i.push(n, n + 3, n + 1, n + 1, n + 3, n + 2); a = b; }
+    for (const { p, i } of blocks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(i); g.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(g, this.#wave())); m.renderOrder = -3.5; m.userData.view = 1000; }
+  }
+  /** Wał przeciwpowodziowy: płaska korona i trawiaste skarpy, które na dole wchodzą w ziemię. */
+  #dyke() {
+    const { P } = this, W = [-18, -12.5, -8, -5, -3.2, 0, 3.2, 5, 8, 12.5, 18];
+    for (const [a, b] of P.banks) for (let from = a; from < b - 1; from += 160) {
+      const to = Math.min(b, from + 160), n = Math.ceil((to - from) / 4), sheet = new Sheet(false); let last = null;
+      for (let i = 0; i <= n; i++) {
+        const s = lerp(from, to, i / n), [x, z] = P.on(s), [x0, z0] = P.on(s - 1.5), [x1, z1] = P.on(s + 1.5), h = Math.atan2(z1 - z0, x1 - x0), nx = -Math.sin(h), nz = Math.cos(h), y = P.high(s);
+        const row = W.map(w => { const X = x + nx * w, Z = z + nz * w, off = Math.max(0, Math.abs(w) - BANK.top), k = off ? Math.sign(w) / BANK.slope : 0, c = this.#soil(X, Z, 0.12), dry = 0.35 + 0.3 * noise2(X / 9, Z / 9, 52); return sheet.v(X, y - off / BANK.slope, Z, nx * k, 1, nz * k, c.map((v, j) => lerp(v, HAY[j], dry) * (off ? 0.97 : 1)), 0); });
+        if (last) for (let j = 1; j < W.length; j++) sheet.quad(last[j - 1], last[j], row[j], row[j - 1]); last = row;
+      }
+      const m = sheet.mesh(this.landMat); if (m) { m.receiveShadow = true; m.renderOrder = -6; this.#keep(m); }
+    }
+  }
+  /** Kolor trawy w tym miejscu: łaty, pod drzewami ciemniej, a przy wodzie muł. */
+  #soil(x, z, shade, y = 1e3) {
+    const a = noise2(x / 70, z / 70, 31) * 0.5 + 0.5, b = (noise2(x / 23, z / 23, 77) * 0.12 + 1) * (1 - 0.34 * Math.min(1, shade)), c = [0, 1, 2].map(q => lerp(GRASS[0][q], (a > 0.5 ? GRASS[2] : GRASS[1])[q], Math.abs(a - 0.5) * 1.6) * b); if (y > 900) return c;
+    const l = this.P.level(x, z); if (l === null) return c; const m = 1 - smooth(l + 0.12, l + 0.5, y), k = lerp(1, 0.55, smooth(l, l - 1.2, y)); return m <= 0 ? c : c.map((v, j) => lerp(v, MUD[j] * k, m));
+  }
+  /** Nachylenie gęstej siatki, do światła. */
+  #tilt(x, z, f = this.P.ground) { return [(f(x - 2.5, z) - f(x + 2.5, z)) / 5, (f(x, z - 2.5) - f(x, z + 2.5)) / 5]; }
 
   /** Jezdnia, którą jedziesz, z krawężnikami. Kawałki po 160 m, żeby karta pomijała te za plecami. */
   #carriageway(put) {
     const { P } = this, cobble = rgb(0x938d84), L = P.length, M = Math.round(L / 4), step = L / M, pts = Array.from({ length: M }, (_, i) => P.on(i * step)), at = i => pts[((i % M) + M) % M], stone = rgb(0xb7b2a8), side = rgb(0x8d8980), verge = rgb(0x8f9b66);
     for (let from = 0; from < M; from += 40) {
-      const n = Math.min(40, M - from), R = 5, count = (n + 1) * R, A = {}, kerb = new Sheet(true), index = [];
+      const n = Math.min(40, M - from), R = 5, count = (n + 1) * R, A = {}, kerb = new Sheet(true), index = [], gravel = new Sheet(false); let track = null;
       for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1], ['street', 2], ['plan', 2]]) A[name] = new THREE.BufferAttribute(new Float32Array(count * size), size);
       const zero = Math.floor((from * step) / 480) * 480; let before = null;
       for (let i = 0; i <= n; i++) {
         const s = (from + i) * step, [x, z] = at(from + i), a = at(from + i - 1), b = at(from + i + 1), h = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(h), nz = Math.cos(h), e = P.half(s), q = P.street(s + 0.5), kind = e > 3.55 ? 2 : e > 3.05 ? 1 : 0, bow = Math.abs(Math.atan2(Math.sin(Math.atan2(at(from + i + 3)[1] - z, at(from + i + 3)[0] - x) - Math.atan2(z - at(from + i - 3)[1], x - at(from + i - 3)[0])), Math.cos(Math.atan2(at(from + i + 3)[1] - z, at(from + i + 3)[0] - x) - Math.atan2(z - at(from + i - 3)[1], x - at(from + i - 3)[0]))));
         [-e, -e / 2, 0, e / 2, e].forEach((w, c) => {
           const k = i * R + c, X = x + nx * w, Z = z + nz * w; A.position.setXYZ(k, X, P.height(X, Z) + 0.03, Z); A.normal.setXYZ(k, 0, 1, 0); A.uv.setXY(k, (w + 4) / 8, s / 12); A.pave.setX(k, q.surface === 3 ? 1 : 0); A.street.setXY(k, w, s - zero); A.plan.setXY(k, -1e4, bow > 0.5 ? 0 : kind); // na ostrym zakręcie linii nie ma
-          if (i && c) { const o = k - R; index.push(o - 1, o, k - 1, o, k, k - 1); }
+          if (i && c && q.surface < 4) { const o = k - R; index.push(o - 1, o, k - 1, o, k, k - 1); }
         });
+        if (q.surface > 3 || track) { // żwir: jaśniejsze koleiny, trawa pośrodku i nierówny brzeg
+          const wild = P.onBank(s) || q.name.startsWith('Park') ? 1 : 0.35, tone = 0.9 + noise2(s / 19, 3, 12) * 0.12, row = [-1.14, -0.88, -0.5, -0.12, 0.12, 0.5, 0.88, 1.14].map((f, c) => { const w = f * e * 0.84 + (c % 7 ? 0 : noise2(s / 3, f * 9, 4) * 0.3), X = x + nx * w, Z = z + nz * w, g = c % 7 ? (c === 3 || c === 4 ? 0.45 * wild : c === 1 || c === 6 ? 0.25 : 0) : 0.92; return gravel.v(X, P.height(X, Z) + 0.03, Z, 0, 1, 0, [0, 1, 2].map(j => lerp(PATH[j] * tone, VERGE[j], g)), 4); });
+          if (track) for (let c = 1; c < 8; c++) gravel.quad(track[c - 1], track[c], row[c], row[c - 1]); track = q.surface > 3 ? row : null;
+        }
         // Krawężnik: niski kamień po obu stronach, z przerwą przy bocznej ulicy.
         const now = {}; for (const o of [-1, 1]) { const y = (w, up) => { const X = x + nx * w * o, Z = z + nz * w * o; return [X, P.height(X, Z) + up, Z]; }; const k = e + (this.bay[o][Math.round(s) % L] ? BAY : 0); now[o] = [y(k - 0.02, 0.02), y(k, 0.1), y(k + 0.14, 0.1), y(k + 0.42, 0.005)]; now[o].bay = k - e; now[o].edge = y(e - 0.1, 0); } // przy zatoce postojowej kamień biegnie za autami
-        if (before) for (const o of [-1, 1]) if (!this.#isOpen(s - step / 2, o, 1)) { const f = before[o], t = now[o], q4 = (p1, p2, p3, p4, normal, c, k) => { const v = [p1, p2, p3, p4].map((v, i) => sheet4(kerb, v, normal, c, i, k)); if (o > 0) kerb.quad(v[0], v[3], v[2], v[1]); else kerb.quad(v[0], v[1], v[2], v[3]); }; q4(f[0], t[0], t[1], f[1], [nx * -o, 0.3, nz * -o], side, 0); q4(f[1], t[1], t[2], f[2], [0, 1, 0], stone, 0); q4(f[2], t[2], t[3], f[3], [nx * o * 0.35, 0.94, nz * o * 0.35], this.paved.hit((f[3][0] + t[3][0]) / 2, (f[3][2] + t[3][2]) / 2, 0.35) ? stone : verge, 0); }
+        if (before && !this.#soft(s)) for (const o of [-1, 1]) if (!this.#isOpen(s - step / 2, o, 1)) { const f = before[o], t = now[o], q4 = (p1, p2, p3, p4, normal, c, k) => { const v = [p1, p2, p3, p4].map((v, i) => sheet4(kerb, v, normal, c, i, k)); if (o > 0) kerb.quad(v[0], v[3], v[2], v[1]); else kerb.quad(v[0], v[1], v[2], v[3]); }; q4(f[0], t[0], t[1], f[1], [nx * -o, 0.3, nz * -o], side, 0); q4(f[1], t[1], t[2], f[2], [0, 1, 0], stone, 0); q4(f[2], t[2], t[3], f[3], [nx * o * 0.35, 0.94, nz * o * 0.35], this.paved.hit((f[3][0] + t[3][0]) / 2, (f[3][2] + t[3][2]) / 2, 0.35) ? stone : verge, 0); }
         if (before) for (const o of [-1, 1]) { const f = before[o], t = now[o]; if (f.bay || t.bay) put(9.2, [[f.edge, t.edge, t[0], f[0]].flatMap(v => [v[0], v[2]])], cobble, 3); } // bruk zatoki kończy się dokładnie tam, gdzie krawężnik
         before = now;
       }
-      const geo = new THREE.BufferGeometry(); for (const k in A) geo.setAttribute(k, A[k]); geo.setIndex(index); geo.computeBoundingSphere();
-      const m = this.#keep(new THREE.Mesh(geo, this.world.mats.street)); m.receiveShadow = true; m.renderOrder = -3;
+      const dust = gravel.mesh(this.paintMat); if (dust) { dust.receiveShadow = true; dust.renderOrder = -3; this.#keep(dust); }
+      if (index.length) { const geo = new THREE.BufferGeometry(); for (const k in A) geo.setAttribute(k, A[k]); geo.setIndex(index); geo.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(geo, this.world.mats.street)); m.receiveShadow = true; m.renderOrder = -3; }
       const k = kerb.mesh(this.world.mats.prop); if (k) { k.receiveShadow = true; k.userData.view = 260; this.#keep(k); }
     }
   }
@@ -190,9 +239,12 @@ export class Place {
   *#build(t) {
     const { P, world } = this, g = P.grid, sheet = new Sheet(false), i0 = t.i * N, j0 = t.j * N, i1 = Math.min(g.nx - 1, i0 + N), j1 = Math.min(g.nz - 1, j0 + N), add = (s, mat, opt) => { const m = s.mesh(mat); if (!m) return; Object.assign(m, opt); t.meshes.push(m); this.group.add(m); };
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = g.x + i * G, z = g.z + j * G, k = j * g.nx + i, a = noise2(x / 70, z / 70, 31) * 0.5 + 0.5, b = (noise2(x / 23, z / 23, 77) * 0.12 + 1) * (1 - 0.34 * Math.min(1, this.shade[k])), c = [0, 1, 2].map(q => lerp(GRASS[0][q], (a > 0.5 ? GRASS[2] : GRASS[1])[q], Math.abs(a - 0.5) * 1.6) * b);
+      const x = g.x + i * G, z = g.z + j * G, k = j * g.nx + i, c = this.#soil(x, z, this.shade[k]);
       sheet.v(x, P.land[k], z, this.slope[k * 2], 1, this.slope[k * 2 + 1], c, 0);
-      if (i > i0 && j > j0) { const w = i1 - i0 + 1, d = (j - j0) * w + i - i0, o = d - w - 1; sheet.tri(o, d, d - w); sheet.tri(o, d - 1, d); }
+      if (i > i0 && j > j0 && !P.fine.has(k - g.nx - 1)) { const w = i1 - i0 + 1, d = (j - j0) * w + i - i0, o = d - w - 1; sheet.tri(o, d, d - w); sheet.tri(o, d - 1, d); }
+    }
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (P.fine.has(j * g.nx + i)) { // brzeg rzeki i wał: siatka co 5 m
+      const f = P.fine.get(j * g.nx + i), from = sheet.n; for (let b = 0; b < 6; b++) for (let a = 0; a < 6; a++) { const x = g.x + (i + a / 5) * G, z = g.z + (j + b / 5) * G, y = lerpCell(P.land, j * g.nx + i, g.nx, a / 5, b / 5) + f[b * 6 + a], [nx, nz] = this.#tilt(x, z); sheet.v(x, y, z, nx, 1, nz, this.#soil(x, z, this.#cover(x, z), y), 0); if (a && b) { const d = from + b * 6 + a; sheet.tri(d - 7, d, d - 6); sheet.tri(d - 7, d - 1, d); } }
     }
     add(sheet, this.landMat, { receiveShadow: true, renderOrder: -6 }); yield;
     const paint = new Sheet(false); let work = 0;
@@ -208,17 +260,31 @@ export class Place {
     if (t.meshes.length) for (const m of t.meshes) m.userData.tile = t; t.ready = true;
   }
   /** Kładzie płaski kawałek na trójkątach terenu, więc nic nie lewituje i nic się nie zapada. */
-  #drape(sheet, { p, c, layer, box: [x0, x1, z0, z1] }, i0, i1, j0, j1) {
+  #drape(sheet, { z: order, p, c, layer, box: [x0, x1, z0, z1] }, i0, i1, j0, j1) {
     const { P } = this, g = P.grid, a0 = Math.max(i0, Math.floor((x0 - g.x) / G)), a1 = Math.min(i1 - 1, Math.floor((x1 - g.x) / G)), b0 = Math.max(j0, Math.floor((z0 - g.z) / G)), b1 = Math.min(j1 - 1, Math.floor((z1 - g.z) / G));
     for (let j = b0; j <= b1; j++) {
       const Z = g.z + j * G; let row = p; if (z0 < Z) row = cut(row, 0, -1, -Z); if (z1 > Z + G) row = cut(row, 0, 1, Z + G); if (row.length < 6) continue;
       for (let i = a0; i <= a1; i++) {
         const X = g.x + i * G; let q = row; if (x0 < X) q = cut(q, -1, 0, -X); if (x1 > X + G) q = cut(q, 1, 0, X + G); if (q.length < 6) continue;
+        if (P.fine.has(j * g.nx + i)) { this.#drapeFine(sheet, q, c, layer, X, Z, order >= 1 && this.banked.has(j * g.nx + i)); continue; }
         for (const s of [cut(q, -1, 1, Z - X), cut(q, 1, -1, X - Z)]) {
           const n = s.length / 2; if (n < 3) continue; const from = sheet.n, k = j * g.nx + i;
           for (let e = 0; e < n; e++) { const x = s[e * 2], z = s[e * 2 + 1], u = (x - X) / G, v = (z - Z) / G, S = this.slope, w = o => { const A = S[k * 2 + o], C = S[(k + g.nx + 1) * 2 + o]; return u > v ? A + (S[(k + 1) * 2 + o] - A) * u + (C - S[(k + 1) * 2 + o]) * v : A + (S[(k + g.nx) * 2 + o] - A) * v + (C - S[(k + g.nx) * 2 + o]) * u; }; const m = layer ? 1 : 1 - 0.34 * this.#cover(x, z); sheet.v(x, P.height(x, z), z, w(0), 1, w(1), layer ? c : [c[0] * m, c[1] * m, c[2] * m], layer); }
           for (let e = 2; e < n; e++) sheet.tri(from, from + e - 1, from + e);
         }
+      }
+    }
+  }
+  /** Wysokość w węźle drobnej siatki na wale, liczona raz. */
+  #corner(x, z, e) { const g = this.P.grid, k = Math.round((z - g.z) / e) * 65536 + Math.round((x - g.x) / e); let y = this.knots.get(k); if (y === undefined) this.knots.set(k, y = this.P.height(x, z)); return y; }
+  /** To samo na gęstej siatce. Drogi, które wchodzą na wał (bank), dzielą się drobniej i idą po jego skarpie. */
+  #drapeFine(sheet, q, c, layer, X, Z, bank) {
+    const f = bank ? this.P.height : this.P.ground, e = bank ? 1.25 : 5; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    for (let b = Math.floor((z0 - Z) / e + 1e-6); Z + b * e < z1 - 1e-6; b++) {
+      const B = Z + b * e, row = cut(cut(q, 0, -1, -B), 0, 1, B + e); if (row.length < 6) continue;
+      for (let a = Math.floor((x0 - X) / e + 1e-6); X + a * e < x1 - 1e-6; a++) {
+        const A = X + a * e, one = cut(cut(row, -1, 0, -A), 1, 0, A + e); if (one.length < 6) continue; const H = bank ? [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => this.#corner(A + i * e, B + j * e, e)) : null, t = H ? [(H[0] + H[2] - H[1] - H[3]) / (2 * e), (H[0] + H[1] - H[2] - H[3]) / (2 * e)] : this.#tilt(A + e / 2, B + e / 2, f), up = H ? (x, z) => { const u = (x - A) / e, v = (z - B) / e; return 0.13 + (u > v ? H[0] + (H[1] - H[0]) * u + (H[3] - H[1]) * v : H[0] + (H[2] - H[0]) * v + (H[3] - H[2]) * u); } : f;
+        for (const s of [cut(one, -1, 1, B - A), cut(one, 1, -1, A - B)]) { const n = s.length / 2; if (n < 3) continue; const from = sheet.n; for (let k = 0; k < n; k++) { const x = s[k * 2], z = s[k * 2 + 1], m = layer ? 1 : 1 - 0.34 * this.#cover(x, z); sheet.v(x, up(x, z), z, t[0], 1, t[1], layer ? c : c.map(v => v * m), layer); } for (let k = 2; k < n; k++) sheet.tri(from, from + k - 1, from + k); }
       }
     }
   }
@@ -311,6 +377,7 @@ export class Place {
   }
   /** Części budowli opisane na mapie osobno: stopnie kopuły Hali Stulecia, wieże kościołów, wykusze. */
   #part(sheet, { g, low, top, rise, type, p }) {
+    if (type > 7) { this.#pergola(sheet, { g, low, top, type, p }); return; }
     const line = flatArea(p.flat()) > 0 ? [...p].reverse() : p, n = line.length, y0 = g + (low > 0.3 ? low : -0.8), y1 = g + top, red = type === 4 || type === 7, body = rgb(red ? 0xba7a5e : type === 5 ? 0xe9dcae : type === 6 ? 0x8d8f8a : type === 3 ? 0xd9cdb8 : 0xcfc2a4), cap = rgb(type === 2 ? 0x74a892 : type === 3 ? 0x74503d : type === 7 ? 0x4a4642 : type === 4 ? 0x77756f : 0xa9a598), tall = top - Math.max(0, low); let cx = 0, cz = 0; for (const [x, z] of line) { cx += x / n; cz += z / n; }
     // Płaszczyzny od zewnątrz: obrys biegnie przeciwnie do zegara, gdy północ jest u góry.
     if (tall > 0.05) for (let i = 0; i < n; i++) { const a = line[i], b = line[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue; const nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, cols = Math.max(1, Math.round(L / 1.7)), glass = tall > 1.4 && L > 1.2 && (type < 3 || type === 6); sheet.wall([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], nx, 0, nz, body, 0.05, glass ? GRAIN.biuro : red ? GRAIN.cegielka : GRAIN.tynk, 0, glass ? cols : L, glass ? 0 : 2, glass ? Math.max(1, Math.round(tall / 3.6)) : 2 + tall); }
@@ -318,6 +385,14 @@ export class Place {
     if (rise < 0.4) { this.#lid(sheet, [{ p: line }], y1, cap); return; }
     const rows = type === 1 ? 6 : 1; let ring = line.map(([x, z]) => [x, z]);
     for (let k = 1; k <= rows; k++) { const a = (k / rows) * PI / 2, f = rows > 1 ? Math.cos(a) : 0, h = rows > 1 ? Math.sin(a) : 1, h0 = rows > 1 ? Math.sin(((k - 1) / rows) * PI / 2) : 0, next = line.map(([x, z]) => [lerp(cx, x, f), lerp(cz, z, f)]); for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = [ring[i][0], y1 + rise * h0, ring[i][1]], B = [ring[j][0], y1 + rise * h0, ring[j][1]], C = [next[j][0], y1 + rise * h, next[j][1]], D = [next[i][0], y1 + rise * h, next[i][1]], ex = B[0] - A[0], ez = B[2] - A[2], fx = D[0] - A[0], fy = D[1] - A[1], fz = D[2] - A[2]; let nx = -ez * fy, ny = ez * fx - ex * fz, nz = ex * fy; const L = Math.hypot(nx, ny, nz) || 1; sheet.wall(A, B, C, D, nx / L, ny / L, nz / L, cap, 0.12, GRAIN.tynk, 0, 2, 2, 4); } ring = next; }
+  }
+  /** Pergola przy Hali Stulecia: cokoły, okrągłe słupy i belki porośnięte winoroślą. */
+  #pergola(sheet, { g, low, top, type, p }) {
+    const stone = rgb(0xc9c0ac);
+    if (type === 8) { const [x, z] = p[0], n = 8, y0 = g + 0.5, y1 = g + top + 0.02, ivy = hash(`${Math.round(x * 10)}/${Math.round(z * 10)}`) % 5, c = ivy < 2 ? rgb(0x587f38) : stone, R = ivy < 2 ? 0.4 : 0.31; let last = null; for (let i = 0; i <= n; i++) { const a = (i / n) * 2 * PI, C = Math.cos(a), S = Math.sin(a), now = [sheet.v(x + C * R, y0, z + S * R, C, 0, S, c.map(v => v * 0.8), 0.03, i * 0.25, 0, ivy < 2 ? GRAIN.gaszcz : GRAIN.tynk), sheet.v(x + C * R * 0.92, y1, z + S * R * 0.92, C, 0, S, c, 0.03, i * 0.25, top, ivy < 2 ? GRAIN.gaszcz : GRAIN.tynk)]; if (last) sheet.quad(now[0], last[0], last[1], now[1]); last = now; } return; }
+    const line = flatArea(p.flat()) > 0 ? [...p].reverse() : p, y0 = g + (type === 9 ? -0.4 : low), y1 = g + (type === 9 ? top : low + 0.42), side = (a, b, h0, h1, c, out, kind) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, P = (q, y) => [q[0] + nx * out, y, q[1] + nz * out]; sheet.wall(P(a, h0), P(b, h0), P(b, h1), P(a, h1), nx, 0, nz, c, 0.03, kind, a[0] + a[1], a[0] + a[1] + L, h0, h1); };
+    for (let i = 0; i < line.length; i++) { const a = line[i], b = line[(i + 1) % line.length]; side(a, b, y0, y1, stone, 0, GRAIN.tynk); if (type === 10) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 1.1)); for (let k = 0; k < n; k++) { const A = [lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)], B = [lerp(a[0], b[0], (k + 1) / n), lerp(a[1], b[1], (k + 1) / n)], h = hash(`${Math.round(A[0] * 9)}/${Math.round(A[1] * 9)}`) % 100 / 100; side(A, B, y1 - 0.15 - h * h * 1.3, g + top + 0.1 + h * 0.25, IVY[Math.floor(h * 97) % 3], 0.16, GRAIN.gaszcz); side(B, A, y1 - 0.15 - h * h * 1.3, g + top + 0.1 + h * 0.25, IVY[1].map(v => v * 0.6), -0.16, GRAIN.gaszcz); } } }
+    this.#lid(sheet, [{ p: line }], type === 9 ? y1 : g + top, type === 9 ? stone : IVY[0], type === 9 ? GRAIN.tynk : GRAIN.gaszcz); if (type === 10) this.#lid(sheet, [{ p: [...line].reverse() }], y0, stone.map(v => v * 0.55));
   }
   /** Okna, zegar i gzyms ceglanych kościołów: Gustawa Adolfa i Świętej Rodziny. */
   #sacred(sheet, line, { g, top, tall, type, y1, cx, cz, rise }) {
@@ -350,9 +425,10 @@ export class Place {
       const y = this.P.height(x, z), pole = rgb(0x24407a); sheet.box(x, y + 1.5, z, 0.075, 3.05, 0.075, 0, pole, 0, 0.4);
       plates.forEach(({ i, h }, k) => { const [u0, u1, v0, v1] = plateCell(i), ux = Math.cos(h), uz = Math.sin(h), Y = y + 2.88 - k * 0.37, W = 1.16, T = 0.29, X = x + ux * (W / 2 + 0.05), Z = z + uz * (W / 2 + 0.05); sheet.box(X, Y, Z, W + 0.03, T + 0.03, 0.025, -h, pole, 0, 0.2); for (const s of [1, -1]) { const nx = -uz * s, nz = ux * s, at = (e, v) => [X + ux * e * s * W / 2 + nx * 0.02, Y + (v * T) / 2, Z + uz * e * s * W / 2 + nz * 0.02]; sheet.wall(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), nx, 0, nz, [1, 1, 1], 0.2, GRAIN.napis, u0, u1, v0, v1); } }); return;
     }
-    const y = this.P.height(x, z), stone = rgb(0xb3aa9b), o = this.P.near(x, z, 3, null, NEAR), yaw = o ? -o.h + (o.w < 0 ? PI : 0) : 0;
+    const o = this.P.near(x, z, 3, null, NEAR), apart = o ? this.P.half(o.s) + 1.9 : 0; if (kind !== 12 && o && o.d < apart) [x, z] = this.#side(o.s, (o.w < 0 ? -1 : 1) * apart);
+    const y = this.P.height(x, z), yaw = o ? -o.h + (o.w < 0 ? PI : 0) : 0;
     if (kind === 12) { sheet.box(x, y + 4.5, z, 0.1, 9, 0.1, 0, rgb(0xd5d8da), 0, 0.4); for (const [h, c] of [[8.45, 0xf2f1ec], [7.85, 0xc8313c]]) sheet.box(x + 0.85, y + h, z, 1.6, 0.6, 0.03, 0, rgb(c), 0); }
-    else for (const [h, w, d, up, c] of [[0.36, 3, 2.4, 0.1, 0x9d968a], [0.5, 2, 1.5, 0.45, 0xb3aa9b], [2.1, 1.1, 0.7, 1.7, 0x8c8478], [0.18, 1.3, 0.9, 2.82, 0xb3aa9b]]) sheet.box(x, y + up, z, w, h, d, yaw, rgb(c), GRAIN.ciosy); this.solid.add(x, z, kind === 12 ? 0.3 : 1.6);
+    else for (const [h, w, d, up, c] of [[0.36, 3, 2.4, 0.1, 0x9d968a], [0.5, 2, 1.5, 0.45, 0xb3aa9b], [2.1, 1.1, 0.7, 1.7, 0x8c8478], [0.18, 1.3, 0.9, 2.82, 0xb3aa9b]]) sheet.box(x, y + up, z, w, h, d, yaw, rgb(c), GRAIN.mur); this.solid.add(x, z, kind === 12 ? 0.3 : 1.6);
   }
   /** Żywopłot z bliska: zaokrąglony z góry, trochę nierówny, u dołu ciemniejszy. */
   #hedge(sheet, a, b, tall, L) {
@@ -388,16 +464,17 @@ export class Place {
   /** Czy rzecz zmieści się tu bez wchodzenia w inną. Jeśli tak, zajmuje to miejsce. */
   #free(kind, x, z, yaw = 0, wide = 1, tall = wide, gap = 0.05) { if (this.crash.hit(kind, x, z, yaw, wide, wide, tall, gap, 0.05)) return false; this.crash.add(kind, x, z, yaw, wide, wide, tall); return true; }
   #plant(ink) {
-    this.crash = new Colliders();
+    this.crash = new Colliders(); { const q = {}; for (const { kind, n, matrix: m } of this.herds) for (let i = 0; i < n; i++) { const e = i * 16, x = m[e + 12], z = m[e + 14], wide = Math.hypot(m[e], m[e + 2]); if (this.P.near(x, z, 1, null, q) && q.d < 32) this.crash.add(kind, x, z, Math.atan2(-m[e + 2], m[e]), wide, wide, Math.hypot(m[e + 4], m[e + 5], m[e + 6])); } }
     const g = this.P.grid, shade = this.shade = new Float32Array(g.nx * g.nz);
-    const { P } = this, q = {}, lists = {}, add = (kind, x, z, h, wide = 1) => { const r = rng(hash(`${Math.round(x * 10)}/${Math.round(z * 10)}`)), [tall, ...tints] = TREES[kind], s = h / tall, yaw = r() * 6.283, w = s * wide * (0.9 + r() * 0.16); if (q.d < 32 && kind !== 'bush' && !this.#free(kind, x, z, yaw, w, s)) return; this.solid.add(x, z, 0.5); (lists[kind] ??= []).push([x, P.height(x, z) - 0.05, z, yaw, w, s, rgb(tints[Math.floor(r() * tints.length)], 0.88 + r() * 0.22)]); };
+    const { P } = this, q = {}, lists = {}, reeds = [], add = (kind, x, z, h, wide = 1) => { const r = rng(hash(`${Math.round(x * 10)}/${Math.round(z * 10)}`)), [tall, ...tints] = TREES[kind], s = h / tall, yaw = r() * 6.283, w = s * wide * (0.9 + r() * 0.16); if (q.d < 32 && kind !== 'bush' && !this.#free(kind, x, z, yaw, w, s)) return; this.solid.add(x, z, 0.5); (lists[kind] ??= []).push([x, P.height(x, z) - 0.05, z, yaw, w, s, rgb(tints[Math.floor(r() * tints.length)], 0.88 + r() * 0.22)]); };
     while (ink.more) {
-      const [x, z] = ink.pt(), v = ink.num(), h = Math.abs(v) / 2; if (h < 1.5) continue;
+      const [x, z] = ink.pt(), v = ink.num(), h = Math.abs(v) / 2; if (h === 0.5) { const y = P.ground(x, z), r = rng(hash(`${x}/${z}`)), yaw = r() * 6.28, wide = 0.9 + r() * 0.5, tall = 0.8 + r() * 0.5; if (P.near(x, z, 1, null, q) && q.d < 32 && !this.#free('trzcina', x, z, yaw, wide, tall)) continue; reeds.push([x, y - 0.1, z, yaw, wide, tall, rgb([0x8fa65a, 0xa3a860, 0x7f9a52, 0xb5a873][Math.floor(r() * 4)], 0.9 + r() * 0.2)]); continue; } if (h < 1.5 || this.glade.hit(x, z, 0) || P.water(x, z) > P.ground(x, z) + 0.15) continue;
       if (!P.near(x, z, 1, null, q)) q.d = 99; if (q.d < P.half(q.s) + 1.1) continue;
       const pick = (Math.imul(Math.round(x * 10), 73856093) ^ Math.imul(Math.round(z * 10), 19349663)) >>> 0, a = (pick % 997) / 997;
       { const fx = (x - g.x) / G, fz = (z - g.z) / G, i = Math.floor(fx), j = Math.floor(fz), A = (PI * (h * 0.3) ** 2) / (G * G); if (i >= 0 && j >= 0 && i < g.nx - 1 && j < g.nz - 1) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) shade[(j + b) * g.nx + i + a] += A * Math.abs(1 - a - fx + i) * Math.abs(1 - b - fz + j); }
       if (v < 0) add(a < 0.72 || h < 8 ? 'spruce' : 'pine', x, z, h, h > 13 ? 0.72 : 0.95); else if (h < 3.2) add('bush', x, z, h * 0.8, 0.8); else if (h < 9.5) add(a < 0.72 ? 'roundTree' : 'birch', x, z, h, a < 0.72 ? 0.95 : 1.15); else if (a < 0.1 && h < 17) add('birch', x, z, h, 1); else add('lipa', x, z, h, clamp(1.2 - h * 0.016, 0.72, 1));
     }
+    if (reeds.length) this.herds.push(new Herd(this.group, 'trzcina', reeds, { mats: this.world.mats, far: 170 }));
     for (const kind in lists) this.herds.push(new Herd(this.group, kind, lists[kind], { tree: true, mats: this.world.mats, distant: distant(kind) }));
   }
   /** Płoty, murki i żywopłoty z mapy też są przeszkodą: auto ani latarnia w nich nie stanie. */
@@ -468,27 +545,27 @@ export class Place {
         // Przystanek: wiata, znak i kosz, przodem do ulicy.
         if (!n || q.d > 26) continue; if (q.d < 14) this.stops.push(q.s); const e = P.half(q.s), w = Math.sign(q.w || 1) * Math.max(q.d + (o.kind === 3 ? 1.9 : 0), e + 2.4), s = [0, 2, -2, 4, -4, 6, -6].map(k => q.s + k).find(s => { const [x, z] = this.#side(s, w); return !this.solid.hit(x, z, 1.6) && this.#free('przystanek', x, z, yaw); }); if (s === undefined) continue;
         const [x, z] = this.#side(s, w); thing('przystanek', x, z, yaw); this.solid.add(x, z, 2.2); const [kx, kz] = this.#side(s + 3.4, w); if (!this.solid.hit(kx, kz, 0.4) && this.#free('kosz', kx, kz, yaw)) { thing('kosz', kx, kz, yaw); this.solid.add(kx, kz, 0.4); }
-      } else if (o.kind === 5) { if (!this.solid.hit(o.x, o.z, 0.5) && this.#free('lawka', o.x, o.z, yaw)) { thing('lawka', o.x, o.z, yaw); this.solid.add(o.x, o.z, 0.9); } }
+      } else if (o.kind === 5) { if (n && q.d < P.half(q.s) + 1.15) [o.x, o.z] = this.#side(q.s, (q.w < 0 ? -1 : 1) * (P.half(q.s) + 1.15)); if (!this.solid.hit(o.x, o.z, 0.5) && this.#free('lawka', o.x, o.z, yaw)) { thing('lawka', o.x, o.z, yaw); this.solid.add(o.x, o.z, 0.9); } }
       else if (o.kind === 6 || o.kind === 4 || o.kind === 8) { const [kind, r] = o.kind === 6 ? ['kosz', 0.4] : o.kind === 4 ? ['streetLamp', 0.3] : ['rowery', 1.2]; if ((!n || q.d > P.half(q.s) + r + 0.3) && !this.solid.hit(o.x, o.z, r) && this.#free(kind, o.x, o.z, yaw)) { thing(kind, o.x, o.z, yaw); this.solid.add(o.x, o.z, r); } } else if (o.kind === 9) { thing('krasnal', o.x, o.z, yaw, 1.1); } else if (o.kind === 7 && n && q.d < 12) { const [x, z] = this.#side(q.s - 2, P.half(q.s) + 0.7); if (!this.solid.hit(x, z, 0.3) && this.#free('sygnalizator', x, z, -q.h)) { thing('sygnalizator', x, z, -q.h); this.solid.add(x, z, 0.4); } }
     }
     const car = (x, z, yaw, tidy = 0.05) => {
       let k = r() * 13.6, one = CARS[0]; for (const c of CARS) { one = c; if ((k -= c[1]) < 0) break; } const [kind, , half] = one, cos = Math.cos(yaw), sin = -Math.sin(yaw);
-      for (const e of [-half + 0.7, 0, half - 0.7]) if (this.solid.hit(x + cos * e, z + sin * e, 0.95)) return false;
+      for (const e of [-half + 0.7, 0, half - 0.7]) if (this.solid.hit(x + cos * e, z + sin * e, 0.95) || (P.near(x + cos * e, z + sin * e, 1, null, NEAR2) && NEAR2.d < P.half(NEAR2.s) + 0.7)) return false;
       yaw += (r() - 0.5) * tidy + (r() < 0.12 ? PI : 0); if (!this.#free(kind, x, z, yaw)) return false;
       for (const e of [-half + 0.9, 0, half - 0.9]) this.solid.add(x + cos * e, z + sin * e, 0.9); (cars[kind] ??= []).push([x, P.height(x, z) + 0.02, z, yaw, 1, 1, rgb(r.pick(PAINT), 0.92 + r() * 0.12)]); return true;
     };
     // Mury i słupy, żeby auto nie stanęło w ścianie.
-    for (const h of this.houses) if (h.far < 160) for (const { p } of h.loops) for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.6); for (let k = 0; k < n; k++) this.solid.add(lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n), 0.8); }
+    for (const h of this.houses) if (h.far < 160) for (const { p } of h.loops) for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], tight = h.far < 40, n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (tight ? 0.4 : 1.6)); for (let k = 0; k < n; k++) this.solid.add(lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n), tight ? 0.2 : 0.8); }
     // Postój wzdłuż ulicy grupami. Gdzie obok jest chodnik, auta stoją na nim, a gdzie trawnik, tam jest brukowana zatoka.
     this.bay = { 1: new Uint8Array(L + 1), [-1]: new Uint8Array(L + 1) };
     for (const side of [1, -1]) for (let s = 50, until = 0, on = false; s < L - 60; s += 5.7 + r() * 0.7) {
-      const rate = (PARKED[P.street(s).name] ?? [0.3, 0.3])[side > 0 ? 0 : 1]; if (s > until) { until = s + 36 + r() * 30; on = r() < rate * 1.35; }
-      if (!on || this.#busy(s) || this.#isOpen(s, side, 4)) continue; const e = P.half(s), [x, z] = this.#side(s, side * (e + 1.06)); if (this.solid.hit(x, z, 0.95)) continue;
+      const rate = this.#soft(s) || LIT.has(P.street(s).name) ? 0 : (PARKED[P.street(s).name] ?? [0.3, 0.3])[side > 0 ? 0 : 1]; if (s > until) { until = s + 36 + r() * 30; on = r() < rate * 1.35; }
+      if (!on || this.#busy(s) || this.#isOpen(s, side, 4)) continue; const e = P.half(s), [x, z] = this.#side(s, side * (e + 1.06)); if (this.solid.hit(x, z, 0.95) || this.cycle.hit(x, z, 0.8)) continue; // na ścieżce rowerowej nikt nie parkuje
       if (!this.paved.hit(x, z, 0.3)) for (let k = -3; k <= 3; k++) this.bay[side][(Math.round(s) + k) % L] = 1;
       if (r() < 0.76) { P.near(x, z, 1, s, q); car(x, z, -q.h + (side < 0 ? PI : 0)); }
     }
     // Latarnie co 34 m, na zmianę po obu stronach.
-    for (let i = 0, s = 12; s < L - 10; s += 34, i++) for (const k of [0, 2, -2, 4, -4, 6, -6, 8]) { const side = i % 2 ? 1 : -1, a = s + k; if (this.#isOpen(a, side, 1)) continue; const [x, z] = this.#side(a, side * (P.half(a) + (this.bay[side][Math.round(a)] ? BAY : 0) + 0.7)); if (this.solid.hit(x, z, 0.25)) continue; P.near(x, z, 1, a, q); if (!this.#free('streetLamp', x, z, -q.h + (side < 0 ? PI : 0))) continue; thing('streetLamp', x, z, -q.h + (side < 0 ? PI : 0)); this.solid.add(x, z, 0.3); break; }
+    for (let i = 0, s = 12; s < L - 10; s += 34, i++) for (const k of [0, 2, -2, 4, -4, 6, -6, 8]) { const side = i % 2 ? 1 : -1, a = s + k; if (this.#soft(a) && !LIT.has(P.street(a).name)) break; if (this.#isOpen(a, side, 1)) continue; const [x, z] = this.#side(a, side * (P.half(a) + (this.bay[side][Math.round(a)] ? BAY : 0) + 0.7)); if (this.solid.hit(x, z, 0.25)) continue; P.near(x, z, 1, a, q); if (!this.#free('streetLamp', x, z, -q.h + (side < 0 ? PI : 0))) continue; thing('streetLamp', x, z, -q.h + (side < 0 ? PI : 0)); this.solid.add(x, z, 0.3); break; }
     for (const { p } of this.lots) this.#lot(p, car, r);
     for (const w of this.ways) if (w.code === 0 && w.wide >= 4.5) for (let i = 0; i < w.p.length - 1; i++) { const [x0, z0] = w.p[i], [x1, z1] = w.p[i + 1], len = Math.hypot(x1 - x0, z1 - z0), h = Math.atan2(z1 - z0, x1 - x0), nx = -Math.sin(h), nz = Math.cos(h); for (const side of [1, -1]) for (let d = 4; d < len - 3; d += 5.8 + r()) { const x = lerp(x0, x1, d / len) + nx * side * (w.wide / 2 + 0.7), z = lerp(z0, z1, d / len) + nz * side * (w.wide / 2 + 0.7); if (r() > 0.42 || (P.near(x, z, 1, null, q) && q.d < P.half(q.s) + 7)) continue; car(x, z, -h + (side < 0 ? PI : 0)); } }
     for (const [lists, cast] of [[cars, true], [things, true]]) for (const kind in lists) this.herds.push(new Herd(this.group, kind, lists[kind], { mats: this.world.mats, cast, far: kind === 'streetLamp' ? 330 : cast && lists === cars ? 300 : 170 }));
@@ -544,7 +621,7 @@ export class Place {
   // ---------- klatka ----------
   update(camera, focus, time = 0) {
     this.#ride(clamp(time - (this.clock ?? time), 0, 0.1), focus); this.clock = time;
-    const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, 2, c.z);
+    const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, this.low, c.z); const S = world.seaUniforms; S.sky.value.set(world.look.sky.mid); S.low.value.copy(world.scene.fog.color); S.sunColor.value.set(world.look.sun.color);
     if (!this.at || Math.hypot(focus.x - this.at[0], focus.z - this.at[1]) > 25) {
       this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && t.d < (m.userData.view ?? Infinity); }
       this.queue = list.sort((a, b) => a.d - b.d);
@@ -580,6 +657,9 @@ export class Place {
   }
 }
 
+const PATH = rgb(0xc2b390), VERGE = rgb(0x8ba35a), HAY = rgb(0xa3ad66), MUD = rgb(0x8a7c5c), IVY = [0x5f8a3a, 0x4c7432, 0x73994a].map(c => rgb(c));
+/** Wysokość na dwóch trójkątach kafelka zwykłej siatki. */
+const lerpCell = (land, o, nx, u, v) => { const p = land[o], r = land[o + nx + 1]; return u > v ? p + (land[o + 1] - p) * u + (r - land[o + 1]) * v : p + (land[o + nx] - p) * v + (r - land[o + nx]) * u; };
 const DIR = new THREE.Vector3(), MAT = new THREE.Matrix4(), NEAR = {}, NEAR2 = {};
 const isOffice = q => q.kind === 4 && q.levels > 1 && !isBrick(q.wall) && hash(`biuro/${q.id}`) % 100 < 35;
 /** Rozstaw okien w metrach. */

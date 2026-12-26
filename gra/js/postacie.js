@@ -8,8 +8,8 @@ import { addModels, ball, box, cone, cyl, loft, repaint, tube } from './props.js
 
 const W = 0xffffff, SIDES = [10, 7, 5];
 /** Staw, wokół którego obraca się część ciała. Zapisany jedną liczbą w miejscu świecenia. */
-const joint = (x, y) => Math.floor((x + 2) / 0.05 + 0.5) + clamp(y / 4, 0, 0.99);
-const put = (b, rings, sides, color, opt = {}, paint) => { const from = b.p.length / 3, g = loft(rings, sides, opt); b.add(g, color, { soft: 'gladko', gloss: 0.05, ...opt }); if (paint) repaint(b, from, paint, g.userData.rows); return b; };
+export const joint = (x, y) => Math.floor((x + 2) / 0.05 + 0.5) + clamp(y / 4, 0, 0.99);
+export const put = (b, rings, sides, color, opt = {}, paint) => { const from = b.p.length / 3, g = loft(rings, sides, opt); b.add(g, color, { soft: 'gladko', gloss: 0.05, ...opt }); if (paint) repaint(b, from, paint, g.userData.rows); return b; };
 
 // ---------- ludzie ----------
 const SHIRT = 1, SKIN = 2, HAIR = 3, PANTS = 4, FOREARM = 5, CALF = 6;
@@ -81,10 +81,10 @@ function person(b, lvl, { arms, hair = 'krotkie', cap, beard, skirt, scarf, scal
  * Zwierzę przodem do +X. H: wysokość w kłębie, L: długość tułowia, R: promień tułowia,
  * neck: [długość, kąt, grubość u nasady, przy głowie], head: [długość, promień, pysk, kąt], graze: jak głęboko się schyla, tuck: podkasany brzuch (0..1).
  */
-function beast(b, lvl, { H, L, R, fur, belly = fur, legs, hoof = 0x2b2523, sock = fur, neck, head, graze = 1, ears, tint = 0, coat, wool = 0, tuck = 0, extra }) {
+export function beast(b, lvl, { H, L, R, fur, belly = fur, legs, hoof = 0x2b2523, sock = fur, neck, head, graze = 1, ears, tint = 0, coat, wool = 0, dense = 1, tuck = 0, extra }) { // dense: gęstsze przekroje na pręgi i łaty
   const n = [11, 7, 5][lvl], few = [7, 4, 3][lvl], y = H - R * 0.95, T = y - R * 0.25, o = { tint }, k = lvl > 1 ? [0, 2, 4, 6] : [0, 1, 2, 3, 4, 5, 6];
   const trunk = [[-0.5 * L, y + 0.06 * R, 0.5, 0.48, 0.6], [-0.42 * L, y + 0.02 * R, 0.84 - 0.16 * tuck, 0.74, 0.88], [-0.2 * L, y, 0.96 - 0.34 * tuck, 0.84 - 0.12 * tuck, 0.84], [0.1 * L, y, 1.02 - 0.1 * tuck, 0.88 - 0.06 * tuck, 0.8], [0.3 * L, y, 1.06 + 0.08 * tuck, 0.82, 0.98], [0.43 * L, y + 0.06 * R, 0.86, 0.62, 0.84], [0.5 * L, y + 0.12 * R, 0.5, 0.4, 0.5]].map(q => [q[0], q[1], q[2] * R, q[3] * R, q[4] * R]);
-  put(b, k.map(i => trunk[i]), wool && !lvl ? 14 : n, fur, { ...o, sub: wool && !lvl ? 2 : 1, jitter: wool, shade: (x, yy) => 0.66 + 0.4 * clamp((yy - y + R) / (R * 1.7), 0, 1) }, (x, yy, z, t, a) => coat?.(x, yy, z) ?? (belly !== fur && a < 0.95 ? [belly, 0] : null));
+  put(b, k.map(i => trunk[i]), wool && !lvl ? 14 : n, fur, { ...o, sub: lvl ? 1 : wool ? 2 : dense, jitter: wool, shade: (x, yy) => 0.66 + 0.4 * clamp((yy - y + R) / (R * 1.7), 0, 1) }, (x, yy, z, t, a) => coat?.(x, yy, z) ?? (belly !== fur && a < 0.95 ? [belly, 0] : null));
   // Nogi: przednia lewa idzie razem z tylną prawą
   const [r0, r1, gap = R * 0.45] = legs;
   for (const front of [1, 0]) for (const s of [1, -1]) {
@@ -94,7 +94,7 @@ function beast(b, lvl, { H, L, R, fur, belly = fur, legs, hoof = 0x2b2523, sock 
   }
   // Szyja i głowa obracają się wokół nasady szyi
   const [nl, na, n0, n1] = neck, [hl, hr, sn, ha] = head, P = [0.36 * L, y + 0.3 * R], pk = joint(...P), Q = [P[0] + Math.cos(na) * nl, P[1] + Math.sin(na) * nl], c = Math.cos(ha), s = Math.sin(ha), at = (f, u, z = 0) => [Q[0] + c * f * hl - s * u * hr, Q[1] + s * f * hl + c * u * hr, z * hr], tip = { glow: pk, sway: 14 + 0.98 * graze };
-  put(b, [[0, 0.35, 0.7, 1], [0, 0.6, 1], [0, 1]][lvl].map((f, i) => { const r = n0 + (n1 - n0) * f; return [P[0] + Math.cos(na) * nl * f, P[1] + Math.sin(na) * nl * f, r, r * 0.68, r * (i ? 1 : 1.15)]; }), n, wool ? 0xf1eadc : fur, { ...o, caps: [null, lvl ? null : 0.4], shade: [0.82, 1], glow: pk, sway: (vx, vy) => 14 + 0.98 * graze * clamp(((vx - P[0]) * Math.cos(na) + (vy - P[1]) * Math.sin(na)) / nl, 0, 1) }, coat && ((x, yy, z) => coat(x, yy, z)));
+  put(b, [[0, 0.35, 0.7, 1], [0, 0.6, 1], [0, 1]][lvl].map((f, i) => { const r = n0 + (n1 - n0) * f; return [P[0] + Math.cos(na) * nl * f, P[1] + Math.sin(na) * nl * f, r, r * 0.68, r * (i ? 1 : 1.15)]; }), n, wool ? 0xf1eadc : fur, { ...o, sub: lvl ? 1 : dense, caps: [null, lvl ? null : 0.4], shade: [0.82, 1], glow: pk, sway: (vx, vy) => 14 + 0.98 * graze * clamp(((vx - P[0]) * Math.cos(na) + (vy - P[1]) * Math.sin(na)) / nl, 0, 1) }, coat && ((x, yy, z) => coat(x, yy, z)));
   put(b, [[-0.16, 0.7], [0.1, 1], [0.34, 0.92], [0.62, (sn / hr) * 1.12], [0.92, sn / hr]].filter((_, i) => !lvl || (lvl > 1 ? i % 3 === 1 : i !== 2)).map(([f, r]) => [...at(f, 0.1 - f * 0.25).slice(0, 2), r * hr, r * hr * 0.8, r * hr]), n, wool ? 0x3a3230 : fur, { ...(wool ? {} : o), caps: [0.6, 0.6], shade: [0.85, 1.05], ...tip });
   const dark = { soft: true, gloss: 0.7, ...tip }, m = lvl ? 0 : 1;
   if (lvl < 2) b.add(ball(sn * 0.55, 0), 0x231c1a, { at: at(0.98, 0.04), scale: [0.7, 0.7, 1.1], ...dark });
@@ -143,7 +143,7 @@ function squirrel(b, lvl) {
   put(b, [[-0.12, 0.09, 0.02, 0.02, 0.02], [-0.19, 0.13, 0.045, 0.045, 0.045], [-0.21, 0.24, 0.06, 0.05, 0.06], [-0.19, 0.35, 0.05, 0.045, 0.055], [-0.24, 0.4, 0.02, 0.02, 0.02]], n, 0xc4632f, { shade: [0.8, 1.15], sway: (x, y) => 15 + 0.08 * y });
 }
 /** Ptak na dwóch nogach. legs i neck w metrach, więc z jednej formy wychodzi gołąb, gęś, bocian i żuraw. */
-function wader(b, lvl, { body, legs, neck, beak, color = W, tint = 0, wing = color, tail = wing, leg = 0xe8862a, bill = 0xe8862a, crown, chest = color, peck = 1 }) {
+export function wader(b, lvl, { body, legs, neck, beak, color = W, tint = 0, wing = color, tail = wing, leg = 0xe8862a, bill = 0xe8862a, crown, chest = color, peck = 1 }) {
   const [L, R] = body, n = [10, 7, 5][lvl], o = { tint }, y = legs + R * 0.9, P = [L * 0.36, y + R * 0.35], pk = joint(...P), Q = [P[0] + neck * 0.3, P[1] + neck], hr = Math.max(R * 0.34, 0.035), tip = { glow: pk, sway: 14 + 0.98 * peck };
   put(b, [[-0.62 * L, y + 0.1 * R, 0.1, 0.35, 0.1], [-0.42 * L, y + 0.05 * R, 0.55, 0.62, 0.45], [-0.1 * L, y, 0.95, 0.88, 0.85], [0.2 * L, y + 0.05 * R, 0.95, 0.85, 0.85], [0.42 * L, y + 0.25 * R, 0.6, 0.5, 0.6]].map(([x, yy, ...q]) => [x, yy, ...q.map(v => v * R)]), n, color, { ...o, shade: [0.72, 1.05] }, (x, yy, z, t, a) => (t < 1 ? [tail, tail === color ? tint : 0] : t > 2 && a < 1.7 && chest !== color ? [chest, 0] : null));
   for (const s of [1, -1]) {
