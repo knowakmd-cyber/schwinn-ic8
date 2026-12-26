@@ -24,6 +24,10 @@
   }
 }
 </script>
+<script>
+// Pliki gry pobierają się od razu wszystkie razem, zamiast czekać, aż jeden wskaże następny. Lista jak w sw.js.
+'main audio budowle chmura magazyn zapis cyclists czesci demo domy duchy etapy gory gotowosc grupa halina hud kalibracja look materials miasta opor physics plan pocztowki postacie poswiata profile props przeszkody opaska przygody rivals ride route rower rozjazdy salon screens sily smuga stage tor training trener trening trenerka twarz ui util world zabytki zdjecia zegarek zwierzeta auta ulice fasady kolizje miejsca mapka dachy okolica okolica-rzeczy okolica-modele okolica-biskupin okolica-odra zoo wyspa wyspa-klocki wyspa-mosty wyspa-zoo'.split(' ').forEach(function (n) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = 'js/' + n + '.js'; document.head.appendChild(l); });
+</script>
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
