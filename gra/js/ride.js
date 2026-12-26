@@ -352,6 +352,7 @@ export class Ride {
   /** Zabytek zgłasza się, gdy wyłania się przed Tobą. Napis zdąży zniknąć, zanim budowla będzie najbliżej. */
   #sights() {
     for (const { type, s } of this.route.sights) if (this.me.s > s - 150 && LANDMARKS[type] && !this.seen.includes(type)) { this.seen.push(type); this.#emit('zabytek', type); }
+    for (const m of this.route.marks ?? []) if (this.me.s > m.s && this.me.s < m.s + 80 && !this.told.has(m)) { this.told.add(m); this.#emit('miejsce', m); }
   }
 
   #earn(xp, coins = 0) { this.xp += xp; this.coins += coins; }

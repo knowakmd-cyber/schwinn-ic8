@@ -262,7 +262,7 @@ export class Zoo {
         else { f.life = 26; f.birds = Array.from({ length: r.int(5, 8) }, () => ({ beat: r() * 6, a: r.range(0.5, 1), b: r.range(0.7, 1.4), c: r() * 6 })); }
       }
       f.t += dt;
-      const gone = me.s - route.sAtX(f.x);
+      const o = route.place ? route.at(me.s, at) : null, gone = o ? (o.x - f.x) * Math.cos(o.heading) + (o.z - f.z) * Math.sin(o.heading) : me.s - route.sAtX(f.x);
       if (f.t > f.life || (f.form === 'kolo' && gone > 60)) { f.birds = []; f.wait = this.r.range(14, 40); continue; }
       const { span: scale, color, t } = f;
       if (f.form === 'klucz') { f.x += Math.cos(f.h) * 12.5 * dt; f.z += Math.sin(f.h) * 12.5 * dt; }

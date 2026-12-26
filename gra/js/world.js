@@ -8,6 +8,7 @@ import { SIGHTS, riverBend } from './plan.js';
 import { LANDMARKS, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
 import { Colliders, define, shape } from './kolizje.js';
+import { Place, placeLook } from './okolica.js';
 import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
@@ -328,7 +329,8 @@ export class World {
   // ---------- trasa ----------
   setRoute(route) {
     this.route = route;
-    const look = this.look = lookFor(route.biome, route.aura), scenes = SCENES[route.biome], fog = look.fog ?? [90, FOG_FAR];
+    this.place?.close(route.place); this.place = null;
+    const look = this.look = route.place ? placeLook(lookFor(route.biome, route.aura), route.place) : lookFor(route.biome, route.aura), scenes = SCENES[route.biome], fog = look.fog ?? [90, FOG_FAR];
     // Ozdoby dla każdej okolicy. W kawałku jest miejsce na najgęstszą z nich.
     this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
     this.kinds = new Map();
@@ -380,6 +382,12 @@ export class World {
     this.markers = this.#markers(route);
     for (const m of this.labels?.values() ?? []) { m.map.dispose(); m.dispose(); }
     this.labels = new Map(this.markers.filter(m => m.label).map(m => [m.label, paintedMaterial({ map: bannerTexture(m.label, '#d7263d') })]));
+    if (route.place) {
+      // Prawdziwe miejsce ma własny teren, ulice i domy, więc kawałki tego świata nie powstają.
+      const none = { ox: 0, oz: 0 }; this.yards = []; this.blocks = []; this.#makeRivers(look);
+      this.place = this.site ??= new Place(this); this.place.open(route, this.markers.map(m => ({ ...m, body: m.kind === 'km' ? this.#stone(none, m) : this.#gate(none, m) })));
+      return;
+    }
     // Przed wysokim zabytkiem zamiast domów jest skwer, żeby było go widać wcześniej.
     this.yards = look.city ? route.sights.filter(q => q.side && LANDMARKS[q.type].at > 20).map(q => ({ side: q.side, s0: q.s - SIGHTS[q.type].size - 62, s1: q.s, x: q.x, z: q.z, size: SIGHTS[q.type].size })) : [];
     if (look.city) this.town = this.#plan(route);
@@ -485,6 +493,7 @@ export class World {
 
   /** Najbliższy punkt drogi i wysokość gruntu. hint: s w okolicy tego X. */
   ground(x, z, hint, out = {}) {
+    if (this.place) return this.place.ground(x, z, out);
     const { route, look } = this, R = route;
     const i0 = clamp(Math.round((hint - R.start) / 4), 0, R.n - 1);
     const reach = Math.min(56, 12 + Math.ceil(Math.abs(z - R.Z[i0]) * 0.33));
@@ -820,17 +829,19 @@ export class World {
   }
   /** Miejsce na ziemi: s metrów od startu i w metrów w bok od osi drogi. Dla zwierząt, które się ruszają. */
   foot(s, w, out) {
+    if (this.place) return this.place.foot(s, w, out);
     const p = this.route.at(s, out), x = p.x - Math.sin(p.heading) * w, z = p.z + Math.cos(p.heading) * w, a = Math.abs(w), road = p.y - (a < 3.8 ? 0.01 : 0.05 + (a - 3.8) * 0.63);
     if (this.town && a > 3.7 && a < this.town.kerb(s, w)) p.y -= 0.05; else if (a > 3.7) { const ch = this.chunks.get(Math.floor(x / CH)), y = this.#deck(s, w) ?? (ch?.ready ? this.#surface(ch, x, z) : this.ground(x, z, s, FOOT).y); p.y = a < 4.7 ? Math.max(road, y) : y; } else p.y = road;
     p.x = x; p.z = z;
     return p;
   }
   /** Gdzie na jezdni jest pas jazdy w: na ulicy z torami dalej w prawo, na asfalcie. */
-  lane(s, w) { return this.town ? this.town.ride(s, w) : w; }
+  lane(s, w) { return this.place ? this.place.lane(s, w) : this.town ? this.town.ride(s, w) : w; }
   /** Jak daleko od osi drogi można dobiec: w mieście tylko do ściany domów. */
-  room(s, far) { const front = this.town?.block(s).rows[0]?.at; return front && front < 30 ? Math.min(far, front - 1.6) : far; }
+  room(s, far) { if (this.place) return this.place.room(s, far); const front = this.town?.block(s).rows[0]?.at; return front && front < 30 ? Math.min(far, front - 1.6) : far; }
   /** Wszystko, na co można wpaść między s0 a s1, do `wide` metrów od osi drogi: miejsce wzdłuż, w bok i promień. */
   obstacles(s0, s1, wide) {
+    if (this.place) return this.place.obstacles(s0, s1, wide);
     const { route } = this, list = [], x0 = route.at(s0).x, x1 = route.at(s1).x, p = {};
     for (const ch of this.chunks.values()) {
       if (!ch.ready || ch.ox > x1 || ch.ox + CH < x0) continue;
@@ -1157,6 +1168,7 @@ export class World {
     this.sun.position.copy(T).addScaledVector(S, 80);
     this.mats.shade.uniforms.uFocus.value.copy(T);
 
+    if (this.place) { this.place.update(camera, focus, time); this.#shine(camera, focus, time); return; }
     const at = Math.floor(focus.x / CH), last = Math.floor((this.route.at(this.route.end).x - 1) / CH);
     for (const [i, ch] of this.chunks) {
       if (i < at - BEHIND || i > at + this.ahead) { this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch); this.#release(ch); }
@@ -1193,12 +1205,14 @@ export class World {
   }
   /** Wykonuje zaległą pracę przez najwyżej tyle milisekund. */
   work(ms) {
+    if (this.place) return this.place.work(ms);
     const end = performance.now() + ms;
     while (this.jobs.length && performance.now() < end) this.jobs.shift().run();
     return this.jobs.length;
   }
   /** Buduje wszystko naraz, za ekranem ładowania. */
   fill(camera, focus) {
+    if (this.place) { this.update(camera, focus, shared.uTime.value); this.place.fill(); return; }
     for (let i = 0; i < AHEAD + BEHIND + 2; i++) { this.update(camera, focus, shared.uTime.value); this.work(1e9); }
   }
 }

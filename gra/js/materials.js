@@ -22,6 +22,7 @@ export const shared = {
   uNight: { value: 0 },                             // miasto po zmroku: ile okien, latarni i iluminacji świeci
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
   uSigns: { value: null },                         // atlas szyldów, plakatów i tablic (ulice.js)
+  uPlot: { value: null },                          // nawierzchnie prawdziwych miejsc: trawa, asfalt, płyty, bruk, żwir, farba
   uStreet: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, // rodzaje ulic w mieście: pasy, tory, drogi rowerowe
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
@@ -208,13 +209,13 @@ const STREET = `
  * a lakier i kask łapią odblask. kind: model, drzewo (liście z wyciętymi brzegami), trawa, kolarz, zwierz, teren albo droga.
  */
 function patch(material, kind) {
-  const street = kind === 'ulica', road = street || kind === 'droga', props = !road && kind !== 'teren', tree = kind === 'drzewo', rich = tree || kind === 'model';
+  const street = kind === 'ulica', road = street || kind === 'droga', plot = kind === 'grunt', props = !road && !plot && kind !== 'teren', tree = kind === 'drzewo', rich = tree || kind === 'model';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared);
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc; varying vec3 vDot;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${road ? 'attribute float pave; varying float vPave;' : ''}${street ? 'attribute vec2 street, plan; varying vec2 vStreet; flat varying vec2 vPlan;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc; varying vec3 vDot;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${plot ? 'attribute float layer; flat varying float vLayer; varying vec2 vFlat;' : ''}${road ? 'attribute float pave; varying float vPave;' : ''}${street ? 'attribute vec2 street, plan; varying vec2 vStreet; flat varying vec2 vPlan;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${rich ? `vSurf = surf;
       #ifdef USE_INSTANCING
@@ -230,11 +231,11 @@ function patch(material, kind) {
         if (surf.z < 23.5) { float n = slot < 3.5 ? mod(floor(own * 20.0) + slot * 7.0, 20.0) : mod(floor(own * 10.0) + slot * 3.0, 10.0) * 2.0 + step(7.5, slot); vSurf.xy = vec2((mod(n, 2.0) + u) * 0.5, 1.0 - (floor(n * 0.5) + 1.0 - surf.y) / 16.0); }
         else if (surf.z < 24.5) vSurf.xy = vec2((mod(floor(own * 8.0) + slot * 3.0, 8.0) + u) * 0.125, surf.y * 0.25);
         else if (surf.z > 25.5) vSurf.xy = vec2((floor(own * 4.0) + u) * 0.25, 0.25 + surf.y * 0.0625);
-      }` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${road ? 'vPave = pave;' : ''}${street ? 'vStreet = street; vPlan = plan;' : ''}
+      }` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${plot ? 'vLayer = layer; vFlat = position.xz;' : ''}${road ? 'vPave = pave;' : ''}${street ? 'vStreet = street; vPlan = plan;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
-      ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
+      ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}${plot ? 'flat varying float vLayer; varying vec2 vFlat; uniform sampler2DArray uPlot;' : ''}
       ${road ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}${street ? STREET : ''}
       ${rich ? `${SURFACE} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
@@ -308,6 +309,14 @@ function patch(material, kind) {
         }
         if (uRain > 0.0) { puddle = uRain * smoothstep(0.55, 0.63, texture2D(uNoise, ground * vec2(0.031, 0.044)).r + (texture2D(uNoise, ground * 0.21).g - 0.5) * 0.1) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uRain - 0.3 * puddle; }
         diffuseColor.rgb *= way;`);
+    }
+    if (plot) {
+      // Każda nawierzchnia to osobna warstwa tekstury, liczona w metrach wprost z położenia, więc łaty stykają się bez szwów.
+      f = f.replace('#include <map_fragment>', `
+        diffuseColor.rgb *= vColor.rgb;
+        vec2 q = vFlat / (vLayer < 0.5 ? 12.0 : vLayer < 2.5 ? 6.0 : vLayer < 3.5 ? 4.0 : 8.0);
+        vec3 close = texture(uPlot, vec3(q, vLayer)).rgb * 2.0, wide = texture(uPlot, vec3(q * 0.19 + vec2(0.37, 0.11), vLayer)).rgb * 2.0;
+        diffuseColor.rgb *= mix(vec3(1.0), wide, vLayer < 0.5 ? 1.0 : 0.45) * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
     }
     if (kind === 'teren') {
       // Dwie skale tej samej faktury: z bliska źdźbła, z daleka łagodne plamy bez widocznej kratki.
@@ -387,6 +396,8 @@ export const propMaterial = (options, kind = 'model') => patch(new THREE.MeshLam
 export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'drzewo');
 export const grassMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'trawa');
 export const groundMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'teren');
+/** Ziemia prawdziwego miejsca: kolor z wierzchołków, faktura z warstwy `layer`. */
+export const plotMaterial = options => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...options }), 'grunt');
 export const roadMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'droga');
 /** Jezdnia w mieście: asfalt z tekstury, a wszystkie linie, pasy i tory liczone w metrach. */
 export const streetMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'ulica');
@@ -537,6 +548,28 @@ export function groundTexture(kind) {
     for (let i = 0; i < 1300; i++) { const w = r.range(0.7, 1.7); g.fillStyle = r() < 0.4 ? `rgba(104,114,136,${r.range(0.15, 0.4)})` : `rgba(168,170,176,${r.range(0.2, 0.7)})`; wrapped(S, r() * S, r() * S, 4, (x, y) => g.fillRect(x, y, w, w)); }
   }
   return texture(c, { srgb: false, aniso: 6 });
+}
+
+/** Sześć nawierzchni jedna pod drugą w jednej teksturze: 0 trawa, 1 asfalt, 2 płyty, 3 bruk, 4 żwir, 5 farba na jezdni. Szary środek nie zmienia koloru. */
+export function plotTexture() {
+  const S = 512, all = new Uint8Array(S * S * 4 * 6), grey = v => `rgb(${v},${v},${v})`;
+  const sheet = (seed, draw) => { const c = canvas(S, S), g = c.getContext('2d'), r = rng(seed); g.fillStyle = '#808080'; g.fillRect(0, 0, S, S); draw(g, r); return c; };
+  const specks = (g, r, n, lo, hi) => { for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 40 : 220; g.fillStyle = `rgba(${v},${v},${v},${r.range(lo, hi)})`; g.fillRect(r() * S, r() * S, r.range(0.8, 1.9), r.range(0.8, 1.9)); } };
+  const asphalt = (g, r) => {
+    for (let i = 0; i < 46; i++) { const w = r.range(20, 90), v = r() < 0.5 ? 104 : 148; wrapped(S, r() * S, r() * S, w, (x, y) => { const q = g.createRadialGradient(x, y, 0, x, y, w); q.addColorStop(0, `rgba(${v},${v},${v},.26)`); q.addColorStop(1, `rgba(${v},${v},${v},0)`); g.fillStyle = q; g.fillRect(x - w, y - w, w * 2, w * 2); }); }
+    specks(g, r, 17000, 0.06, 0.24);
+    g.strokeStyle = 'rgba(40,40,42,.3)'; g.lineWidth = 1.1; for (let i = 0; i < 5; i++) { let x = 60 + r() * 390, y = 60 + r() * 390, a = r() * 6.283; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 7; k++) { a += r.range(-0.8, 0.8); x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y); } g.stroke(); }
+  };
+  const tiles = (n, gap, lo, hi, shift, round) => (g, r) => {
+    const w = S / n; g.fillStyle = grey(66); g.fillRect(0, 0, S, S);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = Math.round(r.range(lo, hi)), dx = (y % 2) * shift * w; for (const o of [0, -S]) { const a = x * w + dx + o; if (a > S || a < -w) continue; const q = g.createLinearGradient(0, y * w, 0, y * w + w); q.addColorStop(0, grey(Math.min(255, v + (round ? 26 : 5)))); q.addColorStop(1, grey(v - (round ? 26 : 5))); g.fillStyle = q; g.beginPath(); g.roundRect(a + gap, y * w + gap, w - gap * 2, w - gap * 2, round); g.fill(); } }
+    specks(g, r, 6000, 0.03, 0.12);
+  };
+  [groundTexture('trawa').image, sheet(301, asphalt), sheet(302, tiles(12, 0.9, 116, 140, 0.5, 0)), sheet(303, tiles(32, 0.9, 104, 156, 0.5, 4)), groundTexture('piach').image, sheet(304, (g, r) => { specks(g, r, 9000, 0.04, 0.2); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(70,70,72,${r.range(0.1, 0.4)})`; g.fillRect(r() * S, r() * S, r.range(1, 6), r.range(1, 4)); } })]
+    .forEach((c, i) => all.set(c.getContext('2d').getImageData(0, 0, S, S).data, i * S * S * 4));
+  const t = new THREE.DataArrayTexture(all, S, S, 6);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 6; t.needsUpdate = true;
+  return t;
 }
 
 const css = (hex, k = 1) => { const p = v => Math.min(255, Math.round(v * k)); return `rgb(${p(hex >> 16)},${p((hex >> 8) & 255)},${p(hex & 255)})`; };

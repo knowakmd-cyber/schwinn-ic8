@@ -6,6 +6,7 @@ import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
 import { PART_SLOTS, SPECIAL, fullyBuilt, topSlots, wattsOf } from './czesci.js';
 import { SURFACES, highlights } from './plan.js';
+import { PLACES, placeSpec } from './miejsca.js';
 import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
 import { album, postcards } from './pocztowki.js';
 import { gallery, photoGrid, viewer } from './zdjecia.js';
@@ -122,7 +123,7 @@ export function home(app) {
       board('.today', null, tip.title, tip.why, min(minutes), () => app.startSuggested(tip)),
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
-      board('', icon('mapa'), 'Nowa trasa', 'Góry, morze albo Wrocław, Paryż, Nowy Jork i Tokio', '', () => app.show('route')),
+      board('', icon('mapa'), 'Nowa trasa', 'Prawdziwy Biskupin, góry, morze albo Paryż i Tokio', '', () => app.show('route')),
       board('', icon('grupa'), 'Przygody', teaser(p, now), '', () => app.show('adventures')),
       h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'), app.demo ? null : h('button.btn', { onclick: () => app.startDemo(), 'aria-label': 'Demo: rower jedzie sam' }, 'Demo'))),
     h('aside.aside',
@@ -158,11 +159,11 @@ export function route(app, spec, group = '') {
   const body = h('div.cols'), others = app.others();
   // Przy trasie wziętej z listy albo dnia za punkt wyjścia służy jej własna długość.
   const TIMES = [15, 20, 30, 45, 60, 90], about = () => { const m = estimate(p, getRoute(pick.spec)) / 60; return TIMES.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a)); };
-  const change = part => { pick.minutes ??= about(); Object.assign(pick, part); pick.spec = P.makeSpec(p, pick); draw(); };
+  const change = part => { pick.minutes ??= about(); Object.assign(pick, part); if (!KINDS[pick.kind]) pick.kind = 'plaska'; pick.spec = P.makeSpec(p, pick); draw(); };
   const lvl = P.levelOf(p.xp).level;
   function draw() {
-    const r = getRoute(pick.spec), pack = pick.group && leaderById(pick.group), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
-    const map = h('canvas'), prof = h('canvas', { style: { height: '6.5rem', background: '#fff' } });
+    const r = getRoute(pick.spec), real = pick.spec.kind === 'okolica', biome = real ? null : pick.biome, pack = pick.group && leaderById(pick.group), known = p.routes[r.key], fav = p.favorites.some(f => routeKey(f) === r.key);
+    const map = h('canvas'), prof = h('canvas', { style: { height: real ? '2.6rem' : '6.5rem', background: '#fff' } });
     const home = P.othersOn(r.key, others), theirs = others.flatMap(o => Object.entries(o.p.routes).filter(([, v]) => v.best).map(([key, v]) => ({ key, v, name: o.name }))).sort((a, b) => (a.v.last < b.v.last ? 1 : -1)).slice(0, 6);
     const recent = Object.entries(p.routes).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, 8);
     const row = (sp, note) => { const q = getRoute(sp); return h('button.row', { style: { gridTemplateColumns: 'auto 1fr auto' }, onclick: () => { Object.assign(pick, { spec: sp, kind: sp.kind, biome: sp.biome, minutes: null }); draw(); body.parentElement.scrollTop = 0; } }, blaze(q), h('span', h('b', q.name), h('small', `${BIOMES[q.biome].name}, ${routeLine(q)}`)), h('span.big', note)); };
@@ -170,15 +171,16 @@ export function route(app, spec, group = '') {
       h('div.stack',
         options('Ile masz czasu?', TIMES.map(n => ({ id: n, name: `${n} min` })), pick.minutes, v => change({ minutes: v })),
         options('Jaki teren?', Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, note: suits(pick.biome, id) ? k.hint : 'poza miastem', locked: !suits(pick.biome, id) })), pick.kind, v => change({ kind: v })),
-        options('Gdzie?', Object.entries(BIOMES).filter(([id]) => !isCity(id)).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), pick.biome, v => change({ biome: v })),
-        options('Albo w mieście', CITIES.map(id => { const { have, all } = P.cardsOf(p, id); return { id, name: BIOMES[id].name, note: have === all ? 'komplet pocztówek' : `${have} z ${all} pocztówek` }; }), pick.biome, v => change({ biome: v, kind: suits(v, pick.kind) ? pick.kind : 'pagorki' })),
+        options('Gdzie?', Object.entries(BIOMES).filter(([id]) => !isCity(id)).map(([id, b]) => ({ id, name: b.name, locked: b.level > lvl, note: b.level > lvl ? `od poziomu ${b.level}` : '' })), biome, v => change({ biome: v })),
+        options('Albo w mieście', CITIES.map(id => { const { have, all } = P.cardsOf(p, id); return { id, name: BIOMES[id].name, note: have === all ? 'komplet pocztówek' : `${have} z ${all} pocztówek` }; }), biome, v => change({ biome: v, kind: suits(v, pick.kind) ? pick.kind : 'pagorki' })),
+        options('Albo po prawdziwych ulicach', Object.entries(PLACES).map(([id, q]) => ({ id, name: q.name, note: `${q.city}, pętla ${num(q.km, 1)} km` })), real ? pick.spec.seed : null, id => { Object.assign(pick, { spec: placeSpec(id), kind: 'okolica', biome: PLACES[id].biome, minutes: null }); draw(); }),
         options('Z kim?', [{ id: '', name: 'Swoim tempem', note: 'z zadaniami' }, ...LEADERS.map(q => ({ id: q.id, name: `Grupa: ${q.name.toLowerCase()}`, note: `${tempoOf(p.ftp, q)} W` }))], pick.group, v => { pick.group = v; draw(); }),
         p.favorites.length ? h('div.sec', h('h2', 'Ulubione'), h('div.list', p.favorites.map(f => row(f, p.routes[routeKey(f)]?.best ? clock(p.routes[routeKey(f)].best) : '')))) : null,
         recent.length ? h('div.sec', h('h2', 'Przejechane, czekają na rewanż'), h('div.list', recent.map(([key, v]) => row(specFromKey(key), v.best ? clock(v.best) : '')))) : null,
         theirs.length ? h('div.sec', h('h2', 'Czasy do pobicia'), h('p', 'Trasy innych osób z tego urządzenia.'), h('div.list', theirs.map(t => row(specFromKey(t.key), `${t.name} ${clock(t.v.best)}`)))) : null),
       h('div.preview', map, prof, h('div.info',
         h('h2', blaze(r), r.name),
-        h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.`),
+        h('p', `${BIOMES[r.biome].name}. ${r.blaze.name}, ${r.blaze.note}.${real ? ` ${r.place.about}` : ''}`),
         h('dl.facts', fact('kilometrów', num(r.length / 1000, 1)), fact('metrów w górę', num(r.ascent)), pack ? fact('minut z grupą', num(estimateTime(r, tempoOf(p.ftp, pack), { mass: P.bodyOf(p).base, draft: 0.2 }) / 60)) : fact('minut Twoim tempem', num(estimate(p, r) / 60)), known?.best ? fact('Twój rekord', clock(known.best)) : null, home.slice(0, 2).map(o => fact(o.name, clock(o.best)))),
         h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec, ...(pack ? { group: pack.id } : {}) }) }, pack ? 'Dołącz do grupy' : 'Jedź tą trasą'),
           h('button.btn.line', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną'),
@@ -188,12 +190,16 @@ export function route(app, spec, group = '') {
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
         r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,
         pack ? h('p', `${pack.note} W grupie nie liczą się rekordy trasy, a zamiast zadań zbierasz dukaty z premią.`) : known?.ghost ? h('p', 'Na trasie zobaczysz ducha swojego rekordu.') : home[0]?.ghost ? h('p', `Na trasie zobaczysz ducha: ${home[0].name}.`) : null,
-        !pack && (r.sprints.length || r.climbs.length) ? h('p.cardline', icon('duch'), h('span', p.form.sprint || p.form.podjazd ? 'Na sprintach i podjazdach ruszy z Tobą duch: Twój rekord odcinka albo średnia z ostatnich jazd.' : 'Ta jazda nauczy ducha Twojego tempa. Od następnej będzie się z Tobą ścigał na sprintach i podjazdach.')) : null)));
-    requestAnimationFrame(() => { const w = map.parentElement.clientWidth; map.style.height = `${w * 0.36}px`; drawMap(map, r, { width: w, height: w * 0.36 }); drawProfile(prof, r); });
+        !pack && (r.sprints.length || r.climbs.length) ? h('p.cardline', icon('duch'), h('span', p.form.sprint || p.form.podjazd ? 'Na sprintach i podjazdach ruszy z Tobą duch: Twój rekord odcinka albo średnia z ostatnich jazd.' : 'Ta jazda nauczy ducha Twojego tempa. Od następnej będzie się z Tobą ścigał na sprintach i podjazdach.')) : null,
+        real ? credit(r.place) : null)));
+    requestAnimationFrame(() => { const w = map.parentElement.clientWidth; const tall = w * (real ? 0.56 : 0.36); map.style.aspectRatio = `${w} / ${tall}`; drawMap(map, r, { width: w, height: tall }); drawProfile(prof, r); });
   }
   draw();
   return sheet(app, 'Nowa trasa', null, body);
 }
+
+/** Skąd są dane prawdziwego miejsca. Licencja mapy wymaga, żeby to było widać. */
+export const credit = q => h('p.zrodlo', q.credit.map(v => (typeof v === 'string' ? v : h('a', { href: v[1], target: '_blank', rel: 'noopener' }, v[0]))));
 
 /** Zabytki z trasy, których nie ma jeszcze w albumie. */
 function toCollect(p, r) {

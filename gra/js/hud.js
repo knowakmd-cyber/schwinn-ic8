@@ -139,6 +139,7 @@ export class Hud {
       if (fresh) A.medal(1); else A.soft();
       A.say(name); this.toast(fresh ? `Nowa pocztówka: ${name}` : name, line, { art: icon('pocztowka'), sec: 6.5 });
     });
+    ride.on('miejsce', ({ name, text }) => { A.soft(); A.say(name); this.toast(name, text, { art: icon('mapa'), sec: 6 }); });
     ride.on('rozjazd', f => { A.step(); this.#choice(f); A.say(`Rozjazd. W lewo ${f.arms.L.type.toLowerCase()}, w prawo ${f.arms.R.type.toLowerCase()}`); });
     ride.on('kierunek', side => { A.tick(); this.#picked(side); });
     ride.on('wybor', a => { A.soft(); this.toast(a.name, a.hard ? `${a.type}, ${num(a.up)} m w górę. ${this.turn('Potem dokręć opór', ride.rider.ftp * 0.9, 76)}.` : 'Łagodna droga, trzymaj równe tempo', { art: icon(a.hard ? 'szczyt' : 'rozjazd'), sec: 4.5 }); });

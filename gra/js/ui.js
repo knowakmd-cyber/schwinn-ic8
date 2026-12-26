@@ -2,6 +2,7 @@
 
 import { clamp, clock, lerp, num } from './util.js';
 import { LOOK } from './look.js';
+import { drawPlace } from './mapka.js';
 
 /** Krótkie słowa nie zostają na końcu wiersza, a liczba nie rozstaje się ze swoją jednostką. */
 export const tidy = text => text.replace(/(^|[\s(„])([aiouwz]) (?=\S)/gi, '$1$2\u00a0').replace(/(\d) (?=(?:minut\p{L}?|km|m|W|min|s|h|kg|ms|obr|kcal|pkt)(?![\p{L}\d]))/gu, '$1\u00a0').replace(/\bok\. (?=\d)/g, 'ok.\u00a0').replace(/ × (?=\d)/g, '\u00a0×\u00a0');
@@ -142,7 +143,8 @@ export function drawProfile(canvas, route, { height, width } = {}) {
 }
 
 /** Plan trasy z lotu ptaka na tle w kolorach krainy. */
-export function drawMap(canvas, route, { width, height }) {
+export function drawMap(canvas, route, { width, height, small = false }) {
+  if (route.place) return drawPlace(canvas, route, { width, height, small });
   const ratio = Math.min(devicePixelRatio || 1, 2), look = LOOK[route.biome], css = v => `#${v.toString(16).padStart(6, '0')}`;
   canvas.width = width * ratio; canvas.height = height * ratio;
   const g = canvas.getContext('2d');

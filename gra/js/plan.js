@@ -202,6 +202,7 @@ export function planViews(route, r) {
 
 /** Co zobaczysz po drodze, w kolejności, bez powtórzeń. */
 export function highlights(route) {
+  if (route.place) { const big = route.sights.map(q => [q.s, SIGHTS[q.type].name]); return [...route.marks.filter(q => !big.some(v => v[1].includes(q.name))).map(q => [q.s, q.name]), ...big].sort((a, b) => a[0] - b[0]).map(q => q[1]); }
   const list = [...route.scenes.filter(q => q.s0 < route.length - 150).map(q => [q.s0, SCENES[route.biome][q.id].name]), ...route.sights.map(q => [q.s, SIGHTS[q.type].name]), ...(RIVERS[route.biome] ? route.rivers.filter(q => !q.style).map(q => [q.s, `most nad ${RIVERS[route.biome]}`]) : [])].sort((a, b) => a[0] - b[0]);
   return [...new Set(list.map(q => q[1]))];
 }

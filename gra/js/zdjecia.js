@@ -54,7 +54,7 @@ const GAP = 45, MOST = 8;
 /** Miejsce, które właśnie widać: zabytek, podjazd albo kraina. */
 export function placeOf({ route, me, segment }) {
   const q = route.sights.find(o => LANDMARKS[o.type] && o.s > me.s - 40 && o.s - me.s < 170);
-  return q ? LANDMARKS[q.type].name : segment?.seg.name ?? BIOMES[route.biome].name;
+  return q ? LANDMARKS[q.type].name : segment?.seg.name ?? route.place?.name ?? BIOMES[route.biome].name;
 }
 /**
  * Fotograf stoi przy drodze i sam robi zdjęcia: przy zabytkach, na szczytach, po złotym sprincie, na kawie i na mecie.

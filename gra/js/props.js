@@ -299,6 +299,14 @@ const roundTree = (leaves, size, core, cut) => b => {
   if (cut) { roots(b, 0.27, BARK); for (const [p, c] of [[[0.05, 2.2, 0], [0.55, 3.1, -0.9]], [[0.62, 2.78, 0.25], [1.5, 3, 0.95]], [[-0.55, 2.8, -0.26], [-1.5, 3, 0.1]]]) tube(b, p, c, 0.075, 0.03, BARK, { sides: 5, shade: [0.66, 0.76], grain: 'kora' }); }
   canopy(b, ROUND, { leaves, size, core, cut, light: cut ? [0.4, 1.06] : [0.5, 1.16] });
 };
+/** Stare drzewo z parku i alei, ok. 15 m: wysoki pień, grube konary i szeroka korona. */
+const linden = (leaves, size, core, cut) => b => {
+  tube(b, [0, 0, 0], [0.12, 4.4, 0.05], 0.34, 0.25, 0x6b5b4b, { sides: cut ? 11 : 7, shade: [0.72, 0.92], grain: 'kora' }); tube(b, [0.12, 4.3, 0.05], [0, 8.6, 0], 0.25, 0.12, 0x6b5b4b, { sides: cut ? 9 : 5, shade: [0.92, 0.7], grain: 'kora' });
+  for (const [p, c, r] of [[[0.1, 3.9, 0], [2.3, 7.1, 0.8], 0.17], [[0.1, 4.2, 0], [-2.2, 7.4, -1], 0.17], [[0.1, 4.5, 0.05], [-0.8, 7, 2.2], 0.15], [[0.1, 4.7, 0], [1, 7.2, -2.3], 0.14]]) tube(b, p, c, r, 0.06, 0x6b5b4b, { sides: cut ? 7 : 4, shade: [0.72, 0.62], grain: 'kora' });
+  if (cut) roots(b, 0.36, 0x6b5b4b);
+  canopy(b, LINDEN, { leaves, size, core, cut, sway: 0.008, light: cut ? [0.34, 1.05] : [0.44, 1.14] });
+};
+const LINDEN = [[0, 9, 0, 3.7, 3.2], [2.5, 7.6, 0.8, 2.5, 2.2], [-2.4, 7.9, -1.1, 2.6, 2.3], [0.3, 12, -0.2, 2.7, 2.5], [-0.9, 7.3, 2.4, 2.3, 2], [1, 7.4, -2.5, 2.2, 1.9], [1.5, 10.6, 1.7, 2.1, 1.9], [-1.8, 10.8, 1, 2, 1.9]];
 const poplar = (leaves, size, core, cut) => b => { tube(b, [0, 0, 0], [0, 1.9, 0], 0.2, 0.13, 0x6f5138, { sides: cut ? 8 : 6, grain: 'kora' }); if (cut) roots(b, 0.2, 0x6f5138); canopy(b, POPLAR, { leaves, size, core, cut, light: cut ? [0.45, 1.06] : [0.55, 1.12] }); };
 const birch = (leaves, size, core, cut) => b => {
   tube(b, [0, 0, 0], [0.08, 4.6, 0], 0.15, 0.07, 0xf2efe8, { sides: cut ? 9 : 7, shade: [0.82, 1] }); tube(b, [0.02, 2.3, 0], [0.66, 4.2, 0.28], 0.06, 0.03, 0xe9e5dc, { sides: 5 }); tube(b, [0.02, 2, 0], [-0.6, 3.9, -0.33], 0.06, 0.03, 0xe9e5dc, { sides: 5 });
@@ -354,6 +362,9 @@ const vine = fine => b => {
 const MODELS = {
   'roundTree^': roundTree(430, 0.66, 1, BROAD),
   roundTree: roundTree(370, 0.43, 0),
+  'lipa^': linden(640, 1.3, 1, FINE),
+  lipa: linden(300, 1.05, 0),
+  'lipa~'(b) { b.add(cyl(0.22, 0.32, 5.4, 4, true), 0x6b5b4b, { at: [0, 2.7, 0] }).add(ball(1, 1), 0xffffff, { at: [0, 9.2, 0], scale: [4.5, 5, 4.4], shade: [0.42, 1.12], jitter: 0.21, ...far }); },
   'poplar^': poplar(330, 0.56, 1, FINE),
   poplar: poplar(190, 0.42, 1),
   'birch^': birch(300, 0.48, 1, FINE),

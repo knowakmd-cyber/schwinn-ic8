@@ -1,8 +1,9 @@
 // Przygody: jazdy inne niż zwykła trasa. Tu są tylko ekrany, zasady leżą w osobnych plikach (grupa.js i następne).
 
 import { clamp, clock, count, num } from './util.js';
-import { dialog, options, sheet } from './screens.js';
-import { blaze, gradeColor, h, icon, medal, meter } from './ui.js';
+import { credit, dialog, options, sheet } from './screens.js';
+import { PLACES, placeSpec } from './miejsca.js';
+import { blaze, drawMap, gradeColor, h, icon, medal, meter } from './ui.js';
 import { estimateTime } from './physics.js';
 import { getRoute } from './route.js';
 import { CLIMBS, SCALES, climbById, climbOfMonth, climbSpec, gainOf, logOf, prizeFor, reached, restart, scaleFor, scaleOpen, topOf } from './gory.js';
@@ -16,7 +17,7 @@ const seed = () => Math.random().toString(36).slice(2, 7);
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 
 export function adventures(app) {
-  return sheet(app, 'Przygody', null, h('div.stack.przygody', tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
+  return sheet(app, 'Przygody', null, h('div.stack.przygody', places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
 }
 
 /** Najkrótszy opis tego, co teraz czeka w przygodach, na ekran główny. */
@@ -24,6 +25,15 @@ export function teaser(p, now = new Date()) {
   const t = p.tour;
   if (t && !over(t) && legOpen(t, t.done.length, now)) return `Czeka etap ${t.done.length + 1} z ${LEGS.length}: ${LEGS[t.done.length].name.toLowerCase()}`;
   return 'Wyścig wieloetapowy, tor z przeszkodami, rozjazdy, słynne podjazdy i jazda w grupie';
+}
+
+// ---------- prawdziwe ulice ----------
+function places(app) {
+  return h('section.sec', h('h2', 'Prawdziwe ulice'), Object.entries(PLACES).map(([id, q]) => {
+    const spec = placeSpec(id), route = getRoute(spec), map = h('canvas'), best = app.p.routes[route.key]?.best;
+    requestAnimationFrame(() => { const w = map.clientWidth; if (w) drawMap(map, route, { width: w, height: w * 0.6, small: w < 420 }); });
+    return h('button.miejsce', { onclick: () => app.show('route', spec) }, map, h('span', h('b', q.name), h('small', `${q.city}, pętla ${num(route.length / 1000, 1)} km, ok. ${num(estimateTime(route, app.p.ftp * 0.72, P.bodyOf(app.p)) / 60)} min${best ? `. Twój rekord: ${clock(best)}` : ''}`), h('small', q.about)));
+  }), Object.values(PLACES).map(credit));
 }
 
 // ---------- wyścig wieloetapowy ----------

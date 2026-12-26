@@ -268,6 +268,8 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .stepper output { font: 700 2.4rem/1 var(--head); min-width: 7.5rem; text-align: center; }
 
 /* ---------- przygody ---------- */
+.zrodlo { font-size: .95rem; color: var(--ink-2); } .zrodlo a { color: inherit; } .przygody .sec > .zrodlo { margin: .6rem 0 0; }
+.miejsce { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: center; width: 100%; max-width: 70rem; text-align: left; background: var(--field); border-radius: .35rem; overflow: hidden; } .miejsce canvas { display: block; width: 100%; aspect-ratio: 1 / .6; } .miejsce span { display: grid; gap: .4rem; padding: 1rem 1.3rem; } .miejsce b { font: 700 1.9rem/1.05 var(--head); } .miejsce small { font-size: 1.05rem; color: var(--ink-2); }
 .przygody { gap: 2.4rem; } .przygody .sec > p { margin-bottom: .9rem; } .przygody .cardline { margin: 1rem 0 0; }
 .gory { display: grid; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); gap: 1rem; }
 .gora { position: relative; display: grid; gap: .25rem; background: var(--field); border-radius: .35rem; padding: 0 0 1rem; overflow: hidden; align-content: start; }
@@ -493,6 +495,9 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
   .tools .boost, .tools .kawa { order: 1; } .goal { width: 100%; } .wybor { grid-column: 1 / -1; width: 100%; } .rozdroze .board-live { display: none; } #toasts { top: var(--kom, 10.4rem); }
   .ster i { bottom: 12.6rem; }
 }
+
+/* Mały telefon w poziomie: menu mieści się bez przewijania w bok. */
+@media (orientation: landscape) and (max-width: 760px) { .home { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; } .home .aside { width: auto; justify-self: stretch; min-width: 0; } .top { flex-wrap: wrap; } }
 
 /* ---------- ekran jazdy na innych ekranach ---------- */
 /* W jeździe rem ma własną miarę: na dużym monitorze panele rosną wolniej niż obraz, a na telefonie nie schodzą poniżej czytelnej wielkości. */

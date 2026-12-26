@@ -7,6 +7,7 @@ import { SURFACES, figures, planSectors, planViews } from './plan.js';
 import { OWNER_NAMES, PLACE_NAMES, isCity } from './miasta.js';
 import { SECTIONS, ascent, climbById } from './gory.js';
 import { forkPlan, splitSeed, turned } from './rozjazdy.js';
+import { openPlace } from './miejsca.js';
 
 export const KINDS = {
   plaska: { name: 'Płasko', hint: 'szybko i równo' },
@@ -73,12 +74,24 @@ const DS = 4;       // odstęp próbek w metrach
 const SPREAD = 0.36; // o ile radianów rozchodzi się każda z dróg na rozjeździe
 const PRE = 480;    // droga przed startem
 const POST = 1600;  // droga za metą
+const APART = 40;   // o tyle przed startem stoi meta pętli, żeby dwie bramy nie stały w jednym miejscu
 
 export const routeKey = s => [s.seed, s.kind, s.km, s.biome, s.steep, ...(s.v ? [s.v] : [])].join('~');
 export function specFromKey(key) {
   const [seed, kind, km, biome, steep, v] = key.split('~');
   return { seed, kind, km: Number(km), biome, steep: Number(steep), ...(v ? { v: Number(v) } : {}) };
 }
+
+/** Średnia ruchoma na sumach prefiksowych. */
+const blurs = n => (src, half) => {
+  const sums = new Float64Array(n + 1), out = new Float64Array(n);
+  for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + src[i];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - half), b = Math.min(n - 1, i + half);
+    out[i] = (sums[b + 1] - sums[a]) / (b - a + 1);
+  }
+  return out;
+};
 
 function sections(kind, meters, steep, r) {
   const out = [];
@@ -120,7 +133,8 @@ export class Route {
     // Trasa z rozjazdami ma jedno ziarno niezależnie od wyborów, więc droga przed rozjazdem się nie zmienia.
     const plan = spec.kind === 'rozjazdy' ? forkPlan(spec) : null;
     this.seed = hash(`${plan ? splitSeed(spec.seed).base : spec.seed}/${spec.kind}/${spec.biome}`);
-    this.length = plan ? plan.length : Math.round(spec.km * 1000);
+    this.place = spec.kind === 'okolica' ? openPlace(spec.seed) : null; // prawdziwe miejsce z miejsca.js
+    this.length = plan ? plan.length : this.place ? this.place.length - APART : Math.round(spec.km * 1000);
     this.forks = plan ? plan.forks : [];
     this.biome = spec.biome;
     this.rich = (spec.v ?? 1) >= 2 || !['plaska', 'pagorki', 'gory'].includes(spec.kind);
@@ -130,6 +144,15 @@ export class Route {
 
     this.climb = spec.kind === 'szczyt' ? climbById(spec.seed) : null; // słynny podjazd z gory.js
     if (this.climb) this.name = this.climb.name;
+    if (this.place) this.#realStreets(r); else this.#invent(plan, spec, r);
+
+    const perKm = this.ascent / (this.length / 1000);
+    const score = perKm + (this.length / 1000) * 0.55;
+    this.blaze = BLAZES[score < 11 ? 0 : score < 24 ? 1 : score < 42 ? 2 : 3];
+  }
+
+  /** Trasa wymyślona z ziarna: profil, przebieg, odcinki, zadania i widoki. */
+  #invent(plan, spec, r) {
     const parts = plan ? plan.parts : this.climb ? ascent(this.climb, this.length, spec.steep) : this.rich ? figures(spec.kind, this.length, spec.steep, r, isCity(spec.biome)) : sections(spec.kind, this.length, spec.steep, r);
     this.#buildProfile(parts, spec);
     if (this.rich) this.#windingPath(parts); else this.#buildPath();
@@ -139,10 +162,30 @@ export class Route {
       this.#planTasks(parts, r);
       planViews(this, rng(hash(`${this.key}/widoki`)));
     } else this.#planEvents(r);
+  }
 
-    const perKm = this.ascent / (this.length / 1000);
-    const score = perKm + (this.length / 1000) * 0.55;
-    this.blaze = BLAZES[score < 11 ? 0 : score < 24 ? 1 : score < 42 ? 2 : 3];
+  /** Trasa po prawdziwych ulicach: pętla z mapy, powtórzona przed startem i za metą. */
+  #realStreets(r) {
+    const P = this.place, n = this.n = Math.ceil((PRE + this.length + POST) / DS) + 1, blur = this.blur = blurs(n), p = {};
+    this.name = P.name; this.climbs = [];
+    for (const k of ['X', 'Y', 'Z', 'T', 'G']) this[k] = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const [x, z] = P.on(i * DS - PRE); this.X[i] = x; this.Z[i] = z; this.Y[i] = P.height(x, z); }
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); let t = Math.atan2(this.Z[b] - this.Z[a], this.X[b] - this.X[a]);
+      if (i) t += Math.round((this.T[i - 1] - t) / (2 * Math.PI)) * 2 * Math.PI; // kierunek jest ciągły, więc po pętli różni się o pełny obrót
+      this.T[i] = t;
+    }
+    const soft = blur(blur(this.Y, 6), 5); for (let i = 1; i < n; i++) this.G[i] = (soft[i] - soft[i - 1]) / DS;
+    this.base = blur(this.Y, 60); this.ascent = 0; this.top = 0;
+    for (let i = 0; i < n; i++) { const s = i * DS - PRE; if (s > 0 && s <= this.length) { this.ascent += Math.max(0, this.G[i]) * DS; this.top = Math.max(this.top, this.Y[i]); } }
+    this.ascent = Math.round(this.ascent);
+    this.sprints = P.sprints.map(([s, name]) => { const s0 = Math.round(P.fromMap(s)); return { type: 'sprint', s0, s1: s0 + 200, name }; });
+    const sett = P.streets.map((q, i) => ({ ...q, end: P.streets[i + 1]?.s ?? this.length })).filter(q => q.surface === 3);
+    for (const q of sett) { const last = this.sectors.at(-1); if (last && q.s - last.s1 < 40) last.s1 = q.end; else this.sectors.push({ type: 'bruk', surface: 'bruk', s0: q.s, s1: q.end, name: P.setts[q.name] ?? q.name }); }
+    this.#planTasks([], r);
+    this.scenes = P.scenes.map(([id, a, b]) => ({ id, s0: P.fromMap(a), s1: P.fromMap(b) }));
+    this.sights = P.sights.map(q => { const o = P.near(q.x, q.z, 8), at = this.at(o.s, p); return { len: 20, ...q, s: o.s, side: Math.sign(o.w), y: P.height(q.x, q.z), sin: Math.sin(at.heading), cos: Math.cos(at.heading) }; });
+    this.marks = P.marks.map(([s, name, text]) => ({ s: P.fromMap(s), name, text }));
   }
 
   #buildProfile(parts, spec) {
@@ -160,17 +203,7 @@ export class Route {
       const s = i * DS;
       if (s > PRE && s < PRE + this.length) raw[i] += noise2(s / 170, 3.7, this.seed) * wobble * (Math.abs(raw[i]) > 0.015 ? 1 : 0.35);
     }
-    // Średnia ruchoma na sumach prefiksowych; dwa przejścia dają łagodne wejście w podjazd.
-    const blur = (src, half) => {
-      const sums = new Float64Array(n + 1), out = new Float64Array(n);
-      for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + src[i];
-      for (let i = 0; i < n; i++) {
-        const a = Math.max(0, i - half), b = Math.min(n - 1, i + half);
-        out[i] = (sums[b + 1] - sums[a]) / (b - a + 1);
-      }
-      return out;
-    };
-    this.blur = blur;
+    const blur = this.blur = blurs(n); // dwa przejścia dają łagodne wejście w podjazd
     this.G = this.rich ? blur(blur(raw, 9), 7) : blur(blur(raw, 12), 10); // krótkie ścianki nie mogą się rozmyć
     this.Y = new Float64Array(n);
     let low = Infinity;

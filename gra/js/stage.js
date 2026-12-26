@@ -229,13 +229,18 @@ export class Stage {
     cam.position.copy(this.eye);
     const g = this.world.ground(cam.position.x, cam.position.z, me.s - v.back, GROUND);
     cam.position.y = Math.max(cam.position.y, g.y + 1);
-    cam.lookAt(this.aim);
+    cam.lookAt(this.view === 2 || this.view === 4 ? this.aim : this.#keep(pose));
     if (!this.calm && this.view < 2) this.#glance(me.s);
     cam.rotateZ(-pose.lean * 0.16);
     const rough = this.calm ? 0 : ({ bruk: 0.012, szuter: 0.007, snieg: 0.003 }[me.rough] ?? 0) * Math.min(1, me.v / 8);
     if (rough) { const t = this.time; cam.position.y += (Math.sin(t * 71) + 0.6 * Math.sin(t * 113)) * rough; cam.rotateZ(Math.sin(t * 83) * rough * 0.14); }
     const fov = Math.max(v.fov, wide(cam.aspect)) + clamp((me.v - 6) * 0.75, 0, 9);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 1.5); cam.updateProjectionMatrix(); }
+  }
+  /** Punkt, na który patrzy kamera. Na ostrym skrzyżowaniu spojrzenie zostaje przy kolarzu, żeby nie uciekł za brzeg ekranu. */
+  #keep(pose) {
+    const { aim, eye, camera: cam } = this, ax = aim.x - eye.x, az = aim.z - eye.z, rx = pose.x - eye.x, rz = pose.z - eye.z, off = Math.atan2(rx * az - rz * ax, rx * ax + rz * az), most = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * (cam.aspect < 1 ? 0.09 : 0.2)), free = most * 0.6, e = Math.abs(off); if (e <= free) return aim;
+    const turn = Math.sign(off) * (free + (most - free) * Math.tanh((e - free) / (most - free))) - off, c = Math.cos(turn), s = Math.sin(turn); return S.set(eye.x + ax * c - az * s, aim.y, eye.z + ax * s + az * c);
   }
   /** Łagodne spojrzenie w stronę zabytku, tym wyżej, im jest wyższy. */
   #glance(s) {
