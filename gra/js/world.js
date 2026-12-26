@@ -7,10 +7,11 @@ import { COATS, FAUNA, FOLK, LEAFY, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED
 import { SIGHTS, riverBend } from './plan.js';
 import { LANDMARKS, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
+import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
 import './domy.js';     // a ten domy, skały i duże ozdoby
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, treeMaterial, walkTexture } from './materials.js';
+import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, streetMaterial, treeMaterial, walkTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -23,13 +24,13 @@ const ROAD_STEPS = 64;
 const SEA_Y = -5;
 const ROAD = 3.4;              // połowa szerokości asfaltu
 const STRIP = [[-4.7, -0.62], [-3.8, -0.05], [0, 0.03], [3.8, -0.05], [4.7, -0.62]]; // przekrój drogi: [w bok, w dół]
-const RS = STRIP.length;
+const RS = STRIP.length, TOWN_RS = 7; // w mieście jezdnia sięga krawężnika, a ten przy zatokach parkingowych jest dalej
 const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
 const PI4 = Math.PI / 4;
 const KERB = 0.09;              // o tyle chodnik jest wyżej niż jezdnia
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
-const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {};
+const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {}, DECK = {};
 
 /** Gdzie stoją kibice: od i do ilu metrów względem bramy, i co ile metrów. */
 const CROWD = { meta: [-80, 26, 2.4], start: [-8, 45, 3], premia: [-50, 8, 3], koniec: [-30, 8, 4] };
@@ -51,7 +52,7 @@ export class World {
 
     this.noise = shared.uNoise.value = noiseTexture(); shared.uLeaf.value ??= leafTexture();
     this.mats = {
-      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), walk: roadMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
+      ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), street: streetMaterial(), lane: streetMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), walk: roadMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
       shade: spotMaterial(false), glow: spotMaterial(true),
       checker: new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     };
@@ -69,7 +70,7 @@ export class World {
     this.pool = [];
     this.chunks = new Map(); this.old = new Map(); // old: kawałki poprzedniej drogi, widoczne, dopóki nowa nie jest gotowa
     this.jobs = [];
-    this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); this.slabs = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
+    this.soil = new Map(); this.asphalt = new Map(); this.pave = new Map(); this.slabs = new Map(); this.signs = new Map(); // tekstury krain, rysowane przy pierwszym użyciu
     this.fixed = []; this.movers = []; // mosty i woda; pociągi i auta
     this.radar = radarTexture();
     this.radarMat = new THREE.MeshBasicMaterial({ map: this.radar });
@@ -98,6 +99,8 @@ export class World {
     const q = [];
     for (let r = 0; r < ROAD_STEPS; r++) for (let c = 0; c < RS - 1; c++) { const a = r * RS + c, d = a + RS; q.push(a, a + 1, d, a + 1, d + 1, d); }
     this.roadIndex = new THREE.BufferAttribute(new Uint16Array(q), 1);
+    const u = []; for (let r = 0; r < ROAD_STEPS; r++) for (let c = 0; c < TOWN_RS - 1; c++) { const a = r * TOWN_RS + c, d = a + TOWN_RS; u.push(a, a + 1, d, a + 1, d + 1, d); }
+    this.townIndex = new THREE.BufferAttribute(new Uint16Array(u), 1);
     // Chodnik: po obu stronach krawężnik i płyty, czyli trzy punkty w przekroju.
     const w = [];
     for (let r = 0; r < ROAD_STEPS; r++) for (const c of [0, 1, 3, 4]) { const a = r * 6 + c, d = a + 6; w.push(a, a + 1, d, a + 1, d + 1, d); }
@@ -310,11 +313,11 @@ export class World {
     this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
     this.kinds = new Map();
     // Miasto: odcinki ulicy z własną zabudową, a po ile domów każdego rodzaju zmieści się w kawałku.
-    this.homes = new Map(); this.blocks = [];
+    this.homes = new Map(); this.blocks = []; this.town = null; this.stock = new Map(Object.entries(STOCK[route.biome] ?? {}));
     if (look.city) {
-      let s = route.start; const plan = q => ({ rows: scenes[q]?.rows ?? look.rows, field: scenes[q]?.field });
+      let s = route.start; const plan = q => ({ id: q, rows: scenes[q]?.rows ?? look.rows, field: scenes[q]?.field });
       for (const q of [...route.scenes, { s0: route.end, s1: route.end }]) { if (q.s0 > s) this.blocks.push({ s0: s, s1: q.s0, ...plan('') }); if (q.s1 > q.s0) this.blocks.push({ s0: q.s0, s1: q.s1, ...plan(q.id) }); s = Math.max(s, q.s1); }
-      for (const rows of [look.rows, ...Object.values(scenes).map(q => q.rows ?? [])]) for (const q of rows) for (const kind in q.set) this.homes.set(kind, Math.max(this.homes.get(kind) ?? 0, 2 * Math.ceil(CH / q.w) + 8));
+      for (const rows of [look.rows, ...Object.values(scenes).map(q => q.rows ?? [])]) for (const q of rows) for (const kind in q.set) this.homes.set(kind, Math.max(this.homes.get(kind) ?? 0, 2 * Math.ceil(CH / q.w) + 14));
     }
     for (const props of this.mix.values()) for (const [kind, q] of props) this.kinds.set(kind, Math.max(this.kinds.get(kind) ?? 0, q[1]));
     this.scene.fog.near = fog[0]; this.scene.fog.far = this.seaUniforms.far.value = fog[1];
@@ -343,7 +346,9 @@ export class World {
     if (look.slab && !this.slabs.has(route.biome)) this.slabs.set(route.biome, walkTexture(look));
     if (look.slab) this.mats.walk.map = this.slabs.get(route.biome);
     shared.uNight.value = look.night ? 1 : look.dusk ?? 0;
-    this.mats.road.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
+    if (look.city) { if (!this.signs.has(route.biome)) this.signs.set(route.biome, signsTexture(route.biome)); paintStreets(route.biome, shared.uStreet.value); }
+    shared.uSigns.value = this.signs.get(route.biome) ?? this.noise;
+    this.mats.road.map = this.mats.street.map = this.mats.lane.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
     shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45; shared.uCold.value = route.biome === 'zima' ? 1 : 0;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
     this.mats.shade.uniforms.uInk.value.set(look.shade ?? 0x16240f); this.mats.shade.uniforms.uDark.value = look.night ? 0.35 : 0.5;
@@ -357,12 +362,23 @@ export class World {
     this.labels = new Map(this.markers.filter(m => m.label).map(m => [m.label, paintedMaterial({ map: bannerTexture(m.label, '#d7263d') })]));
     // Przed wysokim zabytkiem zamiast domów jest skwer, żeby było go widać wcześniej.
     this.yards = look.city ? route.sights.filter(q => q.side && LANDMARKS[q.type].at > 20).map(q => ({ side: q.side, s0: q.s - SIGHTS[q.type].size - 62, s1: q.s, x: q.x, z: q.z, size: SIGHTS[q.type].size })) : [];
+    if (look.city) this.town = this.#plan(route);
     this.#makeRivers(look);
     // Bryły powstają za ekranem ładowania, żeby pierwszy wiadukt czy brama nie szarpnęły obrazem.
-    for (const kind of [...this.kinds.keys(), ...this.homes.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
+    for (const kind of [...this.kinds.keys(), ...this.homes.keys(), ...this.stock.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
     for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
     for (const q of route.sights) { if (route.rivers.some(o => o.style === q.type)) continue; const g = structure(q.type, route.biome); if (q.side) { g.computeBoundingBox(); q.tall = g.boundingBox.max.y; } if (MOVING[q.type]) structure(MOVING[q.type]); }
     model('radar');
+  }
+
+  /** Plan ulic omija mosty, zabytki, bramy z kibicami, kamienie z kilometrami i radary. */
+  #plan(route) {
+    const busy = (s, pad, side) => route.rivers.some(q => Math.abs(q.s - s) < q.span + pad)
+      || route.sights.some(q => { const { size = 0 } = SIGHTS[q.type]; return (!q.side || !side || side === q.side) && Math.abs(q.s - s) < Math.max(size, (q.len ?? 24) / 2) + pad; })
+      || (!side && this.yards.some(o => s > o.s0 - pad && s < o.s1 + pad))
+      || this.markers.some(m => (CROWD[m.kind] ? s > m.s + CROWD[m.kind][0] - pad && s < m.s + CROWD[m.kind][1] + pad : side !== -1 && Math.abs(m.s - s) < (pad > 10 ? 12 : 5)))
+      || (side !== -1 && route.events.some(q => q.type === 'radar' && Math.abs(q.s1 - s) < (pad > 10 ? 12 : 5)));
+    return new Town(route, this.blocks, { probe: (x, z, s) => this.ground(x, z, s, {}), busy });
   }
 
   // ---------- rozjazdy ----------
@@ -468,7 +484,7 @@ export class World {
     const g = look.ground, seed = R.seed;
     out.farm = 0; out.river = 1e3;
     // Pod drogą grunt jest niżej, żeby nie przebijał asfaltu. W mieście podnosi się od razu za krawężnikiem.
-    let y = roadY - 0.5 * (1 - (look.city ? smooth(ROAD, ROAD + 1, d) : smooth(ROAD + 0.2, ROAD + 3, d))) - 0.05;
+    let y = roadY - 0.5 * (1 - (look.city ? smooth(5.6, 7.2, d) : smooth(ROAD + 0.2, ROAD + 3, d))) - 0.05;
     const wide = smooth(16, 170, d);
     if (d > 6) {
       const base = lerp(roadY, R.baseAt(s), wide);
@@ -492,6 +508,8 @@ export class World {
     }
     // Zabytek stoi na płaskim placu na wysokości drogi.
     if (look.city && d > 5) for (const q of R.sights) if (q.side) { const { size } = SIGHTS[q.type], e = Math.hypot(x - q.x, z - q.z); if (e < size + 18) y = lerp(y, q.y, (1 - smooth(size, size + 18, e)) * smooth(5, 13, d)); }
+    // Boczna ulica biegnie po równym, a teren jest tuż pod nią.
+    if (this.town && d > 8 && d < 90) { const q = this.town.near(s); if (q && q.reach[side]) { const e = Math.abs(q.s - s), half = q.gap / 2; if (e < half + 9) y = lerp(y, roadY - 0.17, smooth(q.front.at, q.front.at + 3, d) * (1 - smooth(q.reach[side] + 4, q.reach[side] + 22, d)) * (1 - smooth(half + 1, half + 9, e))); } }
     for (const q of R.rivers) {
       const ex = x - q.x, ez = z - q.z;
       if (Math.abs(ex) > 330) continue;
@@ -545,10 +563,10 @@ export class World {
     for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['farm', 1]]) ground.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROWS + 1) * NC * size), size));
     ground.setIndex(this.groundIndex);
     const road = new THREE.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1]]) road.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROAD_STEPS + 1) * RS * size), size));
-    road.setIndex(this.roadIndex);
+    const { city } = this.look; for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1], ...(city ? [['street', 2], ['plan', 2]] : [])]) road.setAttribute(name, new THREE.BufferAttribute(new Float32Array((ROAD_STEPS + 1) * (city ? TOWN_RS : RS) * size), size));
+    road.setIndex(city ? this.townIndex : this.roadIndex);
     const group = new THREE.Group();
-    const land = new THREE.Mesh(ground, this.mats.ground), way = new THREE.Mesh(road, this.mats.road);
+    const land = new THREE.Mesh(ground, this.mats.ground), way = new THREE.Mesh(road, city ? this.mats.street : this.mats.road);
     land.receiveShadow = way.receiveShadow = true;
     ground.boundingSphere = new THREE.Sphere(); road.boundingSphere = new THREE.Sphere();
     group.add(land, way);
@@ -559,7 +577,7 @@ export class World {
       g.setIndex(this.walkIndex); g.boundingSphere = new THREE.Sphere(); walk = new THREE.Mesh(g, this.mats.walk); walk.receiveShadow = true; group.add(walk);
     }
     const inst = {};
-    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
+    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ...this.stock, ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
     for (const [kind, max] of list) {
       const m = new THREE.InstancedMesh(model(kind), GRASSY.has(kind) ? this.mats.grass : this.mats.prop, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -605,7 +623,7 @@ export class World {
     this.jobs.push(
       { ch, index, run: () => this.#heights(ch, 0, half) }, { ch, index, run: () => this.#heights(ch, half, ROWS + 3) },
       { ch, index, run: () => this.#land(ch) }, { ch, index, run: () => this.#road(ch) },
-      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) }, ...(this.look.city ? [{ ch, index, run: () => { this.#walk(ch); this.#rows(ch); } }] : []),
+      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) }, ...(this.look.city ? [{ ch, index, run: () => { this.#walk(ch); this.#rows(ch); } }, { ch, index, run: () => this.#traffic(ch) }] : []),
       { ch, index, run: () => { this.#extras(ch); ch.ready = true; ch.group.visible = !(this.old.size && index >= this.edge); } },
     );
   }
@@ -644,6 +662,7 @@ export class World {
     ch.midY = H[Math.floor((ROWS + 3) / 2) * NC + HALF.length - 1];
   }
   #road(ch) {
+    if (this.look.city) return this.#street(ch);
     const { route } = this, { position, normal, uv, pave } = ch.way.geometry.attributes;
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {};
     for (let i = 0; i <= ROAD_STEPS; i++) {
@@ -661,15 +680,35 @@ export class World {
     ch.way.geometry.boundingSphere.set(tmpP.set(CH / 2, ch.midY, 0), 130);
   }
 
+  /** Jezdnia w mieście. Każdy odcinek zna rodzaj swojej ulicy i najbliższe skrzyżowanie, więc pasy i linie rysuje shader. */
+  #street(ch) {
+    const { route, town } = this, A = ch.way.geometry.attributes, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {}, zero = Math.floor(a / 480) * 480;
+    for (let i = 0; i <= ROAD_STEPS; i++) {
+      const s = lerp(a, b, i / ROAD_STEPS), mid = s - (b - a) / ROAD_STEPS / 2, near = town.near(mid), { code } = town.block(mid), L = town.kerb(s, -1), P = town.kerb(s, 1), rough = route.climb ? -clamp((route.at(s, p).grade - 0.02) / 0.12, 0, 1) : route.sectorAt(s) ? 1 : 0;
+      route.at(s, p); const nx = -Math.sin(p.heading), nz = Math.cos(p.heading);
+      [[-L - 0.9, -0.62], [-L, -0.055], [-2.6, -0.02], [0, 0.03], [2.6, -0.02], [P, -0.055], [P + 0.9, -0.62]].forEach(([w, dy], c) => {
+        const k = i * TOWN_RS + c; A.position.setXYZ(k, p.x + nx * w - ch.ox, p.y + dy, p.z + nz * w - ch.oz); A.normal.setXYZ(k, -p.grade * Math.cos(p.heading), 1, -p.grade * Math.sin(p.heading));
+        A.uv.setXY(k, (w + 4) / 8, s / 12); A.pave.setX(k, rough); A.street.setXY(k, w, s - zero); A.plan.setXY(k, near && Math.abs(near.s - mid) < 60 ? near.s - zero : -1e4, code + (near?.tram && Math.abs(near.s - mid) < 6 ? 8 : 0));
+      });
+    }
+    for (const q of Object.values(A)) q.needsUpdate = true;
+    ch.way.geometry.boundingSphere.set(tmpP.set(CH / 2, ch.midY, 0), 130);
+  }
+
   /** Szerokość chodnika: przy ciągłej zabudowie sięga fasad, w parku to wąska ścieżka. */
   #pavement(s) { const q = this.blocks.find(o => s >= o.s0 && s < o.s1) ?? this.blocks.at(-1), at = q?.rows[0]?.at ?? 99; return at < 20 ? at + 0.8 : 7.4; }
   #walk(ch) {
-    const { route } = this, { position, normal, uv } = ch.walk.geometry.attributes, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {};
+    const { route, town } = this, { position, normal, uv } = ch.walk.geometry.attributes, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), p = {}, S = Array.from({ length: ROAD_STEPS + 1 }, (_, i) => lerp(a, b, i / ROAD_STEPS)), gap = { 1: new Set(), [-1]: new Set() };
+    // Przy wylocie bocznej ulicy dwa rzędy punktów stoją w tym samym miejscu, więc krawędź chodnika jest prosta.
+    for (const o of town.cross) if (o.s > a && o.s < b) {
+      const row = e => clamp(Math.floor(((o.s + e * o.half - a) / (b - a)) * ROAD_STEPS), 1, ROAD_STEPS - 2), i0 = row(-1), i1 = row(1);
+      S[i0] = S[i0 + 1] = o.s - o.half; S[i1] = S[i1 + 1] = o.s + o.half; for (const side of [-1, 1]) if (o.reach[side]) for (let i = i0 + 1; i <= i1; i++) gap[side].add(i);
+    }
     for (let i = 0; i <= ROAD_STEPS; i++) {
-      const s = lerp(a, b, i / ROAD_STEPS), wide = this.#pavement(s), open = route.rivers.some(q => Math.abs(q.s - s) < q.span + 2.5); // na moście chodnika nie ma
+      const s = S[i], wide = this.#pavement(s), river = route.rivers.some(q => Math.abs(q.s - s) < q.span + 2.5), L = town.kerb(s, -1), P = town.kerb(s, 1); // na moście chodnika nie ma
       route.at(s, p); const nx = -Math.sin(p.heading), nz = Math.cos(p.heading);
-      [[-wide, KERB], [-ROAD - 0.42, KERB], [-ROAD - 0.4, -0.2], [ROAD + 0.4, -0.2], [ROAD + 0.42, KERB], [wide, KERB]].forEach(([w, dy], c) => {
-        const k = i * 6 + c, v = open ? Math.sign(w) * (ROAD + 0.9) : w, dist = Math.abs(v) - ROAD - 0.4; position.setXYZ(k, p.x + nx * v - ch.ox, p.y + (open ? -1.2 : dy), p.z + nz * v - ch.oz);
+      [[-Math.max(wide, L + 1.2), KERB], [-L - 0.02, KERB], [-L, -0.2], [P, -0.2], [P + 0.02, KERB], [Math.max(wide, P + 1.2), KERB]].forEach(([w, dy], c) => {
+        const open = river || gap[Math.sign(w)].has(i), k = i * 6 + c, v = open ? Math.sign(w) * (ROAD + 0.9) : w, dist = Math.abs(v) - (w < 0 ? L : P); position.setXYZ(k, p.x + nx * v - ch.ox, p.y + (open ? -1.2 : dy), p.z + nz * v - ch.oz);
         normal.setXYZ(k, -p.grade * Math.cos(p.heading), 1, -p.grade * Math.sin(p.heading)); uv.setXY(k, dist / 8, s / 12);
       });
     }
@@ -686,6 +725,7 @@ export class World {
         const s = plot.s0 + (k + 0.5) * w, bend = (route.at(s + w / 2, p).heading - route.at(s - w / 2, p).heading) / w; route.at(s, p);
         const nx = -Math.sin(p.heading) * side, nz = Math.cos(p.heading) * side, x = p.x + nx * q.at, z = p.z + nz * q.at; if (x < ch.ox || x >= ch.ox + CH) continue;
         const r = rng(hash(`${route.seed}/${Math.round(plot.s0)}/${order}/${side}/${k}`)); if (r() < q.skip) continue;
+        const o = this.town.near(s); if (o?.reach[side] && Math.abs(o.s - s) < (order ? w / 2 + (o.back?.w ?? 14) / 2 : w * 0.6)) continue; // tędy biegnie boczna ulica
         const bx = x + nx * 6, bz = z + nz * 6;
         if (route.rivers.some(o => Math.abs(o.s - s) < o.span + w / 2 + 6)) continue;
         if (route.sights.some(o => { const { size } = SIGHTS[o.type]; return o.side ? Math.hypot(bx - o.x, bz - o.z) < size + w * 0.5 + 3 : size && Math.abs(o.s - s) < size + w / 2; })) continue;
@@ -702,7 +742,31 @@ export class World {
         m.setMatrixAt(i, tmpM); c1.set(r.pick(tints)); m.instanceColor.setXYZ(i, c1.r * tone, c1.g * tone, c1.b * tone); count[kind]++;
       }
     }
+    // Przy bocznej ulicy domy stoją bokiem do głównej, a na jej końcu jeden zamyka widok.
+    for (const o of this.town.cross) if (o.x >= ch.ox && o.x < ch.ox + CH) for (const side of [-1, 1]) {
+      if (!o.reach[side]) continue; const r = rng(o.seed + side), { front, back } = o, room = (back?.at ?? 64) - front.at - 13.2, n = front.w < 20 ? Math.floor(room / (front.w * 0.92)) : 0, cos = Math.cos(o.h), sin = Math.sin(o.h);
+      const house = (set, w, t, dx, dz, wide) => {
+        const list = Object.entries(set); let pick = r() * list.reduce((sum, [, v]) => sum + v, 0), kind = null; for (const [id, v] of list) { kind = id; if ((pick -= v) < 0) break; }
+        const m = ch.inst[kind], i = count[kind], x = o.x + cos * t - sin * w, z = o.z + sin * t + cos * w; if (!m || i >= m.userData.max || this.ground(x + dx * 6, z + dz * 6, o.s, g).river < 13) return;
+        const [lo, hi] = TALL[kind] ?? [0.96, 1.05], tints = look.tint[kind] ?? look.tint.wiezowiec ?? [0xffffff], tone = 0.94 + r() * 0.1;
+        tmpM.compose(tmpP.set(x - ch.ox, route.at(o.s + t, p).y - 0.06, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, Math.atan2(dx, dz), 0)), tmpS.set(wide, lerp(lo, hi, r()), 1)); m.setMatrixAt(i, tmpM); c1.set(r.pick(tints)); m.instanceColor.setXYZ(i, c1.r * tone, c1.g * tone, c1.b * tone); count[kind]++;
+      };
+      for (let k = 0; k < n; k++) for (const e of [-1, 1]) house(front.set, side * (front.at + 13 + (k + 0.5) * (room / n)), e * o.gap / 2, cos * e, sin * e, clamp(room / n / front.w, 0.8, 1.3));
+      if (back) house(back.set, side * back.at, 0, -sin * side, cos * side, 1);
+    }
     for (const kind in count) this.#seal(ch, kind, count[kind]);
+  }
+  /** Zaparkowane auta, przystanki i skrzyżowania. */
+  #traffic(ch) {
+    const { route, town } = this, count = {}, p = {}, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH);
+    const put = (kind, x, y, z, yaw, tint) => {
+      const m = ch.inst[kind], n = count[kind] ??= 0; if (n >= m.userData.max) return; SLOPE.x = p.grade * Math.cos(p.heading); SLOPE.z = p.grade * Math.sin(p.heading);
+      tmpM.compose(tmpP.set(x - ch.ox, y, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, yaw, 0)), tmpS.set(1, 1, 1)); m.setMatrixAt(n, isVehicle.has(kind) ? this.#lean(tmpM) : tmpM); c1.set(tint); m.instanceColor.setXYZ(n, c1.r, c1.g, c1.b); count[kind]++;
+      if (SPOT[kind]) this.#shade(ch, kind, x, y, z, 1);
+    };
+    town.furnish(route.seed, a, b, (kind, s, w, turn, tint, walk) => { route.at(s, p); const x = p.x - Math.sin(p.heading) * w; if (x >= ch.ox && x < ch.ox + CH) put(kind, x, p.y + (walk ? KERB : -0.05), p.z + Math.cos(p.heading) * w, -p.heading + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
+    for (const o of town.cross) if (o.x >= ch.ox && o.x < ch.ox + CH) town.corner(o, (kind, t, w, turn, tint, walk) => { route.at(o.s + t, p); put(kind, o.x + Math.cos(o.h) * t - Math.sin(o.h) * w, p.y + (walk ? KERB : -0.01), o.z + Math.sin(o.h) * t + Math.cos(o.h) * w, -o.h + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
+    for (const kind of this.stock.keys()) this.#seal(ch, kind, count[kind] ?? 0);
   }
 
   /** Wysokość narysowanej siatki terenu w danym punkcie, żeby nic nie lewitowało ani się nie zapadało. */
@@ -718,10 +782,19 @@ export class World {
     SLOPE.x = (y1 - y0 - SLOPE.z * (lerp(I[(r + 1) * NC + lo].z, I[(r + 1) * NC + hi].z, u) - lerp(I[r * NC + lo].z, I[r * NC + hi].z, u))) / (CH / ROWS);
     return lerp(y0, y1, t) + (this.look.city ? KERB : 0);
   }
+  /** Wysokość chodnika albo wylotu bocznej ulicy s metrów od startu i w metrów w bok. Teren jest pod nimi obniżony, więc sam nie wystarczy. */
+  #deck(s, w) {
+    const { town, route } = this; if (!town) return undefined;
+    const a = Math.abs(w), kerb = town.kerb(s, w); if (a < kerb || a > Math.max(this.#pavement(s), kerb + 1.2) || route.rivers.some(q => Math.abs(q.s - s) < q.span + 2.5)) return undefined;
+    const p = route.at(s, DECK); SLOPE.x = p.grade * Math.cos(p.heading); SLOPE.z = p.grade * Math.sin(p.heading);
+    return p.y + (town.opening(s, w, 0) ? -0.01 : KERB);
+  }
+  /** To samo dla rzeczy odsuniętej o d metrów w poprzek siatki, a nie w poprzek drogi. */
+  #floor(ch, x, z, s, p, w) { return this.#deck(s + w * Math.tan(p.heading), w) ?? this.#surface(ch, x, z); }
   /** Miejsce na ziemi: s metrów od startu i w metrów w bok od osi drogi. Dla zwierząt, które się ruszają. */
   foot(s, w, out) {
     const p = this.route.at(s, out), x = p.x - Math.sin(p.heading) * w, z = p.z + Math.cos(p.heading) * w, a = Math.abs(w), road = p.y - (a < 3.8 ? 0.01 : 0.05 + (a - 3.8) * 0.63);
-    if (a > 3.7) { const ch = this.chunks.get(Math.floor(x / CH)), y = ch?.ready ? this.#surface(ch, x, z) : this.ground(x, z, s, FOOT).y; p.y = a < 4.7 ? Math.max(road, y) : y; } else p.y = road;
+    if (this.town && a > 3.7 && a < this.town.kerb(s, w)) p.y -= 0.05; else if (a > 3.7) { const ch = this.chunks.get(Math.floor(x / CH)), y = this.#deck(s, w) ?? (ch?.ready ? this.#surface(ch, x, z) : this.ground(x, z, s, FOOT).y); p.y = a < 4.7 ? Math.max(road, y) : y; } else p.y = road;
     p.x = x; p.z = z;
     return p;
   }
@@ -801,6 +874,7 @@ export class World {
         if (look.sea && kind === 'lighthouse') side = -1;
         const s = route.sAtX(x); route.at(s, p);
         if (d < 15 && !SMALL.has(kind) && !look.lamps?.[kind] && this.#cheered(s)) continue; // tu stoją kibice
+        if (this.town) { if (this.town.opening(s, side, SMALL.has(kind) ? 0.7 : 1.9)) continue; if (d < 6.6) d += this.town.kerb(s, side) - EDGE; } // przy zatoce chodnik zaczyna się dalej
         if (route.sights.length && !SMALL.has(kind) && this.#built(p.x, p.z + d * side / Math.cos(p.heading), s, d)) continue;
         // Odsuwamy w poprzek siatki, nie w poprzek drogi, żeby rzecz została w swoim kawałku terenu.
         const turn = 1 / Math.cos(p.heading), wx = p.x, wz = p.z + d * side * turn;
@@ -810,7 +884,7 @@ export class World {
         if (g.arm < Math.max(near * 0.93, 5)) continue; // na bocznej drodze nic nie rośnie
         if (!SMALL.has(kind) && this.#wedge(wx, wz, s, p.z)) continue; // przed drogowskazem nic go nie zasłania
         if (g.d < near * 0.93) continue; // droga zakręca i jest tu bliżej, niż się wydaje
-        const top = this.#surface(ch, wx, wz);
+        const top = this.#floor(ch, wx, wz, s, p, d * side);
         if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) continue; // na stromym nasypie kępa lasu wisiałaby w powietrzu
         let y = top - 0.05;
         if (row && look.city && Math.abs(p.grade) > 0.09) y -= 0.1;
@@ -875,8 +949,9 @@ export class World {
   #extras(ch) {
     const { route } = this, r = rng(ch.index * 31 + route.seed), p = {};
     const fans = Object.fromEntries(Object.keys(FANS).map(kind => [kind, 0]));
-    const stand = (d, side) => {
-      const x = p.x, z = p.z + (d * side) / Math.cos(p.heading), who = r.pick(CROWDERS), y = this.#surface(ch, x, z);
+    const stand = (d, side, s) => {
+      if (this.town) { if (this.town.opening(s, side)) return; d += this.town.kerb(s, side) - EDGE; }
+      const x = p.x, z = p.z + (d * side) / Math.cos(p.heading), who = r.pick(CROWDERS), y = this.#floor(ch, x, z, s, p, d * side);
       if (this.#put(ch, who, fans[who], x, y, z, -p.heading + (side < 0 ? Math.PI : 0) + (r() - 0.5) * 0.9, 0.96 + r() * 0.12, r.pick(SHIRTS), r)) fans[who]++;
     };
     const crowd = (s0, s1, every) => {
@@ -884,7 +959,7 @@ export class World {
         if (r() < 0.25) continue;
         route.at(s, p);
         if (p.x < ch.ox || p.x >= ch.ox + CH) continue;
-        stand(ROAD + 0.8 + r() * 1.2, side);
+        stand(ROAD + 0.8 + r() * 1.2, side, s);
       }
     };
     // We wsi i w mieście małe grupki stoją przy drodze także między bramami.
@@ -893,8 +968,8 @@ export class World {
       if (this.#cheered(s) || route.rivers.some(q => Math.abs(q.s - s) < q.span + 14) || route.sights.some(q => Math.abs(q.s - s) < (q.len ?? 30) / 2 + 10)) continue;
       const side = r() < 0.5 ? -1 : 1, n = r.int(2, 4);
       route.at(s, p);
-      if (Math.abs(this.#surface(ch, p.x, p.z + (5.4 * side) / Math.cos(p.heading)) - p.y) > 1.1) continue; // skarpa
-      for (let i = 0; i < n; i++) { route.at(s + i * r.range(0.8, 1.3), p); if (p.x < ch.ox + CH) stand(ROAD + 1.5 + r() * 0.9, side); }
+      if (Math.abs(this.#floor(ch, p.x, p.z + (5.4 * side) / Math.cos(p.heading), s, p, 5.4 * side) - p.y) > 1.1) continue; // skarpa
+      for (let i = 0; i < n; i++) { const at = s + i * r.range(0.8, 1.3); route.at(at, p); if (p.x < ch.ox + CH) stand(ROAD + 1.5 + r() * 0.9, side, at); }
     }
     for (const m of this.markers) {
       const wide = m.kind === 'km' ? 0 : 45;
@@ -905,6 +980,10 @@ export class World {
     }
     for (const q of route.sights) if (q.x >= ch.ox && q.x < ch.ox + CH) ch.extras.push(...this.#sight(ch, q));
     for (const q of route.events) if (q.type === 'radar') { route.at(q.s1, p); if (p.x >= ch.ox && p.x < ch.ox + CH) ch.extras.push(this.#radarPost(ch, p)); }
+    for (const o of this.town?.cross ?? []) if (o.x >= ch.ox && o.x < ch.ox + CH) {
+      const { way, walk } = crossRoad(o, { wide: this.#pavement(o.s), cobble: this.town.T.streets[o.street].cobble, height: t => route.at(o.s + t, p).y });
+      for (const [g, mat] of [[way, this.mats.lane], [walk, this.mats.walk]]) { const m = new THREE.Mesh(g, mat); m.position.set(o.x - ch.ox, 0, o.z - ch.oz); m.receiveShadow = true; m.userData.own = true; ch.extras.push(m); }
+    }
     for (const who in fans) this.#seal(ch, who, fans[who]);
     this.#seal(ch, 'shade', ch.spots); if (ch.inst.glow) this.#seal(ch, 'glow', ch.lamps);
     for (const e of ch.extras) ch.group.add(e);
@@ -1048,12 +1127,15 @@ export class World {
         const m = ch.inst[kind], d = Math.abs(dist);
         if (kind === 'shade' || kind === 'glow') { m.visible = m.count > 0 && d < 420; continue; }
         if (SMALL.has(kind)) m.visible = m.count > 0 && d < (kind === 'post' || kind === 'fence' || kind === 'rail' || kind === 'bend' ? 330 : 165) * this.view;
-        else {
-          const level = d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close ? 0 : 1, g = modelFor(kind, level);
+        else if (this.stock.has(kind)) {
+          // Z bliska pełny model, dalej prostszy, a za rogiem nic, bo i tak zasłaniają go domy.
+          m.visible = m.count > 0 && d < (kind === 'tramwaj' || kind === 'autobus' ? 420 : 270) * this.view; const g = modelFor(kind, d > 150 || !this.detail ? 2 : this.detail > 1 && d < 72 ? 0 : 1); if (m.geometry !== g) m.geometry = g;
+        } else {
+          const level = d > (this.detail ? 230 * this.view : 110) ? 2 : this.detail > 1 && d < this.close * (this.homes.has(kind) ? 0.7 : 1) ? 0 : 1, g = modelFor(kind, level);
           if (m.geometry !== g) { m.geometry = g; m.material = level === 0 && LEAFY.has(kind) ? this.mats.tree : this.mats.prop; }
         }
         if (kind in FANS || FAUNA.has(kind)) { m.visible = m.count > 0 && d < (kind in FANS ? 420 : 340); const g = modelFor(kind, d > 150 ? 2 : this.detail > 1 && d < 64 ? 0 : 1); if (m.geometry !== g) m.geometry = g; }
-        m.castShadow = this.shadows && SHADOW.has(kind) && d < 48 + this.reach * 1.6;
+        m.castShadow = this.shadows && SHADOW.has(kind) && d < (this.stock.has(kind) || SMALL.has(kind) ? 60 + this.reach : 48 + this.reach * 1.6);
       }
     }
   }

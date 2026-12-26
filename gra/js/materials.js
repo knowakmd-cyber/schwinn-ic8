@@ -21,6 +21,8 @@ export const shared = {
   uCold: { value: 0 },                              // zima: długie rękawy, nogawki i czapki
   uNight: { value: 0 },                             // miasto po zmroku: ile okien, latarni i iluminacji świeci
   uGrade: { value: new THREE.Vector3(1.0, 0.24, 0.4) }, // nasycenie, kontrast, przyciemnione rogi
+  uSigns: { value: null },                         // atlas szyldów, plakatów i tablic (ulice.js)
+  uStreet: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, // rodzaje ulic w mieście: pasy, tory, drogi rowerowe
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
 
@@ -66,7 +68,7 @@ const TONES = {
  * Faktury modeli liczone w metrach z atrybutu surf: (wzdłuż, w górę, rodzaj). Zmieniają kolor i załamują światło.
  * Dzięki nim ściana z kilku trójkątów ma dachówki, deski i cegły. Znikają, gdy są mniejsze niż piksel.
  */
-export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, okna: 12, biuro: 13, szklo: 14, witryna: 15, lisc: 20 };
+export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, okna: 12, biuro: 13, szklo: 14, witryna: 15, lisc: 20, cegla: 21, ciosy: 22, szyld: 23, plakat: 24, napis: 25, nazwa: 26 };
 const SURFACE = `
   varying vec3 vSurf; uniform float uGrain; float bump = 0.0, dot1 = 1.0;
   float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -102,34 +104,103 @@ const SURFACE = `
     near *= uGrain; bump *= near; return mix(1.0, k, near);
   }
   uniform float uNight; vec3 lit = vec3(0.0); float glassy = 0.0;
-  /** Fasada: surf liczy kolumny okien i piętra. Z bliska widać ramy i szyby, z daleka zostaje ich średni kolor, a po zmroku część okien świeci. */
+  /** Fasada: surf liczy kolumny okien i piętra. Z bliska widać cegły, ramy, parapety i zasłony, z daleka zostaje ich średni kolor, a po zmroku część okien świeci. */
   void facade(inout vec3 c, vec2 q, float kind, vec2 gx, vec2 gy) {
-    vec2 id = floor(q), f = q - id, aa = max(abs(gx) + abs(gy), vec2(0.0005)), size = kind < 12.5 ? vec2(0.2, 0.31) : kind < 13.5 ? vec2(0.4, 0.27) : vec2(0.475, 0.46), d = abs(f - 0.5);
-    float a = rnd(id), b = rnd(id + 41.7), faint = smoothstep(0.3, 0.8, max(aa.x, aa.y)), fine = smoothstep(0.09, 0.025, aa.x);
+    bool home = kind < 12.5 || kind > 20.5, office = kind > 12.5 && kind < 13.5, shop = kind > 14.5 && kind < 15.5;
+    vec2 id = floor(q), f = q - id, aa = max(abs(gx) + abs(gy), vec2(0.0005)), size = home ? vec2(0.2, 0.31) : office ? vec2(0.4, 0.27) : vec2(0.475, 0.46), d = abs(f - 0.5);
+    float a = rnd(id), b = rnd(id + 41.7), e2 = rnd(id + 7.7), faint = smoothstep(0.3, 0.8, max(aa.x, aa.y)), fine = smoothstep(0.09, 0.025, aa.x), under = 0.5 - size.y - f.y, dx = f.x - 0.5;
     vec2 e = clamp((size - d) / aa + 0.5, 0.0, 1.0), o = clamp((size + vec2(0.055, 0.035) - d) / aa + 0.5, 0.0, 1.0);
     float win = mix(e.x * e.y, 4.0 * size.x * size.y, faint);
-    if (kind < 12.5) {
-      c *= 1.0 - 0.13 * fine * smoothstep(0.06, 0.0, abs(fract(f.y * 6.0) - 0.5)) ;
+    if (home) {
+      // Mur: tynk w pasach, cegły w wiązaniu albo kamienne ciosy.
+      if (kind > 20.5) {
+        vec2 grid = kind < 21.5 ? vec2(11.0, 38.0) : vec2(2.5, 6.0), k = q * grid; float row = floor(k.y); k.x += 0.5 * mod(row, 2.0);
+        vec2 g = abs(fract(k) - 0.5), w = aa * grid, edge = clamp((g - 0.5 + (kind < 21.5 ? vec2(0.05, 0.11) : vec2(0.018, 0.03))) / w + 0.5, 0.0, 1.0); float near = smoothstep(0.9, 0.3, w.y), tone = rnd(vec2(floor(k.x), row));
+        c *= mix(1.0, kind < 21.5 ? 0.76 + 0.42 * tone : 0.93 + 0.12 * tone, near); c = mix(c, kind < 21.5 ? c * 0.6 + 0.13 : c * 0.66, max(edge.x, edge.y) * near);
+      } else c *= 1.0 - 0.11 * fine * smoothstep(0.06, 0.0, abs(fract(f.y * 6.0) - 0.5));
+      c *= 0.93 + 0.1 * texture2DGradEXT(uNoise, q * vec2(0.11, 0.05), gx * 0.11, gy * 0.05).r;
+      float wide = clamp((size.x + 0.075 - d.x) / aa.x + 0.5, 0.0, 1.0) * (1.0 - faint);
+      c *= 1.0 - 0.34 * wide * smoothstep(0.035, 0.045, under) * smoothstep(0.1, 0.05, under); // cień pod parapetem
       c = mix(c, vec3(0.78, 0.75, 0.68), (o.x * o.y - e.x * e.y) * (1.0 - faint) * 0.8);
+      c = mix(c, vec3(0.84, 0.81, 0.74), wide * clamp((0.022 - abs(under - 0.022)) / aa.y + 0.5, 0.0, 1.0));
       win *= 1.0 - fine * max(smoothstep(0.022, 0.012, d.x), smoothstep(0.016, 0.008, abs(f.y - 0.62)));
-    } else if (kind < 13.5) win *= 1.0 - fine * 0.8 * smoothstep(0.02, 0.01, d.x);
-    vec3 glass = mix(vec3(0.03, 0.042, 0.055), uSkyTint * (0.34 + 0.22 * a), (kind > 13.5 ? 0.45 : 0.2) + 0.32 * f.y);
-    if (kind < 12.5) glass = mix(glass, vec3(0.42, 0.38, 0.3), step(b, 0.34) * smoothstep(0.35, 0.6, f.y) * 0.7);
-    glass *= 1.0 - 0.45 * smoothstep(size.y - 0.13, size.y, f.y - 0.5);
-    // Na wystawie sklepowej stoją kolorowe rzeczy różnej wysokości.
-    float item = 0.0; vec3 thing = vec3(0.0);
-    if (kind > 14.5) {
-      vec2 k = vec2(floor(f.x * 4.0) + id.x * 4.0, id.y + 9.0); float h = rnd(k), t = rnd(k + 5.3), u = abs(fract(f.x * 4.0) - 0.5) - 0.14 - 0.24 * t, top = f.y - 0.12 - 0.42 * h;
-      item = smoothstep(0.03, 0.0, t > 0.5 ? max(u, top) : length(max(vec2(u, top + 0.1) * vec2(1.0, 1.6), 0.0)) - 0.08) * step(0.22, h) * (1.0 - faint);
-      thing = mix(vec3(0.42, 0.25, 0.15), 0.5 + 0.42 * cos(6.283 * (t * 3.0 + vec3(0.0, 0.33, 0.67))), 0.5) * (0.55 + 0.5 * h); glass = mix(glass, thing * 0.3, item * 0.85);
+    } else if (office) {
+      c *= 1.0 - 0.12 * fine * max(smoothstep(0.03, 0.0, abs(fract(f.y * 8.0) - 0.5)), smoothstep(0.03, 0.0, abs(fract(f.x * 5.0) - 0.5)));
+      win *= 1.0 - fine * 0.8 * smoothstep(0.02, 0.01, d.x);
     }
-    c = mix(c, glass, win); glassy = win * (kind > 13.5 ? 1.0 : 0.5);
+    vec3 glass = mix(vec3(0.03, 0.042, 0.055), uSkyTint * (0.34 + 0.22 * a), (home || office ? 0.2 : 0.45) + 0.32 * f.y);
+    if (home) {
+      vec3 cloth = mix(vec3(0.46, 0.42, 0.34), vec3(0.5, 0.47, 0.43), a);
+      glass = mix(glass, cloth, step(b, 0.3) * smoothstep(0.35, 0.6, f.y) * 0.7);
+      glass = mix(glass, cloth * 0.9, step(e2, 0.55) * smoothstep(0.52, 0.66, d.x / size.x) * (0.75 + 0.25 * sin(d.x * 160.0)) * (1.0 - faint) * 0.75);
+    } else if (office) glass = mix(glass, vec3(0.5, 0.5, 0.47) * (0.82 + 0.18 * step(0.5, fract(f.y * 26.0))), step(0.77 - 0.5 * e2 * e2, f.y) * 0.6 * (1.0 - faint));
+    else if (!shop) glass *= mix(1.0, 0.5 + 0.2 * b, smoothstep(0.24, 0.21, f.y) * (1.0 - faint)) * (0.86 + 0.28 * e2);
+    glass *= 1.0 - 0.45 * smoothstep(size.y - 0.13, size.y, f.y - 0.5); glass *= 1.0 - 0.4 * smoothstep(size.x - 0.05, size.x, dx) * (1.0 - faint); // okno siedzi w grubym murze
+    // Sklep: regały z towarem w głębi, lampy pod sufitem i odbicie nieba w szybie.
+    float item = 0.0, ceil2 = 0.0; vec3 thing = vec3(0.0), room = vec3(0.0);
+    if (shop) {
+      vec2 g = vec2(f.x * 6.0, (f.y - 0.06) * 4.2), k = vec2(floor(g.x) + id.x * 6.0, floor(g.y)); float h = rnd(k + 3.1), t = rnd(k + 5.3), inside = 1.0 - faint;
+      item = smoothstep(0.06, 0.0, max(abs(fract(g.x) - 0.5) - 0.2 - 0.22 * t, fract(g.y) - 0.24 - 0.5 * h)) * step(0.2, h) * step(0.0, g.y) * step(g.y, 3.0) * inside;
+      float shelf = smoothstep(0.1, 0.05, fract(g.y)) * step(0.0, g.y) * step(g.y, 3.2) * inside, warm = 0.6 + 0.5 * rnd(vec2(id.x * 0.37, 2.0));
+      thing = mix(vec3(0.5, 0.42, 0.33), 0.5 + 0.4 * cos(6.283 * (t * 2.7 + vec3(0.0, 0.33, 0.67))), 0.55) * (0.5 + 0.5 * h);
+      ceil2 = smoothstep(0.3, 0.2, abs(fract(f.x * 3.0) - 0.5)) * smoothstep(0.025, 0.012, abs(f.y - 0.88)) * inside;
+      room = mix(vec3(0.11, 0.09, 0.07), vec3(0.46, 0.37, 0.25), f.y) * warm; room = mix(room, thing * 0.78, item); room = mix(room, vec3(0.13, 0.08, 0.05), shelf) + ceil2 * vec3(0.8, 0.7, 0.5);
+      float streak = smoothstep(0.1, 0.0, abs(fract(f.x * 0.5 + f.y * 0.35 + a) - 0.5) - 0.12); glass = room + uSkyTint * (0.05 + 0.075 * f.y + 0.05 * streak);
+    }
+    if (home && e2 > 0.86) { // skrzynka z kwiatami
+      float bed = step(d.x, size.x + 0.02) * smoothstep(0.075, 0.06, abs(under + 0.02)) * (1.0 - faint), leaf = rnd(floor(q * vec2(44.0, 60.0)));
+      c = mix(c, mix(vec3(0.07, 0.2, 0.04), a < 0.5 ? vec3(0.62, 0.05, 0.07) : vec3(0.75, 0.25, 0.42), step(0.62, leaf) * fine) * (0.7 + 0.5 * leaf), bed); win *= 1.0 - bed;
+    }
+    c = mix(c, glass, win); glassy = win * (home || office ? 0.5 : shop ? 0.7 : 1.0);
     if (uNight > 0.0) {
-      float on = kind > 14.5 ? 1.0 : kind < 12.5 ? step(b, 0.42) : step(b, 0.2 + 0.55 * step(0.55, rnd(vec2(id.y, floor(id.x / 6.0)))));
+      float on = shop ? 1.0 : home ? step(b, 0.42) : step(b, 0.2 + 0.55 * step(0.55, rnd(vec2(id.y, floor(id.x / 6.0)))));
       vec3 warm = a < 0.62 ? vec3(1.0, 0.56, 0.2) : a < 0.88 ? vec3(1.0, 0.74, 0.42) : vec3(0.5, 0.72, 1.0);
-      lit = win * mix(on * warm, vec3(0.4, 0.26, 0.13), faint) * (0.42 + 0.5 * a) * uNight * (kind < 12.5 ? 1.0 : 0.8);
-      if (kind > 14.5) lit = win * uNight * mix(warm * (0.3 + 0.62 * f.y), thing * mix(warm, vec3(1.0), 0.35) * 0.72, item) * (0.75 + 0.35 * a);
+      lit = win * mix(on * warm, vec3(0.4, 0.26, 0.13), faint) * (0.42 + 0.5 * a) * uNight * (home ? 1.0 - 0.45 * step(e2, 0.55) * smoothstep(0.52, 0.66, d.x / size.x) : 0.8);
+      if (shop) lit = win * uNight * (mix(warm * (0.26 + 0.5 * f.y), thing * mix(warm, vec3(1.0), 0.45) * 0.8, item) + ceil2 * 0.8) * (0.75 + 0.35 * a);
     }
+  }`;
+
+/** Oznakowanie ulic. vStreet: metry od osi i metry wzdłuż, vPlan: gdzie jest najbliższe skrzyżowanie i numer rodzaju ulicy. uStreet: dwa wektory na rodzaj, opisane w ulice.js. */
+const STREET = `
+  varying vec2 vStreet; flat varying vec2 vPlan; uniform vec4 uStreet[16];
+  float band(float x, float h, float a) { return clamp((x + h) / a + 0.5, 0.0, 1.0) - clamp((x - h) / a + 0.5, 0.0, 1.0); }
+  vec3 paint(vec3 way, vec2 ground) {
+    float w = vStreet.x, s = vStreet.y, t = s - vPlan.x, far = abs(t), side = abs(w), aw = max(fwidth(w), 0.002), as = max(fwidth(s), 0.002); int kind = int(mod(vPlan.y + 0.5, 8.0));
+    vec4 A = uStreet[kind * 2], B = uStreet[kind * 2 + 1]; float clear = step(10.4, far), white = 0.0, yellow = 0.0, worn = 0.62 + 0.62 * texture2D(uNoise, ground * 0.83).g, main = step(side, 3.8), clean = 1.0 - smoothstep(0.4, 0.6, vPave), brim = B.z > 0.5 && B.z < 1.5 ? 5.6 : 3.7;
+    way *= abs(B.x);
+    if (B.y > 0.5) way *= 1.0 - 0.3 * main * max(band(mod(s + 2.5, 5.0) - 2.5, 0.02, as), band(w, 0.02, aw)); // płyty betonowe
+    float lid = length(vec2(side - 1.95, mod(s + 14.0 * step(0.0, w), 32.0) - 16.0)); // studzienki
+    way *= 1.0 - main * clean * smoothstep(0.36, 0.33, lid) * (0.2 + 0.45 * smoothstep(0.045, 0.02, abs(lid - 0.32)) + 0.2 * step(0.5, fract(w * 9.0)) * smoothstep(0.05, 0.02, aw));
+    if (A.w > 0.5) {
+      float lane = side - 2.95, v = (mod(s + 12.0, A.w > 2.5 ? 8.0 : 24.0) - (A.w > 2.5 ? 4.0 : 12.0)) * sign(w), arrow = 0.0;
+      for (int i = 0; i < 2; i++) arrow += band(v - float(i) * (A.w > 2.5 ? 0.9 : 0.5) + abs(lane) * 1.1, A.w > 2.5 ? 0.26 : 0.09, as + aw);
+      arrow *= step(abs(lane), 0.4) * clear;
+      if (A.w > 2.5) way = mix(way, vec3(0.05, 0.2, 0.5), arrow * 0.8 * clean * worn);
+      else { way = mix(way, (A.w < 1.5 ? vec3(0.36, 0.085, 0.06) : vec3(0.07, 0.27, 0.13)) * (0.55 + 1.6 * way.g), band(lane, 0.62, aw) * 0.86 * clean * step(3.8, far)); white += band(lane + 0.66, 0.05, aw) * clear + arrow; }
+    }
+    if (A.z > 0.5) { // tor tramwajowy w bruku
+      float bed = main * step(side, 1.16); way = mix(way, texture2D(uPave, vec2(0.5 + w * 0.125, s / 12.0)).rgb * 0.92, bed * step(vPave, 0.5)); way = mix(way, vec3(0.27, 0.265, 0.25) * (0.7 + 1.2 * way.g), band(side - 1.2, 0.07, aw) * main);
+      way = mix(way, vec3(0.03), band(side - 0.67, 0.035, aw)); way = mix(way, uSkyTint * 0.36 + 0.06, band(side - 0.735, 0.035, aw));
+    }
+    if (vPlan.y > 7.5) { way = mix(way, vec3(0.03), band(far - 0.67, 0.035, as)); way = mix(way, uSkyTint * 0.36 + 0.06, band(far - 0.735, 0.035, as)); } // tory z bocznej ulicy w poprzek
+    if (A.x > 0.5) {
+      float dash = band(mod(s, 7.5) - 3.75, 1.5, as);
+      if (A.x < 1.5) white += band(w, 0.06, aw) * dash * clear; else if (A.x < 2.5) yellow += band(side - 0.13, 0.055, aw) * clear; else if (A.x < 3.5) white += band(w, 0.06, aw) * clear; else yellow += band(w, 0.07, aw) * clear;
+    }
+    if (A.y > 0.5) white += band(side - 3.3, 0.06, aw) * clear;
+    if (B.z > 1.5) white += clear * step(3.8, side) * max(band(mod(s + 3.0, 6.0) - 3.0, 0.05, as), band(side - 3.9, 0.05, aw));
+    if (far < 24.0) {
+      // Przejście dla pieszych, linia zatrzymania i strzałka na wprost.
+      float bars = B.w > 1.5 && B.w < 2.5 ? mix(band(mod(w + 0.45, 0.9) - 0.45, 0.16, aw), 0.36, smoothstep(0.4, 0.9, aw)) : mix(band(mod(w + 0.5, 1.0) - 0.5, 0.25, aw), 0.5, smoothstep(0.4, 1.0, aw)), walk = band(far - 7.9, 1.6, as);
+      white += bars * walk * step(side, brim); if (B.w > 1.5 && B.w < 2.5) white += (band(far - 6.2, 0.1, as) + band(far - 9.6, 0.1, as)) * main * (1.0 - bars);
+      float mine = step(0.12, -w * sign(t) * sign(B.x)), u = abs(side - 1.75); white += mine * step(side, brim) * band(far - 10.65, 0.2, as) * step(0.5, B.w);
+      if (A.w < 0.5 && A.z < 0.5 && A.x > 0.5) white += mine * (band(far - 17.6, 1.7, as) * band(u, 0.08, aw) + step(14.4, far) * step(far, 15.9) * clamp(((far - 14.4) * 0.3 - u) / aw + 0.5, 0.0, 1.0));
+      if (B.w > 2.5 && far < 6.2) { // skrzyżowanie jak w Shibui, z pasami na ukos
+        float p = (w + t) * 0.7071, q = (w - t) * 0.7071; white += clamp(step(abs(p), 1.5) * band(mod(q + 0.5, 1.0) - 0.5, 0.25, aw) + step(abs(q), 1.5) * band(mod(p + 0.5, 1.0) - 0.5, 0.25, aw), 0.0, 1.0);
+      }
+    }
+    way = mix(way, vec3(0.8, 0.8, 0.77), min(white, 1.0) * max(clean, 0.72 * step(far, 10.9)) * min(worn, 0.94)); // na bruku maluje się tylko przejścia
+    return mix(way, vec3(0.78, 0.45, 0.04), min(yellow, 1.0) * clean * min(worn, 0.94));
   }`;
 
 /**
@@ -137,25 +208,35 @@ const SURFACE = `
  * a lakier i kask łapią odblask. kind: model, drzewo (liście z wyciętymi brzegami), trawa, kolarz, zwierz, teren albo droga.
  */
 function patch(material, kind) {
-  const props = !['teren', 'droga'].includes(kind), tree = kind === 'drzewo', rich = tree || kind === 'model';
+  const street = kind === 'ulica', road = street || kind === 'droga', props = !road && kind !== 'teren', tree = kind === 'drzewo', rich = tree || kind === 'model';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, shared);
     let v = shader.vertexShader, f = shader.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform float uTime;
-      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc; varying vec3 vDot;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${kind === 'droga' ? 'attribute float pave; varying float vPave;' : ''}`);
+      ${props ? 'attribute vec4 extra; varying vec2 vMat; uniform float uCold, uNight;' : ''}${rich ? 'attribute vec3 surf; varying vec3 vSurf;' : ''}${kind === 'kolarz' ? 'attribute vec4 iSkin; attribute vec3 iAcc; varying vec3 vDot;' : ''}${kind === 'zwierz' ? 'attribute vec4 iMove;' : ''}${kind === 'teren' ? 'attribute float farm; varying float vFarm;' : ''}${road ? 'attribute float pave; varying float vPave;' : ''}${street ? 'attribute vec2 street, plan; varying vec2 vStreet; flat varying vec2 vPlan;' : ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${rich ? `vSurf = surf;
       #ifdef USE_INSTANCING
         if (surf.z < 11.5) vSurf.xy *= length(instanceMatrix[0].xyz); // faktura ma stałą wielkość także na dużych egzemplarzach
-        else if (surf.z < 19.0) vSurf.xy += floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * vec2(43758.5, 9341.7)) * 64.0); // w każdym domu świecą inne okna
-      #endif` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${kind === 'droga' ? 'vPave = pave;' : ''}
+        else if (surf.z < 19.0 || (surf.z > 20.5 && surf.z < 22.5)) vSurf.xy += floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * vec2(43758.5, 9341.7)) * 64.0); // w każdym domu świecą inne okna
+        float own = fract(sin(dot(instanceMatrix[3].xz, vec2(39.346, 11.135))) * 24634.63);
+      #else
+        float own = 0.37;
+      #endif
+      // Szyldy i plakaty losują pole atlasu, więc każdy dom ma własne. W surf.x siedzi numer szyldu na domu i miejsce w polu.
+      if (surf.z > 22.5) {
+        float slot = floor(surf.x * 0.5 + 0.0001), u = 0.008 + 0.984 * (surf.x - slot * 2.0);
+        if (surf.z < 23.5) { float n = slot < 3.5 ? mod(floor(own * 20.0) + slot * 7.0, 20.0) : mod(floor(own * 10.0) + slot * 3.0, 10.0) * 2.0 + step(7.5, slot); vSurf.xy = vec2((mod(n, 2.0) + u) * 0.5, 1.0 - (floor(n * 0.5) + 1.0 - surf.y) / 16.0); }
+        else if (surf.z < 24.5) vSurf.xy = vec2((mod(floor(own * 8.0) + slot * 3.0, 8.0) + u) * 0.125, surf.y * 0.25);
+        else if (surf.z > 25.5) vSurf.xy = vec2((floor(own * 4.0) + u) * 0.25, 0.25 + surf.y * 0.0625);
+      }` : ''}${kind === 'teren' ? 'vFarm = farm;' : ''}${road ? 'vPave = pave;' : ''}${street ? 'vStreet = street; vPlan = plan;' : ''}
       vToFrag = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;`);
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}
-      ${kind === 'droga' ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}
-      ${rich ? SURFACE : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
+      ${road ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}${street ? STREET : ''}
+      ${rich ? `${SURFACE} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
     f = f.replace('#include <lights_lambert_pars_fragment>', SOFT_LIGHT);
@@ -170,7 +251,7 @@ function patch(material, kind) {
       #if NUM_DIR_LIGHTS > 0
         shine += directionalLights[0].color * pow(max(dot(normalize(directionalLights[0].direction + seen), normal), 0.0), 60.0) * gloss * min(1.0, dot(reflectedLight.directDiffuse, vec3(3.0)));
         shine += diffuseColor.rgb * directionalLights[0].color * (leaf * sunny * through * through * through * 0.3);
-      #endif` : kind === 'droga' ? `
+      #endif` : road ? `
       float wide = rim * rim; rim = wide * rim; rim *= rim;
       shine = uSkyTint * (rim * uWet + puddle * (0.1 + 0.62 * wide * wide));
       #if NUM_DIR_LIGHTS > 0
@@ -192,6 +273,7 @@ function patch(material, kind) {
         ${tree ? `vec4 leafy = texture2D(uLeaf, vSurf.xy); float cover = vSurf.z > 19.5 ? clamp((leafy.a - 0.44) / max(fwidth(leafy.a), 0.002) + 0.5, 0.0, 1.0) : 1.0;
         if (cover < 0.12) discard;
         diffuseColor.a = cover; if (vSurf.z > 19.5) diffuseColor.rgb *= leafy.rgb * 2.0;` : ''}
+        ${tree ? '' : 'if (vSurf.z > 22.5) { vec3 sign = texture2DGradEXT(uSigns, vSurf.xy, gx, gy).rgb; diffuseColor.rgb *= sign; if (vSurf.z < 24.5) lit = sign * uNight * 0.6; } else if (vSurf.z > 20.5) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy); else'}
         if (vSurf.z > 11.5 && vSurf.z < 19.0) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy);
         else if (vSurf.z > 0.5 && vSurf.z < 19.0 && uGrain > 0.0) diffuseColor.rgb *= surface(vSurf.xy, vSurf.z, gx, gy);`);
       f = f.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -201,7 +283,7 @@ function patch(material, kind) {
           normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
         }`);
     }
-    if (kind === 'droga' || kind === 'teren') {
+    if (road || kind === 'teren') {
       // Nierówności liczone z rysunku nawierzchni: światło łapie krawędzie kostek, kamyki i kępki.
       f = f.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
         uniform float uFine;
@@ -214,11 +296,12 @@ function patch(material, kind) {
           normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
         }`);
     }
-    if (kind === 'droga') {
+    if (road) {
       // Postrzępiona granica między asfaltem a brukiem i kałuże po deszczu.
       f = f.replace('#include <map_fragment>', `
         vec2 ground = vToFrag.xz + cameraPosition.xz; vec3 way = texture2D(map, vMapUv).rgb;
         if (vPave > 0.01) way = mix(way, texture2D(uPave, vMapUv).rgb, smoothstep(0.4, 0.6, vPave + (texture2D(uNoise, ground * 0.09).g - 0.5) * 0.5));
+        ${street ? 'way = paint(way, ground);' : ''}
         if (vPave < -0.01) { // słynny podjazd: im stromiej, tym ciemniejsza czerwień
           float k = -vPave; vec3 hue = k < 0.5 ? mix(vec3(1.0, 0.5, 0.16), vec3(0.8, 0.1, 0.04), k * 2.0) : mix(vec3(0.8, 0.1, 0.04), vec3(0.24, 0.02, 0.2), k * 2.0 - 1.0);
           way = mix(way, hue * (0.2 + 1.7 * dot(way, vec3(0.333))), 0.62 * smoothstep(0.0, 0.2, k));
@@ -290,7 +373,7 @@ function patch(material, kind) {
             else transformed.x += sin(uTime * (5.0 + eager * 4.0) + phase * 7.0) * (extra.y - 10.0);
           } else { transformed.x += (sin(uTime * 1.7 + phase) + 0.35 * sin(uTime * 4.3 + phase * 3.0)) * extra.y; transformed.z += cos(uTime * 1.3 + phase) * extra.y * 0.6; }
         #endif`);
-      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += ${kind === 'kolarz' ? '(vDot.z < -0.5 ? diffuseColor.rgb : vColor.rgb)' : 'vColor.rgb'} * vMat.x${rich ? ' + lit' : ''};`);
+      f = f.replace('#include <emissivemap_fragment>', `${kind === 'trawa' ? 'normal = normalize(vNormal);' : ''} totalEmissiveRadiance += ${kind === 'kolarz' ? '(vDot.z < -0.5 ? diffuseColor.rgb : vColor.rgb)' : rich && !tree ? '(vSurf.z > 22.5 ? diffuseColor.rgb : vColor.rgb)' : 'vColor.rgb'} * vMat.x${rich ? ' + lit' : ''};`);
     }
     shader.vertexShader = v; shader.fragmentShader = f;
   };
@@ -305,6 +388,8 @@ export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexCo
 export const grassMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'trawa');
 export const groundMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'teren');
 export const roadMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'droga');
+/** Jezdnia w mieście: asfalt z tekstury, a wszystkie linie, pasy i tory liczone w metrach. */
+export const streetMaterial = options => patch(new THREE.MeshLambertMaterial(options), 'ulica');
 
 /** Zwykły materiał z gotowymi kolorami, tylko z końcową obróbką barw. */
 export function paintedMaterial(options) {
@@ -472,7 +557,7 @@ export function roadTexture(look) {
   for (let y = 0; y <= H; y += 4) g.lineTo(m * 0.62 + edge(y), y);
   for (let y = H; y >= 0; y -= 4) g.lineTo(m * 7.38 - edge(y + 90), y);
   g.fill();
-  const inside = () => r.range(m * 0.66, m * 7.34);
+  const inside = () => (look.city ? r() * W : r.range(m * 0.66, m * 7.34));
   for (let i = 0; i < 26000; i++) { const v = r(); g.fillStyle = v < 0.5 ? `rgba(20,22,26,${r.range(0.06, 0.26)})` : `rgba(225,225,222,${r.range(0.04, 0.2)})`; g.fillRect(inside(), r() * H, r.range(0.8, 1.7), r.range(0.8, 1.7)); }
   // Jaśniejsze, wyślizgane ślady kół i ciemniejszy środek pasa
   for (const [x, w, col] of [[2.05, 0.5, '215,215,212,.13'], [3.15, 0.5, '215,215,212,.11'], [4.85, 0.5, '215,215,212,.11'], [5.95, 0.5, '215,215,212,.13'], [2.6, 0.36, '18,20,24,.17'], [5.4, 0.36, '18,20,24,.17']]) {
@@ -483,6 +568,7 @@ export function roadTexture(look) {
   for (const [x, y, w, h] of [[1.3, 90, 1.5, 120], [5.2, 470, 1.9, 96]]) { g.fillStyle = 'rgba(20,22,26,.1)'; g.fillRect(x * m, y, w * m, h); g.strokeStyle = 'rgba(12,13,16,.14)'; g.lineWidth = 2; g.strokeRect(x * m, y, w * m, h); }
   g.strokeStyle = 'rgba(14,15,18,.2)'; g.lineWidth = 1.1;
   for (let i = 0; i < 8; i++) { let x = inside(), y = r() * H, a = r() * 6.283; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += r.range(-0.7, 0.7); x += Math.cos(a) * 9; y += Math.sin(a) * 13; g.lineTo(x, y); } g.stroke(); }
+  if (look.city) return texture(c, { aniso: 8 }); // linie w mieście rysuje shader ulicy
   // Linie, miejscami starte
   g.fillStyle = 'rgba(250,250,246,.94)';
   g.fillRect(m * 0.9, 0, m * 0.13, H); g.fillRect(m * 6.97, 0, m * 0.13, H);

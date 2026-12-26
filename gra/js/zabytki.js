@@ -5,22 +5,23 @@
 import * as THREE from 'three';
 import { lerp } from './util.js';
 import { addModels, ball, box, cone, cyl, loft, tube } from './props.js';
+import { label } from './auta.js';
 import { door, gableRoof, gables, pane, quad, sweep } from './domy.js';
 
-const PI = Math.PI, plane = (w, h) => new THREE.PlaneGeometry(w, h), disc = (r, n = 24) => new THREE.CircleGeometry(r, n), ring = (r, t, n = 20, m = 5) => new THREE.TorusGeometry(r, t, m, n);
-const lathe = (pts, n = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
-const SMOOTH = { soft: 'gladko' };
+const PI = Math.PI; export const FULL = [0, 0, 1, 1], plane = (w, h) => new THREE.PlaneGeometry(w, h); const disc = (r, n = 24) => new THREE.CircleGeometry(r, n), ring = (r, t, n = 20, m = 5) => new THREE.TorusGeometry(r, t, m, n);
+export const lathe = (pts, n = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
+export const SMOOTH = { soft: 'gladko' };
 
 // ---------- cegiełki ----------
 /** Cztery ściany z rzędami okien. x, z: środek, y: dół, cols i side: ile okien na froncie i z boku. */
-function walls(b, w, h, d, { x = 0, y = 0, z = 0, cols, floors, side = Math.max(1, Math.round((cols * d) / w)), grain = 'okna', color = 0xffffff, tint = 0, shade = [0.86, 1.04], gloss = 0, glow = 0, back = true }) {
+export function walls(b, w, h, d, { x = 0, y = 0, z = 0, cols, floors, side = Math.max(1, Math.round((cols * d) / w)), grain = 'okna', color = 0xffffff, tint = 0, shade = [0.86, 1.04], gloss = 0, glow = 0, back = true }) {
   const o = { grain, tint, shade, gloss, glow }, front = { ...o, cells: [cols, floors] }, flank = { ...o, cells: [side, floors] };
   b.add(plane(w, h), color, { at: [x, y + h / 2, z - d / 2], rot: [0, PI, 0], ...front });
   if (back) b.add(plane(w, h), color, { at: [x, y + h / 2, z + d / 2], ...front });
   for (const s of [-1, 1]) b.add(plane(d, h), color, { at: [x + (s * w) / 2, y + h / 2, z], rot: [0, (s * PI) / 2, 0], ...flank });
 }
 /** Ostrosłup ścięty o prostokątnej podstawie: dachy, cokoły, piramidy. cells: okna na każdej ścianie. */
-function frustum(b, y0, [w0, d0], y1, [w1, d1], color, { x = 0, z = 0, cap = true, shade = [0.88, 1.04], cells = null, ...o } = {}) {
+export function frustum(b, y0, [w0, d0], y1, [w1, d1], color, { x = 0, z = 0, cap = true, shade = [0.88, 1.04], cells = null, ...o } = {}) {
   const P = (w, d, y, i) => [x + (w / 2) * [-1, 1, 1, -1][i], y, z + (d / 2) * [-1, -1, 1, 1][i]], [n, f] = cells ?? [], [lo, hi] = shade;
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4, A = P(w0, d0, y0, i), B = P(w0, d0, y0, j), C = P(w1, d1, y1, j), D = P(w1, d1, y1, i), out = [[0, 0.01, -1], [1, 0.01, 0], [0, 0.01, 1], [-1, 0.01, 0]][i], top = w1 < 0.01;
@@ -45,7 +46,7 @@ const across = d => ({ at: [-d / 2, 0, 0], rot: [0, PI / 2, 0] });
 /** Ostrołukowa wnęka albo okno na froncie w miejscu z. */
 const niche = (b, x, y, z, w, h, color, { gothic = true, n = 6, ...o } = {}) => b.add(new THREE.ShapeGeometry(opening(0, 0, w, h, gothic, THREE.Shape), n), color, { at: [x, y, z - 0.03], rot: [0, PI, 0], shade: [0.7, 1.1], ...o });
 /** Ściany nad dowolnym obrysem [x, z], z oknami co `step` metrów. */
-function prism(b, pts, y0, y1, color, { step = 2.2, floors, grain = 'okna', shade = [0.88, 1.04], ...o }) {
+export function prism(b, pts, y0, y1, color, { step = 2.2, floors, grain = 'okna', shade = [0.88, 1.04], ...o }) {
   let u = 0; const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
   pts.forEach((p, i) => {
     const q = pts[(i + 1) % pts.length], v = u + Math.max(0.5, Math.round((Math.hypot(q[0] - p[0], q[1] - p[1]) / step) * 2) / 2), out = [(p[0] + q[0]) / 2 - cx, 0, (p[1] + q[1]) / 2 - cz], A = [p[0], y0, p[1]], B = [q[0], y0, q[1]], C = [q[0], y1, q[1]], D = [p[0], y1, p[1]];
@@ -55,31 +56,57 @@ function prism(b, pts, y0, y1, color, { step = 2.2, floors, grain = 'okna', shad
 }
 /** Pozioma płyta o obrysie [x, z]. */
 const plate = (b, pts, y, h, color, o = {}) => b.add(slab(outline(pts.map(([x, z]) => [x, -z])), h), color, { at: [0, y, 0], rot: [-PI / 2, 0, 0], ...o });
-const base = (b, w, d, z = d / 2, color = 0x8f877c, y = 0.06) => b.add(box(w, 4, d), color, { at: [0, y - 2, z], shade: [0.6, 0.95], grain: 'mur' });
+/** Rura spustowa z kolankiem i obejmami. */
+export function pipe(b, x, h, color = 0x7d868a) { b.add(cyl(0.06, 0.06, h - 0.2, 6), color, { at: [x, h / 2, -0.12], soft: 'gladko', gloss: 0.3 }).add(cyl(0.065, 0.065, 0.34, 6), color, { at: [x, 0.16, -0.22], rot: [0.9, 0, 0] }); for (let y = 2.2; y < h; y += 3.4) b.add(box(0.17, 0.06, 0.17), 0x3b4246, { at: [x, y, -0.11] }); }
+/** Balkon z żelazną balustradą: x to środek, y podłoga. */
+export function rail(b, x, y, w, deep, lod, iron = 0x24282c, floor = 0xe6dcc6) {
+  b.add(box(w, 0.14, deep), floor, { at: [x, y - 0.07, -deep / 2], shade: [0.7, 1] }); if (lod < 2) { b.add(box(w, 0.5, 0.04), iron, { at: [x, y + 0.45, -deep + 0.05] }); return; }
+  for (const v of [0.08, 0.92]) { b.add(box(w, 0.045, 0.045), iron, { at: [x, y + v, -deep + 0.05] }); for (const s of [-1, 1]) b.add(box(0.045, 0.045, deep), iron, { at: [x + s * w / 2, y + v, -deep / 2] }); }
+  const n = Math.round(w / 0.2); for (let i = 0; i <= n; i++) b.add(plane(0.035, 0.84), iron, { at: [x - w / 2 + (i / n) * w, y + 0.5, -deep + 0.03], rot: [0, PI, 0] }); for (const s of [-1, 1]) b.add(box(0.1, 0.34, deep * 0.8), floor, { at: [x + s * w * 0.36, y - 0.28, -deep * 0.38], shade: [0.6, 0.9] });
+}
+/** Pionowy szyld wystający nad chodnik, z napisem po obu stronach. slot od 0 do 3. */
+export function vertical(b, x, y, h, w, color, lod, slot = 0) {
+  b.add(box(0.3, h, w), color, { at: [x, y, -w / 2 - 0.22], glow: -0.9, shade: [0.94, 1.04] }); if (!lod) return;
+  for (const s of [-1, 1]) label(b, FULL, h - 0.12, w - 0.1, { at: [x + s * 0.165, y, -w / 2 - 0.22], ry: (s * PI) / 2, grain: 'szyld', slot: 8 + slot, down: true, glow: 0.08 }); if (lod > 1) for (const k of [-0.4, 0.4]) b.add(box(0.07, 0.07, 0.3), 0x3b4045, { at: [x, y + k * h, -0.1] });
+}
+export const base = (b, w, d, z = d / 2, color = 0x8f877c, y = 0.06) => b.add(box(w, 4, d), color, { at: [0, y - 2, z], shade: [0.6, 0.95], grain: 'mur' });
 
 // ---------- domy w rzędzie ----------
 // lod: 2 z bliska, 1 zwykły, 0 daleki.
 const GREENS = [0x2f5a48, 0x7a2f33, 0x2c4a6e, 0x8a6a2c];
 /** Parter ze sklepem: witryny, brama, szyld i markiza. */
-function shop(b, w, h, lod, { wall = 0xffffff, tint = 1, panes = 3, awning = 0, sign = 0x2f3b3a, gate = 0x5a3a28, d = 12 } = {}) {
-  walls(b, w, h, d, { z: d / 2, cols: 1, floors: 1, grain: 'tynk', color: wall, tint, shade: [0.72, 0.92], back: false });
-  const gap = 2.1, span = (w - gap - 0.9) / 2;
+export function shop(b, w, h, lod, { wall = 0xffffff, tint = 1, grain = 'tynk', panes = 3, awning = 0, stripes = false, wide = false, first = 0, sign = 0x2f3b3a, frame = 0xf0e8d8, gate = 0x5a3a28, d = 12 } = {}) {
+  walls(b, w, h, d, { z: d / 2, cols: w, floors: h, side: d, grain: grain === 'tynk' ? grain : 'mur', color: wall, tint, shade: [0.72, 0.92], back: false });
+  const gap = 2.1, span = (w - gap - 0.9) / 2, top = h * 0.72, low = h * 0.13;
+  // Dom na rogu ma też wystawę i okno od strony przecznicy.
+  for (const s of [-1, 1]) for (const [z, u, tall, kind] of [[2.9, 3.8, h * 0.56, 'witryna'], [d * 0.62, 2.6, h * 0.7, 'okna']]) b.add(plane(u, tall), kind === 'okna' ? wall : 0xffffff, { at: [s * (w / 2 + 0.03), h * 0.44, z], rot: [0, (s * PI) / 2, 0], grain: kind, cells: [kind === 'okna' ? 1 : 2, 1], tint: kind === 'okna' ? tint : 0, shade: kind === 'okna' ? [0.8, 0.9] : [1, 1] });
   for (const s of [-1, 1]) {
-    b.add(plane(span, h * 0.62), 0xffffff, { at: [s * (gap / 2 + span / 2 + 0.1), h * 0.41, -0.06], rot: [0, PI, 0], grain: 'witryna', cells: [panes - 1 || 1, 1] });
+    const x = s * (gap / 2 + span / 2 + 0.1), at = (u, y, z) => [x + u, y, z]; b.add(plane(span, h * 0.62), 0xffffff, { at: at(0, h * 0.41, -0.06), rot: [0, PI, 0], grain: 'witryna', cells: [panes - 1 || 1, 1] });
     if (!lod) continue;
-    b.add(box(span + 0.2, 0.5, 0.16), sign, { at: [s * (gap / 2 + span / 2 + 0.1), h * 0.82, -0.06], shade: [0.8, 1.1] });
-    if (awning) b.add(box(span + 0.1, 0.07, 1.5), awning, { at: [s * (gap / 2 + span / 2 + 0.1), h * 0.72, -0.72], rot: [-0.42, 0, 0], shade: [0.85, 1.05] }).add(box(span + 0.1, 0.24, 0.04), 0xfff6e6, { at: [s * (gap / 2 + span / 2 + 0.1), h * 0.6, -1.42] });
+    if (!wide) { b.add(box(span + 0.2, 0.62, 0.2), sign, { at: at(0, h * 0.84, -0.08), shade: [0.8, 1.1] }); label(b, FULL, Math.min(span, 5), Math.min(span, 5) / 8 + 0.06, { at: at(0, h * 0.84, -0.19), ry: PI, grain: 'szyld', slot: first + (s > 0 ? 1 : 0), glow: 0.06 }); }
+    // Rama wystawy, cokół i podział szyby wystają ze ściany, więc światło kładzie na nich cień.
+    b.add(box(span + 0.24, low, 0.2), frame, { at: at(0, low / 2 + 0.04, -0.08), shade: [0.55, 0.95] }); if (lod > 1) { for (const e of [-1, 1]) b.add(box(0.16, top, 0.2), frame, { at: at(e * (span / 2 + 0.04), top / 2 + 0.05, -0.09), shade: [0.75, 1.05] }); b.add(box(span, 0.09, 0.14), frame, { at: at(0, top + 0.02, -0.09) }).add(box(span, 0.05, 0.08), frame, { at: at(0, h * 0.56, -0.08) }); }
+    if (!awning) continue;
+    const wide2 = span + 0.1, k = wide2 / 8; b.add(box(wide2, 0.07, 1.5), awning, { at: at(0, h * 0.7, -0.76), rot: [-0.42, 0, 0], shade: [0.85, 1.05] }).add(box(wide2, 0.24, 0.04), 0xfff6e6, { at: at(0, h * 0.58, -1.46) });
+    if (lod > 1 && stripes) for (let i = 0; i < 8; i++) { const u = (i - 3.5) * k; if (i % 2) b.add(plane(k, 1.5), 0xfaf3e4, { at: at(u, h * 0.7 + 0.04, -0.778), rot: [-PI / 2 - 0.42, 0, 0], shade: [0.9, 1.05] }); else b.add(plane(k, 0.24), awning, { at: at(u, h * 0.58, -1.484), rot: [0, PI, 0] }); }
+  }
+  if (lod && wide) { b.add(box(w - 0.6, 0.74, 0.24), sign, { at: [0, h * 0.86, -0.1], shade: [0.8, 1.1] }); label(b, FULL, 5.2, 0.66, { at: [0, h * 0.86, -0.23], ry: PI, grain: 'szyld', glow: 0.06 }); }
+  if (lod > 1) {
+    // Szyldzik na wysięgniku, kinkiety przy bramie i numer domu
+    const x = w / 2 - 0.42, y = h * 0.93; tube(b, [x, y, -0.02], [x, y, -1.05], 0.025, 0.02, 0x23272a, { sides: 4 }); tube(b, [x, y - 0.4, -0.02], [x, y, -0.6], 0.015, 0.015, 0x23272a, { sides: 3 }); b.add(box(0.07, 0.86, 0.62), 0x23272a, { at: [x, y - 0.48, -0.68] }); for (const s of [-1, 1]) label(b, [0, 0.38, 1, 0.62], 0.56, 0.8, { at: [x + s * 0.04, y - 0.48, -0.68], ry: (s * PI) / 2, grain: 'plakat', slot: 2, glow: -0.5 });
+    for (const s of [-1, 1]) b.add(box(0.12, 0.26, 0.14), 0xffe2a8, { at: [s * 1.12, h * 0.6, -0.16], glow: -1.7 }).add(box(0.16, 0.05, 0.18), 0x23272a, { at: [s * 1.12, h * 0.6 + 0.15, -0.16] }); b.add(box(0.34, 0.24, 0.03), 0x1f4f8f, { at: [0.98, h * 0.48, -0.03] }).add(box(2, 0.12, 0.5), 0x9b9184, { at: [0, 0.08, -0.2] });
   }
   if (lod) { if (lod > 1) niche(b, 0, 0.05, -0.02, 1.9, h * 0.8, 0xe9dfca, { gothic: false }); niche(b, 0, 0.05, -0.07, 1.5, h * 0.74, gate, { gothic: false, grain: 'pion' }); }
 }
 /** Wrocławska kamienica. kind: 0 schodkowy szczyt, 1 dach z lukarnami, 2 falisty barokowy szczyt. */
 const kamienica = (kind, lod) => b => {
   const W = 9.96, D = 12, G = 3.9, F = 3.15, n = [3, 4, 3][kind], H = G + n * F, trim = 0xf7efdf, roof = [0xa04a34, 0x8f4a38, 0xb0573a][kind];
-  base(b, W, D); shop(b, W, G, lod, { awning: lod > 1 && kind !== 1 ? [0xc2413a, 0, 0x2f6a58][kind] : 0, sign: GREENS[kind] });
+  base(b, W, D); shop(b, W, G, lod, { awning: kind !== 1 ? [0xc2413a, 0, 0x2f6a58][kind] : 0, stripes: kind === 0, sign: GREENS[kind], frame: [0x5a3a28, 0xf0e8d8, 0x2f4a40][kind] });
   walls(b, W, H - G, D, { y: G, z: D / 2, cols: [4, 3, 4][kind], floors: n, tint: 1 });
   if (lod) {
     for (const [y, t, o] of [[G, 0.3, 0.22], [H - 0.1, 0.34, 0.3]]) b.add(box(W, t, o * 2), trim, { at: [0, y, 0], shade: [0.75, 1.02] });
-    if (lod > 1) { for (const x of [-1, 1]) b.add(box(0.5, H - G, 0.18), trim, { at: [x * (W / 2 - 0.26), (H + G) / 2, -0.05], shade: [0.86, 1] }); for (let i = 1; i < n; i++) b.add(box(W - 1, 0.1, 0.14), trim, { at: [0, G + i * F, -0.02] }); }
+    if (lod > 1) { for (const x of [-1, 1]) b.add(box(0.5, H - G, 0.18), trim, { at: [x * (W / 2 - 0.26), (H + G) / 2, -0.05], shade: [0.86, 1] }); for (let i = 1; i < n; i++) b.add(box(W - 1, 0.1, 0.14), trim, { at: [0, G + i * F, -0.02] }); pipe(b, W / 2 - 0.02, H); }
+    if (kind === 1) for (const x of [-3.32, 3.32]) rail(b, x, G + F + 0.1, 2, 0.8, lod); else if (kind === 2) rail(b, 0, G + F + 0.1, 4.6, 0.85, lod);
   }
   if (kind === 1) {
     gableRoof(b, { w: W, h: 4.6, d: D, y: H, z: D / 2, eave: 0.35, side: 0, color: roof, board: 0 }); gables(b, { w: W, h: 4.6, d: D, y: H, z: D / 2, color: 0xd9c9ac });
@@ -100,8 +127,8 @@ const kamienica = (kind, lod) => b => {
 /** Paryska kamienica z epoki Haussmanna: jasny kamień, żelazne balkony i cynkowy dach z lukarnami. */
 const paryska = (kind, lod) => b => {
   const W = 13.96, D = 13, G = 4.4, F = 3.25, n = kind ? 4 : 5, H = G + n * F, zinc = kind ? 0x69788a : 0x74818e, cols = kind ? 5 : 6;
-  base(b, W, D); shop(b, W, G, lod, { awning: lod ? [0xb03a34, 0x2d5f4a][kind] : 0, sign: [0x6e2430, 0x1f4438][kind], gate: 0x2f4a5c, panes: 4, d: D });
-  walls(b, W, H - G, D, { y: G, z: D / 2, cols, floors: n, tint: 1 });
+  base(b, W, D); shop(b, W, G, lod, { awning: [0xb03a34, 0x2d5f4a][kind], stripes: kind === 0, sign: [0x6e2430, 0x1f4438][kind], frame: [0x5a1f2a, 0x1f4438][kind], gate: 0x2f4a5c, panes: 4, d: D });
+  walls(b, W, H - G, D, { y: G, z: D / 2, cols, floors: n, grain: 'ciosy', tint: 1 }); if (lod > 1) pipe(b, W / 2 - 0.02, H, 0x8b9298);
   const slope = (y0, z0, y1, z1, k) => { quad(b, [-W / 2, y0, z0], [W / 2, y0, z0], [W / 2, y1, z1], [-W / 2, y1, z1], zinc, { out: [0, 0.4, -1], ks: [k, k, k * 1.12], gloss: 0.25 }); quad(b, [-W / 2, y0, D - z0], [W / 2, y0, D - z0], [W / 2, y1, D - z1], [-W / 2, y1, D - z1], zinc, { out: [0, 0.4, 1], ks: [k, k, k * 1.12] }); };
   slope(H, 0.1, H + 3.1, 1.25, 0.86); slope(H + 3.1, 1.25, H + 4.7, D / 2, 1.1);
   for (const s of [-1, 1]) for (const t of [[[0.1, 0], [D - 0.1, 0], [D - 1.25, 3.1]], [[0.1, 0], [D - 1.25, 3.1], [1.25, 3.1]], [[1.25, 3.1], [D - 1.25, 3.1], [D / 2, 4.7]]]) b.face(t.map(([z, y]) => [(s * W) / 2, H + y, z]), 0xd9cdb4, { out: [s, 0, 0] });
@@ -110,7 +137,7 @@ const paryska = (kind, lod) => b => {
   for (const i of [1, n - 1]) {
     // Ciągły balkon na drugim i na ostatnim piętrze
     const y = G + i * F; b.add(box(W - 0.2, 0.18, 1), 0xe6dcc6, { at: [0, y - 0.05, -0.45], shade: [0.7, 1] });
-    if (lod > 1) { for (const v of [0.12, 0.98]) b.add(box(W - 0.3, 0.05, 0.05), 0x24282c, { at: [0, y + v, -0.92] }); for (let x = -W / 2 + 0.3; x < W / 2 - 0.2; x += 0.42) b.add(box(0.035, 0.86, 0.035), 0x24282c, { at: [x, y + 0.55, -0.92] }); } else b.add(box(W - 0.3, 0.5, 0.04), 0x3a3f44, { at: [0, y + 0.6, -0.92] });
+    if (lod > 1) { for (const v of [0.12, 0.98]) b.add(box(W - 0.3, 0.05, 0.05), 0x24282c, { at: [0, y + v, -0.92] }); for (let x = -W / 2 + 0.3; x < W / 2 - 0.2; x += 0.42) b.add(plane(0.04, 0.86), 0x24282c, { at: [x, y + 0.55, -0.93], rot: [0, PI, 0] }); } else b.add(box(W - 0.3, 0.5, 0.04), 0x3a3f44, { at: [0, y + 0.6, -0.92] });
   }
   for (let i = 0; i < cols - 1; i++) { const x = (i - (cols - 2) / 2) * (W / cols); b.add(box(1.25, 1.9, 1.3), 0xeee4d0, { at: [x, H + 1.35, 0.8], shade: [0.82, 1] }).add(plane(0.8, 1.35), 0xffffff, { at: [x, H + 1.35, 0.13], rot: [0, PI, 0], grain: 'okna', cells: [1, 1], shade: [1, 1] }).add(cyl(0.68, 0.68, 1.4, lod > 1 ? 12 : 6), zinc, { at: [x, H + 2.25, 0.8], rot: [PI / 2, 0, 0], scale: [1, 1, 0.55], ...SMOOTH }); }
   for (const x of kind ? [-5.2] : [-5.6, 5.8]) { b.add(box(0.9, 2.4, 3), 0xc9a98c, { at: [x, H + 4.6, D / 2], grain: 'mur' }); if (lod > 1) for (let i = 0; i < 5; i++) b.add(cyl(0.12, 0.15, 0.5, 6), 0xb5623f, { at: [x, H + 6, D / 2 - 1.1 + i * 0.55] }); }
@@ -118,7 +145,7 @@ const paryska = (kind, lod) => b => {
 /** Ceglany dom z Brooklynu ze schodami do drzwi. */
 const brownstone = lod => b => {
   const W = 11.96, D = 13, G = 1.5, F = 3.4, H = G + 4 * F, trim = 0x5b4034;
-  base(b, W, D, D / 2, 0x7b6a5e); walls(b, W, H, D, { z: D / 2, cols: 4, floors: 4, tint: 1 });
+  base(b, W, D, D / 2, 0x7b6a5e); walls(b, W, H, D, { z: D / 2, cols: 4, floors: 4, grain: 'cegla', tint: 1 }); if (lod > 1) pipe(b, W / 2 - 0.02, H, 0x3b3330);
   b.add(box(W, 0.9, 1.1), trim, { at: [0, H, 0], shade: [0.7, 1.05] }).add(box(W, 0.3, D), 0x6e6a66, { at: [0, H + 0.1, D / 2] });
   if (!lod) return;
   if (lod > 1) for (let x = -5.4; x < 5.6; x += 1.2) b.add(box(0.22, 0.6, 0.35), trim, { at: [x, H - 0.55, -0.3] });
@@ -130,10 +157,10 @@ const brownstone = lod => b => {
   if (lod > 1) { b.add(ball(0.55, 1), 0x4f8f3a, { at: [1.4, 0.5, -0.9], scale: [2.6, 0.9, 0.8], jitter: 0.08, soft: true, shade: [0.5, 1.1] }); for (const [cx, cz] of [[3.6, 5], [-1, 9]]) b.add(box(0.9, 1.6, 0.9), 0x8c4a38, { at: [cx, H + 0.9, cz], grain: 'mur' }); }
 };
 /** Drewniany zbiornik na wodę, znak nowojorskich dachów. */
-const tank = (b, x, y, z, k = 1) => { for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) tube(b, [x + i * 1.1 * k, y, z + j * 1.1 * k], [x + i * 0.9 * k, y + 2.2 * k, z + j * 0.9 * k], 0.1, 0.1, 0x3b3d40, { sides: 4 }); b.add(cyl(1.5 * k, 1.6 * k, 2.8 * k, 10), 0x8a6242, { at: [x, y + 3.6 * k, z], ...SMOOTH, grain: 'pion' }).add(cone(1.75 * k, 1.1 * k, 10), 0x5a4a40, { at: [x, y + 5.5 * k, z], ...SMOOTH }); };
+export const tank = (b, x, y, z, k = 1) => { for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) tube(b, [x + i * 1.1 * k, y, z + j * 1.1 * k], [x + i * 0.9 * k, y + 2.2 * k, z + j * 0.9 * k], 0.1, 0.1, 0x3b3d40, { sides: 4 }); b.add(cyl(1.5 * k, 1.6 * k, 2.8 * k, 10), 0x8a6242, { at: [x, y + 3.6 * k, z], ...SMOOTH, grain: 'pion' }).add(cone(1.75 * k, 1.1 * k, 10), 0x5a4a40, { at: [x, y + 5.5 * k, z], ...SMOOTH }); };
 const czynszowka = lod => b => {
   const W = 11.96, D = 14, G = 4, F = 3.1, n = 5, H = G + n * F;
-  base(b, W, D, D / 2, 0x6f655e); shop(b, W, G, lod, { awning: lod > 1 ? 0x2f6a4a : 0, sign: 0xb5402f, gate: 0x33302e, d: D }); walls(b, W, H - G, D, { y: G, z: D / 2, cols: 4, floors: n, tint: 1 });
+  base(b, W, D, D / 2, 0x6f655e); shop(b, W, G, lod, { awning: 0x2f6a4a, stripes: true, sign: 0xb5402f, frame: 0x33302e, gate: 0x33302e, d: D }); walls(b, W, H - G, D, { y: G, z: D / 2, cols: 4, floors: n, grain: 'cegla', tint: 1 });
   b.add(box(W, 0.8, 0.9), 0x4f5a4e, { at: [0, H, 0], shade: [0.7, 1.05] }).add(box(W, 0.3, D), 0x6e6a66, { at: [0, H + 0.05, D / 2] });
   if (!lod) return;
   tank(b, 2.4, H, 8);
@@ -149,9 +176,10 @@ const czynszowka = lod => b => {
 const wiezowiec = lod => b => {
   const steps = [[23.9, 24, 0, 27], [18.5, 19, 27, 66], [12.5, 13, 66, 88]];
   base(b, 23.9, 24, 12, 0x77716a); b.add(box(23.9, 5.6, 24), 0x8d857a, { at: [0, 2.8, 12], shade: [0.7, 1] });
-  for (const s of [-1, 1]) b.add(plane(9, 4), 0xffffff, { at: [s * 6.4, 2.6, -0.06], rot: [0, PI, 0], grain: 'witryna', cells: [4, 1] }); if (lod) { b.add(box(3.4, 4.6, 0.4), 0xc9a24a, { at: [0, 2.3, -0.1], gloss: 0.6 }).add(plane(2.6, 3.8), 0xffffff, { at: [0, 2, -0.32], rot: [0, PI, 0], grain: 'witryna', cells: [2, 1] }).add(box(5, 0.35, 2), 0x2c3a36, { at: [0, 4.9, -1] }); }
+  for (const s of [-1, 1]) b.add(plane(9, 4), 0xffffff, { at: [s * 6.4, 2.6, -0.06], rot: [0, PI, 0], grain: 'witryna', cells: [4, 1] }); if (lod) for (const s of [-1, 1]) { b.add(box(9.4, 0.8, 0.3), 0x2c3a36, { at: [s * 6.4, 5, -0.1] }); label(b, FULL, 5.4, 0.68, { at: [s * 6.4, 5, -0.27], ry: PI, grain: 'szyld', slot: s > 0 ? 1 : 0, glow: 0.06 }); if (lod > 1) { for (let i = 0; i <= 4; i++) b.add(box(0.16, 4.1, 0.2), 0xb9a06a, { at: [s * 6.4 + (i / 4 - 0.5) * 9, 2.55, -0.12], gloss: 0.4 }); b.add(box(9.2, 0.5, 0.24), 0x4a4640, { at: [s * 6.4, 0.3, -0.1] }); } }
+  if (lod) { b.add(box(3.4, 4.6, 0.4), 0xc9a24a, { at: [0, 2.3, -0.1], gloss: 0.6 }).add(plane(2.6, 3.8), 0xffffff, { at: [0, 2, -0.32], rot: [0, PI, 0], grain: 'witryna', cells: [2, 1] }).add(box(5, 0.35, 2), 0x2c3a36, { at: [0, 4.9, -1] }); }
   for (const [w, d, y0, y1] of steps) {
-    const y = y0 || 5.6; walls(b, w, y1 - y, d, { y, z: 12, cols: Math.round(w / 2.3), floors: Math.round((y1 - y) / 3.7), tint: 1 });
+    const y = y0 || 5.6; walls(b, w, y1 - y, d, { y, z: 12, cols: Math.round(w / 2.3), floors: Math.round((y1 - y) / 3.7), grain: 'ciosy', tint: 1 });
     b.add(box(w + 0.7, 1, d + 0.7), 0xffffff, { at: [0, y1, 12], tint: 1, shade: [0.75, 1.08] });
     if (lod > 1) for (const x of [-1, 1]) for (const z of [-1, 1]) b.add(box(1.2, 2.6, 1.2), 0xffffff, { at: [x * (w / 2 - 0.5), y1 + 1.2, 12 + z * (d / 2 - 0.5)], tint: 1, shade: [0.8, 1.05] });
   }
@@ -168,33 +196,29 @@ const szklany = lod => b => {
 const ekran = lod => b => {
   const H = 44; base(b, 23.9, 20); walls(b, 23.9, H, 20, { z: 10, cols: 9, floors: 12, grain: 'biuro', tint: 1 }); b.add(plane(23, 5), 0xffffff, { at: [0, 2.8, -0.08], rot: [0, PI, 0], grain: 'witryna', cells: [7, 1] }).add(box(24.2, 1, 20.4), 0x4b5056, { at: [0, H, 10] });
   const S = [[-6, 14, 10.4, 14, 0xff3d7a, 0xffd34d], [5.8, 11.4, 11, 8.4, 0x1fb6ff, 0xffffff], [5.8, 21.8, 11, 10.6, 0xffb21f, 0xd7263d], [-6, 29, 10.4, 13, 0x7b4dff, 0x5dffe0], [5.8, 34.8, 11, 12.6, 0x19d98a, 0xffffff]];
-  for (const [x, y, w, h, c, c2] of S) {
+  for (const [i, [x, y, w, h, c, c2]] of S.entries()) {
     b.add(box(w + 0.6, h + 0.6, 0.9), 0x15171c, { at: [x, y, -0.35] }).add(plane(w, h), c, { at: [x, y, -0.83], rot: [0, PI, 0], glow: 0.62, shade: [0.72, 1.15] });
+    if (lod && h > 10) { label(b, [0, 0.3, 1, Math.min(0.7, (0.5 * h) / w)], w, h, { at: [x, y, -0.86], ry: PI, grain: 'plakat', slot: [0, 1, 1, 2, 3][i], glow: 0.5 }); continue; }
     if (lod) { b.add(disc(Math.min(w, h) * 0.3, 20), c2, { at: [x + w * 0.16, y + h * 0.08, -0.93], rot: [0, PI, 0], glow: 0.7 }).add(plane(w * 0.7, h * 0.09), c2, { at: [x, y - h * 0.33, -0.93], rot: [0, PI, 0], glow: 0.7 }); if (lod > 1) b.add(disc(Math.min(w, h) * 0.17, 16), c, { at: [x + w * 0.16, y + h * 0.08, -1.03], rot: [0, PI, 0], glow: 0.62 }).add(plane(w * 0.42, h * 0.05), 0xffffff, { at: [x, y - h * 0.43, -0.93], rot: [0, PI, 0], glow: 0.8 }); }
   }
   b.add(box(23.4, 0.7, 0.5), 0xffffff, { at: [0, 6.1, -0.3], glow: 0.7 });
 };
-/** Szyld wystający nad chodnik. Znaki są zmyślone, żeby niczego nie udawały. */
-function board(b, x, y, h, color, lod, w = 1.3) {
-  b.add(box(0.36, h, w), color, { at: [x, y, -w / 2 - 0.15], glow: -1.15, shade: [0.94, 1.04] }); if (!lod) return;
-  const n = Math.floor(h / 1.25), ink = 0xffffff, step = h / n;
-  for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const at = (dy, dz) => [x + s * 0.2, y + h / 2 - (i + 0.5) * step + dy, -w / 2 - 0.15 + dz], o = { glow: -1.2 }; b.add(box(0.03, 0.12, 0.72), ink, { at: at(0.25, 0), ...o }).add(box(0.03, 0.62, 0.12), ink, { at: at(0, (i % 2 ? 1 : -1) * 0.14), ...o }); if (lod > 1) b.add(box(0.03, 0.1, 0.5), ink, { at: at(-0.05, 0), ...o }).add(box(0.03, 0.1, 0.62), ink, { at: at(-0.28, 0.04), ...o }); }
-}
 const biurowiec = lod => b => {
   const W = 11.9, D = 14, G = 4, H = 27; base(b, W, D); walls(b, W, G, D, { z: D / 2, cols: 4, floors: 1, grain: 'witryna' }); b.add(box(W, 0.6, 1.1), 0x5b6268, { at: [0, G, 0] });
   walls(b, W, H - G, D, { y: G, z: D / 2, cols: 5, floors: 7, grain: 'biuro', tint: 1 }); b.add(box(W, 0.9, D), 0xffffff, { at: [0, H + 0.2, D / 2], tint: 1, shade: [0.8, 1] });
   if (!lod) return;
   b.add(box(3.4, 1.8, 4), 0xb9bec2, { at: [-2.4, H + 1.5, 8] }).add(box(2, 1.2, 2), 0x8f969b, { at: [3, H + 1.2, 4.6] }); if (lod > 1) for (const x of [2.5, 3.5]) b.add(cyl(0.38, 0.38, 0.1, 10), 0x3b4045, { at: [x, H + 1.85, 4.6] });
-  board(b, W / 2 - 0.5, 13, 10, 0x2f6fd8, lod);
+  vertical(b, W / 2 - 0.5, 13, 10, 1.3, 0x2f6fd8, lod); b.add(box(6.4, 0.8, 0.2), 0x2b3136, { at: [-1.6, G + 0.05, -0.56] }); label(b, FULL, 6.2, 0.72, { at: [-1.6, G + 0.05, -0.68], ry: PI, grain: 'szyld', slot: 4, glow: 0.08 });
+  for (const x of [-W / 2 + 0.15, -W / 6, W / 6, W / 2 - 0.15]) b.add(box(0.3, G, 0.24), 0x8d9296, { at: [x, G / 2, -0.06] });
 };
 const neonowiec = lod => b => {
   const W = 11.9, D = 14, H = 25; base(b, W, D); walls(b, W, 4, D, { z: D / 2, cols: 4, floors: 1, grain: 'witryna' }); walls(b, W, H - 4, D, { y: 4, z: D / 2, cols: 5, floors: 6, grain: 'biuro', tint: 1 }); b.add(box(W, 0.9, D), 0xffffff, { at: [0, H + 0.2, D / 2], tint: 1 });
   b.add(box(W - 0.2, 1.5, 0.5), 0xe8323f, { at: [0, 4.6, -0.25], glow: -1.2 }).add(box(7.4, 5, 0.6), 0x15171c, { at: [-1.6, 20, -0.25] }).add(plane(7, 4.6), 0x29b6ff, { at: [-1.6, 20, -0.58], rot: [0, PI, 0], glow: 0.55, shade: [0.7, 1.15] });
-  board(b, W / 2 - 0.5, 14, 13, 0xff2f72, lod, 1.5); board(b, -W / 2 + 0.5, 10, 7, 0x1fae7a, lod);
+  vertical(b, W / 2 - 0.5, 14, 13, 1.6, 0xff2f72, lod, 1); vertical(b, -W / 2 + 0.5, 10, 7, 0.95, 0x1fae7a, lod, 2);
   if (!lod) return;
   b.add(disc(1.5, 18), 0xffe14d, { at: [-0.4, 20.2, -0.61], rot: [0, PI, 0], glow: 0.7 }).add(plane(3, 0.4), 0xffffff, { at: [-2.6, 18.4, -0.61], rot: [0, PI, 0], glow: 0.7 });
-  for (let i = 0; i < 6; i++) b.add(box(0.85, 0.75, 0.06), 0xfff6e0, { at: [-4.4 + i * 1.75, 4.6, -0.53], glow: -1.4 });
-  for (const [y, c] of [[8.4, 0xffb01f], [11.6, 0xffffff], [14.8, 0x7ddc3a]]) b.add(box(6.6, 1.1, 0.3), c, { at: [-1.2, y, -0.2], glow: -1.1 }).add(box(4.4, 0.3, 0.05), 0x2a2030, { at: [-1.2, y, -0.37] });
+  label(b, FULL, W - 0.5, 1.36, { at: [0, 4.6, -0.52], ry: PI, grain: 'szyld', slot: 4, glow: 0.1 });
+  for (const [y, c, slot] of [[8.4, 0xffb01f, 5], [11.6, 0xffffff, 6], [14.8, 0x7ddc3a, 7]]) { b.add(box(7.4, 1.06, 0.3), c, { at: [-1.2, y, -0.2], glow: -1.1 }); label(b, FULL, 7.2, 0.92, { at: [-1.2, y, -0.37], ry: PI, grain: 'szyld', slot, glow: 0.08 }); }
 };
 /** Dwie drewniane pracownie pod wspólnym dachem, z zasłonkami i lampionami. */
 const domek = lod => b => {
@@ -210,15 +234,6 @@ const domek = lod => b => {
 function paper(b, x, y, z, r, n = 9, color = 0xe23a26) { b.add(lathe([[r * 0.5, -r * 1.25], [r * 0.95, -r * 0.8], [r * 1.08, 0], [r * 0.95, r * 0.8], [r * 0.5, r * 1.25]], n), color, { at: [x, y, z], ...SMOOTH, glow: -1.15, shade: [0.82, 1.1] }); for (const s of [-1, 1]) b.add(cyl(r * 0.56, r * 0.56, r * 0.24, n), 0x1f1d1c, { at: [x, y + s * r * 1.32, z] }); }
 
 // ---------- na chodniku ----------
-const CAR = [[-2.05, 0.32], [-2.08, 0.62], [-1.95, 0.86], [-1.15, 0.98], [-0.55, 1.42], [0.75, 1.45], [1.45, 1.02], [2, 0.92], [2.1, 0.6], [2.05, 0.32]], GLASS = [[-1.02, 0.98], [-0.52, 1.36], [0.7, 1.38], [1.26, 1.02]];
-const car = (taxi = false) => b => {
-  const paint = taxi ? 0xf6b61c : 0xffffff, t = taxi ? 0 : 1, body = slab(outline(CAR), 1.7), glass = slab(outline(GLASS), 1.74);
-  b.add(body, paint, { at: [0, 0, -0.85], tint: t, gloss: 0.7, shade: [0.72, 1.08] }).add(glass, 0x1d2730, { at: [0, 0, -0.87], gloss: 0.95 });
-  b.add(box(0.05, 0.42, 1.76), paint, { at: [0.1, 1.2, 0], tint: t }); quad(b, [-1.12, 1, -0.7], [-1.12, 1, 0.7], [-0.6, 1.4, 0.64], [-0.6, 1.4, -0.64], 0x1d2730, { out: [-1, 1, 0], gloss: 0.95 }); quad(b, [1.4, 1.05, -0.7], [1.4, 1.05, 0.7], [0.82, 1.44, 0.64], [0.82, 1.44, -0.64], 0x1d2730, { out: [1, 1, 0], gloss: 0.95 });
-  for (const x of [-1.28, 1.3]) for (const s of [-1, 1]) b.add(cyl(0.34, 0.34, 0.2, 12), 0x17191b, { at: [x, 0.34, s * 0.78], rot: [PI / 2, 0, 0] }).add(cyl(0.2, 0.2, 0.22, 8), 0xb9bfc4, { at: [x, 0.34, s * 0.78], rot: [PI / 2, 0, 0], gloss: 0.6 });
-  for (const s of [-0.58, 0.58]) b.add(box(0.06, 0.14, 0.34), 0xfff4d0, { at: [-2.06, 0.7, s], glow: -0.8, gloss: 0.6 }).add(box(0.06, 0.14, 0.34), 0xd21f26, { at: [2.07, 0.74, s], glow: -0.7 });
-  if (taxi) { b.add(box(0.24, 0.18, 0.7), 0xfff2c0, { at: [0.05, 1.55, 0], glow: -1.3 }); for (const s of [-1, 1]) for (let i = 0; i < 8; i++) b.add(box(0.16, 0.08, 0.02), i % 2 ? 0x1a1a1a : 0xffffff, { at: [-0.9 + i * 0.24, i % 2 ? 0.72 : 0.72, s * 0.86] }); }
-};
 /** Krasnal z brązu, wysoki na jakieś 70 cm. prop: 'latarka', 'kwiat', 'rower' albo nic. */
 function gnome(b, x, z, k, ry, prop = null, y = 0) {
   const c = Math.cos(ry), s = Math.sin(ry), at = (u, v, w) => [x + (u * c + w * s) * k, y + v * k, z + (w * c - u * s) * k], M = 0xa8743c, o = { ...SMOOTH, gloss: 0.55, shade: [0.72, 1.12] }, put = (g, color, p, more = {}) => b.add(g, color, { at: at(...p), scale: k, rot: [0, ry, 0], ...o, ...more }), limb = (p, q, r) => tube(b, at(...p), at(...q), r * k, r * 0.85 * k, M, { sides: 6, open: false, gloss: 0.55 });
@@ -238,7 +253,6 @@ const STREET = {
     const iron = 0x23302c; b.add(lathe([[0.24, 0], [0.22, 0.25], [0.11, 0.4], [0.075, 0.9], [0.05, 3], [0.09, 3.1], [0.04, 3.2]], 9), iron, { ...SMOOTH, gloss: 0.4 }).add(cyl(0.2, 0.11, 0.5, 6, true), 0xffe0a4, { at: [0, 3.48, 0], glow: -1.9 }).add(cone(0.27, 0.24, 6), iron, { at: [0, 3.84, 0] }).add(ball(0.05, 0), iron, { at: [0, 4, 0] });
     for (let i = 0; i < 6; i++) { const a = (i / 6) * 2 * PI + 0.52; tube(b, [Math.sin(a) * 0.11, 3.22, Math.cos(a) * 0.11], [Math.sin(a) * 0.2, 3.73, Math.cos(a) * 0.2], 0.014, 0.014, iron, { sides: 3 }); } tube(b, [-0.36, 2.8, 0], [0.36, 2.8, 0], 0.022, 0.022, iron, { sides: 4 });
   },
-  auto: car(), taxi: car(true),
   krasnal(b) { b.add(cyl(0.26, 0.3, 0.1, 10), 0xa39a8e, { at: [0, 0.02, 0] }); gnome(b, 0, 0, 1.1, 0, 'latarka', 0.06); },
   lawka(b) { for (let i = 0; i < 4; i++) b.add(box(1.8, 0.05, 0.1), 0x8a5d3a, { at: [0, 0.46, -0.2 + i * 0.13] }); for (let i = 0; i < 3; i++) b.add(box(1.8, 0.1, 0.04), 0x8a5d3a, { at: [0, 0.6 + i * 0.14, 0.27 + i * 0.03] }); for (const x of [-0.72, 0.72]) b.add(box(0.07, 0.46, 0.46), 0x23302c, { at: [x, 0.23, 0] }).add(box(0.06, 0.5, 0.06), 0x23302c, { at: [x, 0.68, 0.3], rot: [0.16, 0, 0] }); },
   stolik(b) { b.add(cyl(0.38, 0.38, 0.04, 14), 0xf4f1ea, { at: [0, 0.74, 0], gloss: 0.4 }).add(cyl(0.03, 0.03, 0.74, 6), 0x23272a, { at: [0, 0.37, 0] }).add(cyl(0.22, 0.24, 0.04, 10), 0x23272a, { at: [0, 0.03, 0] }).add(cyl(0.05, 0.04, 0.09, 8), 0xffffff, { at: [0.12, 0.8, 0.08] }).add(cyl(0.05, 0.04, 0.09, 8), 0xffffff, { at: [-0.14, 0.8, -0.06] }); chair(b, -0.72, 0, PI / 2 + PI); chair(b, 0.72, 0, PI / 2); b.add(cyl(0.025, 0.025, 2.5, 5), 0xe9e2d2, { at: [0, 1.25, 0] }).add(cone(1.35, 0.5, 8, true), 0xd8402f, { at: [0, 2.45, 0], shade: [1, 0.8] }).add(cone(1.34, 0.49, 8, true), 0x9a2d22, { at: [0, 2.44, 0], scale: [-1, 1, 1], shade: [0.8, 0.6] }); },

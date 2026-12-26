@@ -4,7 +4,7 @@
 // soil: faktura ziemi. farm: szachownica pól w kolorach crops. wood: kolor dalekich lasów. wet: połysk drogi.
 // props: [rodzaj, sztuk na 100 m drogi, od metrów, do metrów, skala od, skala do, kępy 0..1]
 
-import { CASTING, CITIES, CITY_AURAS, CITY_LAMPS, CITY_LOOK, CITY_SCENES, CLUTTER } from './miasta.js';
+import { CASTING, CITIES, CITY_AURAS, CITY_LAMPS, CITY_LOOK, CITY_SCENES, CLUTTER, VEHICLE_KINDS } from './miasta.js';
 
 /** Tynki domów i odcienie głazów. */
 const WALLS = [0xf7efe0, 0xf3dfb4, 0xe9d3c0, 0xdfe6ea, 0xf6e3a8, 0xe4e8d2], STONE = [0x9c9b97, 0x8d9092, 0xaaa69e];
@@ -204,7 +204,7 @@ export const GRASSY = new Set(['slonecznik', 'tulipan', 'grass', 'dryGrass', 'po
 /** Drzewa, które z bliska mają liście wycięte z tekstury. */
 export const LEAFY = new Set(['roundTree', 'poplar', 'birch', 'pine', 'bush', 'spruce', 'snowSpruce', 'winorosl']);
 /** Rzucają cień na drogę. */
-export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'fan4', 'fan5', 'fan6', 'sheep', 'cow', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl', ...CASTING]);
+export const SHADOW = new Set(['roundTree', 'poplar', 'spruce', 'snowSpruce', 'birch', 'pine', 'palm', 'cactus', 'lantern', 'streetLamp', 'rock', 'bush', 'fence', 'rail', 'bend', 'fan', 'fan2', 'fan3', 'fan4', 'fan5', 'fan6', 'sheep', 'cow', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab', 'snowman', 'pillar', 'kapliczka', 'klody', 'winorosl', ...CASTING, ...VEHICLE_KINDS]);
 /** Zwierzęta pasące się w krajobrazie. Te, które biegają, latają i schodzą z drogi, są w zwierzeta.js. */
 export const FAUNA = new Set(['cow', 'sheep', 'kon', 'jelen', 'sarna', 'kozica', 'bocian', 'zuraw', 'ges', 'kot', 'golab']);
 /** Umaszczenie. */
@@ -218,7 +218,7 @@ export const SPOT = {
   roundTree: [2.5, 4], poplar: [1.2, 5.5], birch: [1.4, 4.5], spruce: [1.9, 3.8], snowSpruce: [1.9, 3.8], pine: [2.3, 5], palm: [2.2, 5.5], cactus: [0.6, 2], bush: [1, 0.4], rock: [1.1, 0.3],
   house: [5.6, 2.6], villa: [5.4, 2.4], hut: [5, 2.4], church: [7.5, 4], windmill: [3, 5], pagoda: [5.5, 4], mesa: [25, 2], pillar: [2.6, 2.6], sheep: [0.9, 0.4], cow: [1.2, 0.6], bale: [1, 0.4], snowman: [0.8, 0.8],
   kon: [1.2, 0.8], jelen: [0.9, 0.6], sarna: [0.7, 0.4], kozica: [0.7, 0.4], bocian: [0.35, 0.5], zuraw: [0.35, 0.5], ges: [0.35, 0.2],
-  auto: [1.5, 0.5], taxi: [1.5, 0.5],
+  ...Object.fromEntries(VEHICLE_KINDS.filter(kind => kind !== 'tramwaj').map(kind => [kind, kind === 'autobus' ? [2.6, 1.6] : kind === 'skuter' ? [0.6, 0.4] : kind === 'rowery' ? [0.9, 0.3] : kind === 'van' || kind === 'dostawczak' ? [1.8, 1] : [1.6, 0.6]])), przystanek: [1.8, 1.4], kiosk: [1.7, 1.4],
   stodola: [6.5, 3], turbina: [1.8, 3], kapliczka: [0.8, 1], klody: [1.9, 0.5], winorosl: [1.7, 0.5],
   las: [14, 1.5, true], bor: [14, 1.5, true], borZima: [14, 1.5, true],
 };
