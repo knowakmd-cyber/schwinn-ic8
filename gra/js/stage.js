@@ -32,6 +32,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x14211d);
+    this.renderer.debug.checkShaderErrors = false; // pytanie o błędy wstrzymuje start, a shadery sprawdzają testy
     this.camera = new THREE.PerspectiveCamera(58, 1.5, 0.25, 2600);
     this.world = new World();
     const { scene } = this.world;

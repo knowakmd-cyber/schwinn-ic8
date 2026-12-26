@@ -6,8 +6,39 @@ import * as THREE from 'three';
 import { clamp, lerp, rng } from './util.js';
 import { GRAIN } from './materials.js';
 
-const V = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Matrix4(), E = new THREE.Euler(), Q = new THREE.Quaternion(), C = new THREE.Color();
+const V = new THREE.Vector3(), N = new THREE.Vector3(), M = new THREE.Matrix4(), E = new THREE.Euler(), Q = new THREE.Quaternion(), C = new THREE.Color(), S3 = new THREE.Vector3(), N3 = new THREE.Matrix3();
 const LEAF = -0.75; // liście prześwitują pod światło
+
+/** Liczba w tysięcznych razem ze znakiem, także dla zera od strony ujemnej. */
+const milli = v => Math.round(Math.abs(v) * 1000) * 2 + (v < 0 ? 1 : 0);
+/** Normalne płaskich trójkątów, trzy razy ta sama na trójkąt. */
+function facets(P, I, count) {
+  const out = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 3) {
+    const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, c = (I ? I[i + 2] : i + 2) * 3, ux = P[c] - P[b], uy = P[c + 1] - P[b + 1], uz = P[c + 2] - P[b + 2], vx = P[a] - P[b], vy = P[a + 1] - P[b + 1], vz = P[a + 2] - P[b + 2];
+    const x = Math.fround(uy * vz - uz * vy), y = Math.fround(uz * vx - ux * vz), z = Math.fround(ux * vy - uy * vx), L = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    for (let k = i * 3; k < i * 3 + 9; k += 3) { out[k] = x * L; out[k + 1] = y * L; out[k + 2] = z * L; }
+  }
+  return out;
+}
+/** Gładkie normalne siatki z indeksem: suma po trójkątach wokół wierzchołka. */
+function smoothed(P, I) {
+  const out = new Float32Array(P.length);
+  for (let i = 0; i < I.length; i += 3) {
+    const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3, ux = P[c] - P[b], uy = P[c + 1] - P[b + 1], uz = P[c + 2] - P[b + 2], vx = P[a] - P[b], vy = P[a + 1] - P[b + 1], vz = P[a + 2] - P[b + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    out[a] += x; out[a + 1] += y; out[a + 2] += z; out[b] += x; out[b + 1] += y; out[b + 2] += z; out[c] += x; out[c + 1] += y; out[c + 2] += z;
+  }
+  for (let i = 0; i < out.length; i += 3) { const x = out[i], y = out[i + 1], z = out[i + 2], L = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); out[i] = x * L; out[i + 1] = y * L; out[i + 2] = z * L; }
+  return out;
+}
+/** Kula wokół wszystkich punktów, środek w środku pudełka. */
+function around(P) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; let far = 0;
+  for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+  const x = (lo[0] + hi[0]) * 0.5, y = (lo[1] + hi[1]) * 0.5, z = (lo[2] + hi[2]) * 0.5;
+  for (let i = 0; i < P.length; i += 3) { const a = P[i] - x, b = P[i + 1] - y, c = P[i + 2] - z, d = a * a + b * b + c * c; if (d > far) far = d; }
+  return new THREE.Sphere(new THREE.Vector3(x, y, z), Math.sqrt(far));
+}
 
 /** Skleja bryły. extra = (barwienie egzemplarza, kołysanie, świecenie, połysk; ujemny połysk to liść). */
 export class Builder {
@@ -23,97 +54,88 @@ export class Builder {
   }
 
   add(geo, color, { at = [0, 0, 0], rot = [0, 0, 0], scale = 1, soft = false, shade = [1, 1], span = null, tint = 0, sway = 0, glow = 0, gloss = 0, jitter = 0, grain = null, cells = null } = {}) {
-    const from = this.p.length / 3, s = Array.isArray(scale) ? scale : [scale, scale, scale];
-    M.compose(V.set(...at), Q.setFromEuler(E.set(...rot)), new THREE.Vector3(...s));
-    let g = geo;
+    const from = this.p.length / 3, s = Array.isArray(scale) ? scale : [scale, scale, scale], I = geo.index?.array ?? null;
+    M.compose(V.set(...at), Q.setFromEuler(E.set(...rot)), S3.set(...s));
+    let P = geo.attributes.position.array, nor = geo.attributes.normal?.array;
     if (jitter) {
       // Te same punkty dostają to samo przesunięcie, żeby bryła się nie rozpruła.
-      g = geo.clone();
-      const pos = g.attributes.position, moved = new Map();
-      for (let i = 0; i < pos.count; i++) {
-        const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-        if (!moved.has(key)) moved.set(key, [1, 2, 3].map(() => (this.r() - 0.5) * 2 * jitter));
-        const d = moved.get(key);
-        pos.setXYZ(i, pos.getX(i) + d[0], pos.getY(i) + d[1], pos.getZ(i) + d[2]);
+      const moved = new Map(), old = P; P = P.slice();
+      for (let i = 0; i < P.length; i += 3) {
+        const key = (milli(old[i]) * 131072 + milli(old[i + 1])) * 131072 + milli(old[i + 2]); let d = moved.get(key);
+        if (!d) moved.set(key, d = [(this.r() - 0.5) * 2 * jitter, (this.r() - 0.5) * 2 * jitter, (this.r() - 0.5) * 2 * jitter]);
+        P[i] += d[0]; P[i + 1] += d[1]; P[i + 2] += d[2];
       }
     }
-    if (g.index) g = g.toNonIndexed();
-    if (!soft) { g = g === geo ? g.clone() : g; g.computeVertexNormals(); }
-    g.computeBoundingBox();
-    const { min, max } = g.boundingBox, pos = g.attributes.position, nor = g.attributes.normal;
-    const nm = new THREE.Matrix3().getNormalMatrix(M);
+    const count = I ? I.length : P.length / 3, flat = soft ? null : facets(P, I, count);
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < count; i++) { const k = (I ? I[i] : i) * 3, x = P[k], y = P[k + 1], z = P[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    const m = M.elements, e = N3.getNormalMatrix(M).elements, round = soft && soft !== 'gladko', mx = (x0 + x1) / 2, my = y0 * 0.65 + y1 * 0.35, mz = (z0 + z1) / 2;
     C.set(color);
-    const base = [C.r, C.g, C.b];
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (soft === 'gladko') N.fromBufferAttribute(nor, i);
+    const { r: cr, g: cg, b: cb } = C, { p: outP, n: outN, c: outC, e: outE } = this, tall = y1 - y0 || 1, shaded = typeof shade === 'function', swung = typeof sway === 'function';
+    // Zwykłe tablice zamiast obiektów three.js: tych wierzchołków są setki tysięcy, a gracz czeka na start gry.
+    for (let i = 0; i < count; i++) {
+      const k = (I ? I[i] : i) * 3, x = P[k], y = P[k + 1], z = P[k + 2]; let a, b, c;
       // Miękkie światło: normalna od środka bryły.
-      else if (soft) N.set(pos.getX(i) - (min.x + max.x) / 2, y - (min.y * 0.65 + max.y * 0.35), pos.getZ(i) - (min.z + max.z) / 2);
-      else N.fromBufferAttribute(nor, i);
-      N.applyMatrix3(nm).normalize();
-      V.fromBufferAttribute(pos, i).applyMatrix4(M);
+      if (round) { a = x - mx; b = y - my; c = z - mz; } else if (flat) { a = flat[i * 3]; b = flat[i * 3 + 1]; c = flat[i * 3 + 2]; } else { a = nor[k]; b = nor[k + 1]; c = nor[k + 2]; }
+      const nx = e[0] * a + e[3] * b + e[6] * c, ny = e[1] * a + e[4] * b + e[7] * c, nz = e[2] * a + e[5] * b + e[8] * c, L = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      const X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13], Z = m[2] * x + m[6] * y + m[10] * z + m[14];
       // span: cieniowanie według wysokości w całym modelu, a nie w tej jednej bryle.
-      const k = typeof shade === 'function' ? shade(V.x, V.y, V.z) : lerp(shade[0], shade[1], span ? clamp((V.y - span[0]) / (span[1] - span[0]), 0, 1) : (y - min.y) / (max.y - min.y || 1)), sw = typeof sway === 'function' ? sway(V.x, V.y, V.z) : sway;
-      this.p.push(V.x, V.y, V.z);
-      this.n.push(N.x, N.y, N.z);
-      this.c.push(base[0] * k, base[1] * k, base[2] * k);
-      this.e.push(tint, sw > 5 ? sw : sw * Math.max(0, V.y), glow, gloss);
+      const q = shaded ? shade(X, Y, Z) : lerp(shade[0], shade[1], span ? clamp((Y - span[0]) / (span[1] - span[0]), 0, 1) : (y - y0) / tall), sw = swung ? sway(X, Y, Z) : sway;
+      outP.push(X, Y, Z); outN.push(nx * L, ny * L, nz * L); outC.push(cr * q, cg * q, cb * q); outE.push(tint, sw > 5 ? sw : sw * Math.max(0, Y), glow, gloss);
     }
-    const uv = g.attributes.uv, size = geo.parameters;
-    if (!grain) for (let i = 0; i < pos.count; i++) this.s.push(0, 0, 0);
-    else if (cells) for (let i = 0; i < pos.count; i++) this.s.push(uv.getX(i) * cells[0], uv.getY(i) * cells[1], GRAIN[grain]); // fasada: ile okien wokół i ile pięter
+    const uv = geo.attributes.uv?.array, size = geo.parameters, at2 = i => (I ? I[i] : i) * 2;
+    if (!grain) for (let i = 0; i < count; i++) this.s.push(0, 0, 0);
+    else if (cells) for (let i = 0; i < count; i++) this.s.push(uv[at2(i)] * cells[0], uv[at2(i) + 1] * cells[1], GRAIN[grain]); // fasada: ile okien wokół i ile pięter
     else if (uv && size?.radiusTop !== undefined && grain !== 'dachowka' && grain !== 'gont') {
       // Pień i kłoda: faktura owija się wokół, a na szwie spotyka się sama ze sobą.
-      const round = Math.max(1, Math.round(Math.PI * (size.radiusTop + size.radiusBottom) * s[0] * 1.1)) / 1.1, tall = size.height * s[1];
-      for (let i = 0; i < pos.count; i++) this.s.push(uv.getX(i) * round, uv.getY(i) * tall, GRAIN[grain]);
+      const around = Math.max(1, Math.round(Math.PI * (size.radiusTop + size.radiusBottom) * s[0] * 1.1)) / 1.1, high = size.height * s[1];
+      for (let i = 0; i < count; i++) this.s.push(uv[at2(i)] * around, uv[at2(i) + 1] * high, GRAIN[grain]);
     } else this.#map(from, GRAIN[grain]);
     return this;
   }
 
   /** Jeden trójkąt zwrócony w stronę `out`. ks: jasność w każdym rogu, normal: światło (domyślnie płaskie), uv: miejsce w teksturze liści. */
   face(pts, color, { out, ks = [1, 1, 1], normal = null, tint = 0, sway = 0, glow = 0, gloss = 0, both = false, grain = null, uv = null }) {
-    let [a, b, c] = pts, [ka, kb, kc] = ks, [ta, tb, tc] = uv ?? [];
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    if (out && n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) { [b, c] = [c, b]; [kb, kc] = [kc, kb]; [tb, tc] = [tc, tb]; n = n.map(v => -v); }
-    const L = Math.hypot(...n) || 1; n = normal ?? n.map(v => v / L);
+    let [a, b, c] = pts, [ka, kb, kc] = ks, ta, tb, tc; if (uv) [ta, tb, tc] = uv;
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+    let x = uy * wz - uz * wy, y = uz * wx - ux * wz, z = ux * wy - uy * wx;
+    if (out && x * out[0] + y * out[1] + z * out[2] < 0) { [b, c] = [c, b]; [kb, kc] = [kc, kb]; [tb, tc] = [tc, tb]; x = -x; y = -y; z = -z; }
+    const L = Math.sqrt(x * x + y * y + z * z) || 1, flip = normal ? 1 : -1; if (normal) [x, y, z] = normal; else { x /= L; y /= L; z /= L; }
     C.set(color);
-    const put = (list, ks2, nn, at) => {
-      const from = this.p.length / 3;
-      list.forEach((p, i) => { this.p.push(...p); this.n.push(...nn); this.c.push(C.r * ks2[i], C.g * ks2[i], C.b * ks2[i]); this.e.push(tint, sway > 5 ? sway : sway * Math.max(0, p[1]), glow, gloss); if (uv) this.s.push(...at[i], GRAIN[grain ?? 'lisc']); else if (!grain) this.s.push(0, 0, 0); });
-      if (grain && !uv) this.#map(from, GRAIN[grain]);
+    const { r, g, b: bl } = C, kind = GRAIN[grain ?? 'lisc'], put = (p, k, s, t) => {
+      this.p.push(p[0], p[1], p[2]); this.n.push(x * s, y * s, z * s); this.c.push(r * k, g * k, bl * k); this.e.push(tint, sway > 5 ? sway : sway * Math.max(0, p[1]), glow, gloss);
+      if (uv) this.s.push(t[0], t[1], kind); else if (!grain) this.s.push(0, 0, 0);
     };
-    put([a, b, c], [ka, kb, kc], n, [ta, tb, tc]);
-    if (both) put([a, c, b], [ka, kc, kb], normal ?? n.map(v => -v), [ta, tc, tb]);
+    let from = this.p.length / 3;
+    put(a, ka, 1, ta); put(b, kb, 1, tb); put(c, kc, 1, tc); if (grain && !uv) this.#map(from, GRAIN[grain]);
+    if (both) { from += 3; put(a, ka, flip, ta); put(c, kc, flip, tc); put(b, kb, flip, tb); if (grain && !uv) this.#map(from, GRAIN[grain]); }
     return this;
   }
 
   /** Powtarzające się wierzchołki są łączone, żeby karta graficzna liczyła je raz. Zabytek stoi w jednym egzemplarzu, więc tam szkoda na to czasu. */
   build(weld = true, detail = 1000) { // detail: na ile części metra zaokrągla się położenie przy łączeniu
-    const index = [], p = [], n = [], c = [], e = [], s = [], count = this.p.length / 3, rich = this.s.some(v => v), pick = (from, i, m, to) => { for (let k = 0; k < m; k++) to.push(from[i * m + k]); };
+    const { p, n, c, e, s } = this, count = p.length / 3, rich = s.some(v => v), index = new Uint32Array(count), kept = new Int32Array(count);
     // Tablica mieszająca na zaokrąglonych liczbach: 16 na wierzchołek, w kolejce od `first`.
-    const size = 2 ** Math.ceil(Math.log2(count * 2 + 2)), table = new Int32Array(size), first = new Int32Array(weld ? count * 16 : 0), now = new Int32Array(16);
+    const size = weld ? 2 ** Math.ceil(Math.log2(count * 2 + 2)) : 0, table = new Int32Array(size), first = new Int32Array(weld ? count * 16 : 0), now = new Int32Array(16);
     let total = 0;
     for (let i = 0; i < count; i++) {
       let k = -1, slot = 0;
       if (weld) {
         let h = 17;
-        for (let q = 0; q < 3; q++) { const w = i * 3 + q; now[q] = Math.round(this.p[w] * detail); now[q + 3] = Math.round(this.n[w] * 100); now[q + 6] = Math.round(this.c[w] * 100); now[q + 9] = rich ? Math.round(this.s[w] * 500) : 0; }
-        for (let q = 0; q < 4; q++) now[q + 12] = Math.round(this.e[i * 4 + q] * 100);
+        for (let q = 0; q < 3; q++) { const w = i * 3 + q; now[q] = Math.round(p[w] * detail); now[q + 3] = Math.round(n[w] * 100); now[q + 6] = Math.round(c[w] * 100); now[q + 9] = rich ? Math.round(s[w] * 500) : 0; }
+        for (let q = 0; q < 4; q++) now[q + 12] = Math.round(e[i * 4 + q] * 100);
         for (let q = 0; q < 16; q++) { h = Math.imul(h ^ now[q], 0x5bd1e995); h ^= h >>> 15; }
         for (slot = h & (size - 1); table[slot]; slot = (slot + 1) & (size - 1)) { const at = (table[slot] - 1) * 16; let q = 0; while (q < 16 && first[at + q] === now[q]) q++; if (q === 16) { k = table[slot] - 1; break; } }
       }
-      if (k < 0) { k = total++; if (weld) { table[slot] = total; first.set(now, k * 16); } pick(this.p, i, 3, p); pick(this.n, i, 3, n); pick(this.c, i, 3, c); pick(this.e, i, 4, e); if (rich) pick(this.s, i, 3, s); }
-      index.push(k);
+      if (k < 0) { k = total++; kept[k] = i; if (weld) { table[slot] = total; for (let q = 0, at = k * 16; q < 16; q++) first[at + q] = now[q]; } }
+      index[i] = k;
     }
+    const take = (from, m) => { const out = new Float32Array(total * m); for (let i = 0, w = 0; i < total; i++) for (let k = 0, at = kept[i] * m; k < m; k++) out[w++] = from[at + k]; return new THREE.BufferAttribute(out, m); };
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    g.setAttribute('extra', new THREE.Float32BufferAttribute(e, 4));
-    if (rich) g.setAttribute('surf', new THREE.Float32BufferAttribute(s, 3));
-    g.setIndex(index);
-    g.computeBoundingSphere();
+    g.setAttribute('position', take(p, 3)); g.setAttribute('normal', take(n, 3)); g.setAttribute('color', take(c, 3)); g.setAttribute('extra', take(e, 4));
+    if (rich) g.setAttribute('surf', take(s, 3));
+    g.setIndex(new THREE.BufferAttribute(total > 65535 ? index : new Uint16Array(index), 1));
+    g.boundingSphere = around(g.attributes.position.array);
     return g;
   }
 }
@@ -143,9 +165,11 @@ export function loft(rings, n = 10, { sub = 1, caps = [0.6, 0.6] } = {}) {
     for (let j = 0; j < n; j++) { const t = (j / n) * 6.283185, c = Math.cos(t), q = c * (c > 0 ? f : k); P.push([x + ux * q, y + uy * q, z + Math.sin(t) * s]); }
   }
   for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) {
-    const at = (r, c) => P[clamp(r, 0, m - 1) * n + ((c + n) % n)], u = at(i + 1, j), v = at(i - 1, j), w = at(i, j + 1), q = at(i, j - 1);
+    const here = P[i * n + j], u = P[Math.min(i + 1, m - 1) * n + j], v = P[Math.max(i - 1, 0) * n + j], w = P[i * n + ((j + 1) % n)], q = P[i * n + ((j - 1 + n) % n)];
     const pole = i === 0 && A.length ? -1 : i === m - 1 && B.length ? 1 : 0;
-    pos.push(...at(i, j)); nor.push(...(pole ? T[i].map(k => k * pole) : norm(cross([0, 1, 2].map(k => u[k] - v[k]), [0, 1, 2].map(k => w[k] - q[k])))));
+    pos.push(here[0], here[1], here[2]);
+    if (pole) nor.push(T[i][0] * pole, T[i][1] * pole, T[i][2] * pole);
+    else { const N = norm(cross([u[0] - v[0], u[1] - v[1], u[2] - v[2]], [w[0] - q[0], w[1] - q[1], w[2] - q[2]])); nor.push(N[0], N[1], N[2]); }
     if (i < m - 1) { const a = i * n + j, b = a + n, c = i * n + ((j + 1) % n), d = c + n; const turn = ((j + 0.5) / n) * 6.283185, row = [(i - A.length + 0.5) / sub, Math.min(turn, 6.283185 - turn)]; if (i || !A.length) { idx.push(a, b, c); rows.push(row); } if (i < m - 2 || !B.length) { idx.push(c, b, d); rows.push(row); } }
   }
   const g = new THREE.BufferGeometry();
@@ -183,7 +207,7 @@ export function sweep(b, pts, size, color, { sides = 8, sub = 1, ref = [0, 0, 1]
   const pos = [], idx = [], rows = [], turn = 6.283185 / sides, open = caps.map(c => plain && !c); // w szprychach i linkach końce siedzą w innej części
   for (const g of rings) for (let j = 0; j < sides; j++) { const c = Math.cos(j * turn), s = Math.sin(j * turn) * g.w, q = c * (c > 0 ? g.f : g.k); for (let k = 0; k < 3; k++) pos.push(g.at[k] + g.N[k] * q + g.B[k] * s); }
   for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < sides; j++) { const p = i * sides + j, q = i * sides + ((j + 1) % sides), a = (j + 0.5) * turn, row = [(rings[i].t + rings[i + 1].t) / 2, Math.min(a, 6.283185 - a)]; if (paint) for (let k = 0; k < 3; k++) row.push((pos[p * 3 + k] + pos[q * 3 + k] + pos[(p + sides) * 3 + k] + pos[(q + sides) * 3 + k]) / 4); if (i || open[0]) { idx.push(p, q, p + sides); rows.push(row); } if (i < rings.length - 2 || open[1]) { idx.push(q, q + sides, p + sides); rows.push(row); } }
-  const g = new THREE.BufferGeometry(), from = b.p.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const g = new THREE.BufferGeometry(), from = b.p.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.setAttribute('normal', new THREE.BufferAttribute(smoothed(g.attributes.position.array, idx), 3));
   b.add(g, color, { soft: 'gladko', ...opt });
   if (paint) repaint(b, from, paint, rows);
   return b;
@@ -205,7 +229,7 @@ export function tube(b, a, c, r0, r1, color, { sides = 7, open = true, ...opt } 
 }
 
 // ---------- rośliny ----------
-const norm = v => { const L = Math.hypot(...v) || 1; return v.map(x => x / L); };
+const norm = ([x, y, z]) => { const L = Math.sqrt(x * x + y * y + z * z) || 1; return [x / L, y / L, z / L]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** Rogi trójkąta kępki w teksturze liści (materials.js): n to numer pola. */

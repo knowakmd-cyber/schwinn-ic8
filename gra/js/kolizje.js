@@ -19,13 +19,13 @@ export function shape(kind, tall = 1) {
   const q = PLAIN[kind] ? 1 : Math.max(0.2, Math.round(tall * 5) / 5), key = `${kind}/${q}`; let out = shapes.get(key); if (out) return out;
   if (PLAIN[kind]) out = LEVELS.map(() => PLAIN[kind]);
   else {
-    const { index, attributes: { position: P } } = solids.get(kind) ?? model(kind), n = index ? index.count : P.count, at = i => (index ? index.getX(i) : i);
+    const { index, attributes: { position: { array: P } } } = solids.get(kind) ?? model(kind), I = index?.array ?? null, n = I ? I.length : P.length / 3;
     out = LEVELS.map(([lo, hi]) => {
       const a = lo / q, b = hi / q; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let i = 0; i < n; i++) {
         // Krawędź trójkąta przycięta do tej warstwy. Słup ma punkty tylko na dole i na górze, a zajmuje też środek.
-        const k = at(i), l = at(i % 3 === 2 ? i - 2 : i + 1), ya = P.getY(k), yb = P.getY(l); if ((ya < a && yb < a) || (ya > b && yb > b)) continue;
-        for (const end of [0, 1]) { const y = end ? yb : ya, t = ya === yb ? 0 : (Math.min(b, Math.max(a, y)) - ya) / (yb - ya), x = P.getX(k) + (P.getX(l) - P.getX(k)) * t, z = P.getZ(k) + (P.getZ(l) - P.getZ(k)) * t; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+        const m = i % 3 === 2 ? i - 2 : i + 1, k = (I ? I[i] : i) * 3, l = (I ? I[m] : m) * 3, ya = P[k + 1], yb = P[l + 1]; if ((ya < a && yb < a) || (ya > b && yb > b)) continue;
+        for (let end = 0; end < 2; end++) { const y = end ? yb : ya, t = ya === yb ? 0 : (Math.min(b, Math.max(a, y)) - ya) / (yb - ya), x = P[k] + (P[l] - P[k]) * t, z = P[k + 2] + (P[l + 2] - P[k + 2]) * t; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
       }
       const soft = LEAFY.has(kind) ? 0.8 : 1; return x1 >= x0 ? [[(x0 + x1) / 2, (z0 + z1) / 2, ((x1 - x0) / 2) * soft, ((z1 - z0) / 2) * soft]] : [];
     });

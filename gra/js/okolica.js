@@ -80,7 +80,7 @@ export class Place {
     this.landMat = plotMaterial(); this.paintMat = plotMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, depthWrite: false });
     this.wave = null;
     this.markMat = plotMaterial({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false });
-    const base = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-PI / 2), new THREE.MeshLambertMaterial({ color: 0x7f9f58 })); base.renderOrder = -8; base.frustumCulled = false; this.base = base; this.group.add(base);
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-PI / 2), new THREE.MeshLambertMaterial({ color: 0x7f9f58 })); base.renderOrder = 32; base.frustumCulled = false; this.base = base; this.group.add(base);
   }
 
   // ---------- otwieranie ----------
@@ -190,7 +190,7 @@ export class Place {
     }
     const sheet = new Sheet(false), p = {};
     for (const s0 of main) { const e = P.half(s0); for (let w = -e + 0.5; w < e - 0.2; w += 1) { const R = [[-1.8, w - 0.25], [1.8, w - 0.25], [1.8, w + 0.25], [-1.8, w + 0.25]].map(([ds, dw]) => { const [x, z] = P.on(s0 + ds), [x2, z2] = P.on(s0 + ds + 0.5), h = Math.atan2(z2 - z, x2 - x); p.x = x - Math.sin(h) * dw; p.z = z + Math.cos(h) * dw; return sheet.v(p.x, P.height(p.x, p.z) + 0.034, p.z, 0, 1, 0, c, 5); }); sheet.quad(R[0], R[3], R[2], R[1]); } }
-    const m = sheet.mesh(this.markMat); if (m) { m.renderOrder = -2; this.#keep(m); }
+    const m = sheet.mesh(this.markMat); if (m) { m.renderOrder = 38; this.#keep(m); }
   }
   #keep(m) { this.fixed.push(m); this.group.add(m); return m; }
   /** Ścieżka bez krawężników: wał, żwir albo alejka. */
@@ -204,7 +204,7 @@ export class Place {
   /** Rzeka, kanał i stawy: płaskie lustro na zmierzonym poziomie. Brzeg wyznacza grunt, który z niego wystaje. */
   #lake() {
     const blocks = new Map(); for (const [y, x, z, long] of this.P.pools) for (let a = x; a < x + long - 0.1;) { const b = Math.min(x + long, (Math.floor((a + 0.1) / 240) + 1) * 240), k = `${Math.floor((a + 0.1) / 240)}/${Math.floor(z / 240)}`; if (!blocks.has(k)) blocks.set(k, { p: [], i: [] }); const { p, i } = blocks.get(k), n = p.length / 3; p.push(a, y, z, b, y, z, b, y, z + 5, a, y, z + 5); i.push(n, n + 3, n + 1, n + 1, n + 3, n + 2); a = b; }
-    for (const { p, i } of blocks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(i); g.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(g, this.#wave())); m.renderOrder = -3.5; m.userData.view = 1000; }
+    for (const { p, i } of blocks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(i); g.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(g, this.#wave())); m.renderOrder = 36.5; m.userData.view = 1000; }
   }
   /** Wał przeciwpowodziowy: płaska korona i trawiaste skarpy, które na dole wchodzą w ziemię. */
   #dyke() {
@@ -216,7 +216,7 @@ export class Place {
         const row = W.map(w => { const X = x + nx * w, Z = z + nz * w, off = Math.max(0, Math.abs(w) - BANK.top), k = off ? Math.sign(w) / BANK.slope : 0, c = this.#soil(X, Z, 0.12), dry = 0.35 + 0.3 * noise2(X / 9, Z / 9, 52); return sheet.v(X, y - off / BANK.slope, Z, nx * k, 1, nz * k, c.map((v, j) => lerp(v, HAY[j], dry) * (off ? 0.97 : 1)), 0); });
         if (last) for (let j = 1; j < W.length; j++) sheet.quad(last[j - 1], last[j], row[j], row[j - 1]); last = row;
       }
-      const m = sheet.mesh(this.landMat); if (m) { m.receiveShadow = true; m.renderOrder = -6; this.#keep(m); }
+      const m = sheet.mesh(this.landMat); if (m) { m.receiveShadow = true; m.renderOrder = 34; this.#keep(m); }
     }
   }
   /** Kolor trawy w tym miejscu: łaty, pod drzewami ciemniej, a przy wodzie muł. */
@@ -250,8 +250,8 @@ export class Place {
         if (before) for (const o of [-1, 1]) { const f = before[o], t = now[o]; if (f.bay || t.bay) put(9.2, [[f.edge, t.edge, t[0], f[0]].flatMap(v => [v[0], v[2]])], cobble, 3); } // bruk zatoki kończy się dokładnie tam, gdzie krawężnik
         before = now;
       }
-      const dust = gravel.mesh(this.paintMat); if (dust) { dust.receiveShadow = true; dust.renderOrder = -3; this.#keep(dust); }
-      if (index.length) { const geo = new THREE.BufferGeometry(); for (const k in A) geo.setAttribute(k, A[k]); geo.setIndex(index); geo.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(geo, this.world.mats.street)); m.receiveShadow = true; m.renderOrder = -3; }
+      const dust = gravel.mesh(this.paintMat); if (dust) { dust.receiveShadow = true; dust.renderOrder = 37; this.#keep(dust); }
+      if (index.length) { const geo = new THREE.BufferGeometry(); for (const k in A) geo.setAttribute(k, A[k]); geo.setIndex(index); geo.computeBoundingSphere(); const m = this.#keep(new THREE.Mesh(geo, this.world.mats.street)); m.receiveShadow = true; m.renderOrder = 37; }
       const k = kerb.mesh(this.world.mats.prop); if (k) { k.receiveShadow = true; k.userData.view = 260; this.#keep(k); }
     }
   }
@@ -267,11 +267,11 @@ export class Place {
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (P.fine.has(j * g.nx + i)) { // brzeg rzeki i wał: siatka co 5 m
       const f = P.fine.get(j * g.nx + i), from = sheet.n; roots.set(j * g.nx + i, from); for (let b = 0; b < 6; b++) for (let a = 0; a < 6; a++) { const x = g.x + (i + a / 5) * G, z = g.z + (j + b / 5) * G, y = lerpCell(P.land, j * g.nx + i, g.nx, a / 5, b / 5) + f[b * 6 + a], [nx, nz] = this.#tilt(x, z); sheet.v(x, y, z, nx, 1, nz, this.#soil(x, z, this.#cover(x, z), y), 0); if (a && b) { const d = from + b * 6 + a; sheet.tri(d - 7, d, d - 6); sheet.tri(d - 7, d - 1, d); } }
     }
-    add(sheet, this.landMat, { receiveShadow: true, renderOrder: -6 }); yield;
+    add(sheet, this.landMat, { receiveShadow: true, renderOrder: 34 }); yield;
     const paint = new Sheet(false); let work = 0;
     for (const q of t.flats) if (q.whole) for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (q.area.whole(i, j)) top.set(j * g.nx + i, q); // co leży na wierzchu i zasłania resztę
     for (const q of t.flats) { if (q.whole) this.#carpet(paint, q, sheet, roots, top, i0, i1, j0, j1); else this.#drape(paint, q, top, i0, i1, j0, j1); if (++work % 40 === 0) yield; }
-    add(paint, this.paintMat, { receiveShadow: true, renderOrder: -4 }); if (paint.m) t.meshes.at(-1).userData.view = 480; yield; // dalej z wysokości siodła droga ma grubość piksela
+    add(paint, this.paintMat, { receiveShadow: true, renderOrder: 36 }); if (paint.m) t.meshes.at(-1).userData.view = 480; yield; // dalej z wysokości siodła droga ma grubość piksela
     const homes = new Sheet(true), trim = new Sheet(true); work = 0;
     for (const q of t.houses) { this.#house(homes, trim, q); if (++work % 3 === 0) yield; }
     for (const q of t.parts) { this.#part(homes, q); if (++work % 8 === 0) yield; }
@@ -671,7 +671,7 @@ export class Place {
     this.#ride(clamp(time - (this.clock ?? time), 0, 0.1), focus); this.clock = time;
     const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, this.low, c.z); const S = world.seaUniforms; S.sky.value.set(world.look.sky.mid); S.low.value.copy(world.scene.fog.color); S.sunColor.value.set(world.look.sun.color);
     if (!this.at || Math.hypot(focus.x - this.at[0], focus.z - this.at[1]) > 25) {
-      this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140, high = c.y - focus.y > 20; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && (t.d < (m.userData.view ?? Infinity) || (high && m.renderOrder < 0)); }
+      this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140, high = c.y - focus.y > 20; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && (t.d < (m.userData.view ?? Infinity) || (high && m.renderOrder > 0)); }
       this.queue = list.sort((a, b) => a.d - b.d);
       for (const m of this.fixed) { const s = m.geometry.boundingSphere, far = Math.hypot(s.center.x - focus.x, s.center.z - focus.z) - s.radius; m.visible = far < (m.userData.view ?? VIEW); }
       for (const t of this.tiles.values()) for (const m of t.meshes) if (m.renderOrder === 0 && !m.userData.view) m.castShadow = world.shadows && t.d < 150 + world.reach;

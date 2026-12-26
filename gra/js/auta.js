@@ -8,7 +8,7 @@ import { addModels, ball, box, cyl, tube } from './props.js';
 
 const PI = Math.PI, BLACK = 0x16191c, GLASS = 0x1a252e, CHROME = 0xc6ccd1, LAMP = 0xf4f2e6, RED = 0xc41a22;
 const PAINT = [0xffffff, 1, 0.75], TRIM = [BLACK, 0, 0.12], WINDOW = [GLASS, 0, 0.95], FRONT = [LAMP, 0, 0.8, -0.35], BACK = [RED, 0, 0.6, -0.3];
-const norm = v => { const L = Math.hypot(...v); return L > 1e-9 ? v.map(x => x / L) : [0, 1, 0]; };
+const norm = ([x, y, z]) => { const L = Math.sqrt(x * x + y * y + z * z); return L > 1e-9 ? [x / L, y / L, z / L] : [0, 1, 0]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], sub = (a, c) => [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
 const tones = new Map(), rgb = hex => { if (!tones.has(hex)) { const c = new THREE.Color(hex); tones.set(hex, [c.r, c.g, c.b]); } return tones.get(hex); };
 const byHeight = y => lerp(0.7, 1.06, clamp(y / 1.1, 0, 1));

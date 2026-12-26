@@ -21,7 +21,7 @@ import { clamp, count, dayKey, num } from './util.js';
 import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
-import { halina } from './halina.js';
+import { halina, spare } from './halina.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
 import { Cloud, readLink } from './chmura.js';
 import { store } from './magazyn.js';
@@ -581,7 +581,7 @@ function frame(now) {
     if (!app.held) app.lens?.tick(Math.min(dt, 0.1) * pace);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
-  if (ride || !(rest || halina()?.spare)) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
+  if (ride || !(rest || spare())) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
   stage.render(dt);
 }
 
@@ -612,8 +612,9 @@ function begin() {
     $('veilText').textContent = 'Coś poszło nie tak przy starcie gry. Odśwież stronę, postęp jest nadal zapisany.';
     return;
   }
-  app.stage.warm(); halina(); // model trenerki też powstaje za zasłoną
-  requestAnimationFrame(t => { last = t; frame(t); veil(false); });
+  app.stage.warm();
+  // Trenerki nie widać przy wyborze profilu, więc jej model powstaje chwilę po starcie. Kto wejdzie do domu szybciej, dostanie ją od razu.
+  requestAnimationFrame(t => { last = t; frame(t); veil(false); setTimeout(halina, 900); });
 
   app.invite(); if (!topWindow()) app.tidy(); cloud.sync();
   addEventListener('popstate', () => app.retreat());

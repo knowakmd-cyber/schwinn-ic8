@@ -12,23 +12,25 @@ const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], 
 const flip = ([x, y, z]) => [-x, y, z];
 
 // ---------- gładkie bryły ----------
-const ell = (x, y, z, [cx, cy, cz], [rx, ry, rz]) => { const a = (x - cx) / rx, b = (y - cy) / ry, c = (z - cz) / rz, k = Math.hypot(a, b, c); return k < 1e-4 ? -Math.min(rx, ry, rz) : (k * (k - 1)) / Math.hypot(a / rx, b / ry, c / rz); };
-const bone = (x, y, z, a, b, ra, rb) => { const u = b[0] - a[0], v = b[1] - a[1], w = b[2] - a[2], t = clamp(((x - a[0]) * u + (y - a[1]) * v + (z - a[2]) * w) / (u * u + v * v + w * w), 0, 1); return Math.hypot(x - a[0] - u * t, y - a[1] - v * t, z - a[2] - w * t) - lerp(ra, rb, t); };
+// Pierwiastek zamiast Math.hypot, bo te funkcje liczą się przy starcie gry setki tysięcy razy.
+const ell = (x, y, z, o, r) => { const rx = r[0], ry = r[1], rz = r[2], a = (x - o[0]) / rx, b = (y - o[1]) / ry, c = (z - o[2]) / rz, k = Math.sqrt(a * a + b * b + c * c); if (k < 1e-4) return -Math.min(rx, ry, rz); const u = a / rx, v = b / ry, w = c / rz; return (k * (k - 1)) / Math.sqrt(u * u + v * v + w * w); };
+const bone = (x, y, z, a, b, ra, rb) => { const u = b[0] - a[0], v = b[1] - a[1], w = b[2] - a[2], X = x - a[0], Y = y - a[1], Z = z - a[2]; let t = (X * u + Y * v + Z * w) / (u * u + v * v + w * w); t = t < 0 ? 0 : t > 1 ? 1 : t; const p = X - u * t, q = Y - v * t, r = Z - w * t; return Math.sqrt(p * p + q * q + r * r) - ra - (rb - ra) * t; };
 /** Suma dwóch brył z miękkim przejściem szerokości k. */
-const melt = (a, b, k) => { const t = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1); return lerp(b, a, t) - k * t * (1 - t); };
+const melt = (a, b, k) => { const t = 0.5 + (0.5 * (b - a)) / k; if (t <= 0) return b; if (t >= 1) return a; return b + (a - b) * t - k * t * (1 - t); };
 
 /** Siatka na powierzchni f = 0: po jednym punkcie w każdej kratce, przez którą przechodzi powierzchnia. */
 function skin(f, lo, hi, cell) {
   const [nx, ny, nz] = lo.map((v, k) => Math.ceil((hi[k] - v) / cell) + 1), at = (i, j, k) => i + nx * (j + ny * k), v = new Float32Array(nx * ny * nz), id = new Int32Array(nx * ny * nz).fill(-1), pos = [], nor = [], idx = [];
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[at(i, j, k)] = f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
-  const slope = (x, y, z) => { const e = 0.004, g = [f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)], L = Math.hypot(...g) || 1; return g.map(q => q / L); };
+  for (let k = 0, q = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[q++] = f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
+  const e = 0.004, g = [0, 0, 0], slope = (x, y, z) => { const a = f(x + e, y, z) - f(x - e, y, z), b = f(x, y + e, z) - f(x, y - e, z), c = f(x, y, z + e) - f(x, y, z - e), L = Math.sqrt(a * a + b * b + c * c) || 1; g[0] = a / L; g[1] = b / L; g[2] = c / L; };
+  const side = EDGES.map(([ax, ay, az, bx, by, bz]) => [at(ax, ay, az), at(bx, by, bz)]);
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    let n = 0, sx = 0, sy = 0, sz = 0;
-    for (const [ax, ay, az, bx, by, bz] of EDGES) { const p = v[at(i + ax, j + ay, k + az)], q = v[at(i + bx, j + by, k + bz)]; if (p < 0 === q < 0) continue; const t = p / (p - q); n++; sx += ax + (bx - ax) * t; sy += ay + (by - ay) * t; sz += az + (bz - az) * t; }
+    let n = 0, sx = 0, sy = 0, sz = 0; const o = at(i, j, k);
+    for (let m = 0; m < 12; m++) { const p = v[o + side[m][0]], q = v[o + side[m][1]]; if (p < 0 === q < 0) continue; const E = EDGES[m], t = p / (p - q); n++; sx += E[0] + (E[3] - E[0]) * t; sy += E[1] + (E[4] - E[1]) * t; sz += E[2] + (E[5] - E[2]) * t; }
     if (!n) continue;
-    let p = [lo[0] + (i + sx / n) * cell, lo[1] + (j + sy / n) * cell, lo[2] + (k + sz / n) * cell], g = slope(...p);
-    const d = f(...p); p = p.map((q, a) => q - g[a] * d); g = slope(...p);
-    id[at(i, j, k)] = pos.length / 3; pos.push(...p); nor.push(...g);
+    let x = lo[0] + (i + sx / n) * cell, y = lo[1] + (j + sy / n) * cell, z = lo[2] + (k + sz / n) * cell; slope(x, y, z);
+    const d = f(x, y, z); x -= g[0] * d; y -= g[1] * d; z -= g[2] * d; slope(x, y, z);
+    id[o] = pos.length / 3; pos.push(x, y, z); nor.push(g[0], g[1], g[2]);
   }
   const quad = (a, b, c, d, turn) => (turn ? idx.push(a, c, b, a, d, c) : idx.push(a, b, c, a, c, d));
   for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
@@ -37,7 +39,7 @@ function skin(f, lo, hi, cell) {
     if (s !== v[at(i, j + 1, k)] < 0) quad(id[at(i - 1, j, k - 1)], id[at(i - 1, j, k)], id[at(i, j, k)], id[at(i, j, k - 1)], !s);
     if (s !== v[at(i, j, k + 1)] < 0) quad(id[at(i - 1, j - 1, k)], id[at(i, j - 1, k)], id[at(i, j, k)], id[at(i - 1, j, k)], !s);
   }
-  const g = mesh(pos, nor, idx, pos); g.userData.solid = true; return g;
+  const out = mesh(pos, nor, idx, pos); out.userData.solid = true; return out;
 }
 const EDGES = [[0, 0, 0, 1, 0, 0], [0, 1, 0, 1, 1, 0], [0, 0, 1, 1, 0, 1], [0, 1, 1, 1, 1, 1], [0, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0], [0, 0, 1, 0, 1, 1], [1, 0, 1, 1, 1, 1], [0, 0, 0, 0, 0, 1], [1, 0, 0, 1, 0, 1], [0, 1, 0, 0, 1, 1], [1, 1, 0, 1, 1, 1]];
 function mesh(pos, nor, idx, rest) {
@@ -426,6 +428,8 @@ class Halina {
 const DOWN = new THREE.Vector3(0, -1, 0), V = new THREE.Vector3();
 
 let one = null, broken = false;
+/** Czy Halina właśnie rysuje dodatkowe klatki. Pytanie nie buduje modelu. */
+export const spare = () => Boolean(one?.spare);
 /** Jedna Halina na całą grę. Zwraca null, gdy urządzenie nie uruchomi drugiego obrazu 3D. */
 export function halina() {
   if (broken || one?.lost) return null;

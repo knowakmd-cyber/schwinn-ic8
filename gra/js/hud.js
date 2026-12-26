@@ -17,6 +17,7 @@ import { pace } from './opor.js';
 
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const scale = (el, v) => { const t = `scaleX(${clamp(v, 0, 1).toFixed(3)})`; if (el.style.transform !== t) el.style.transform = t; };
+const move = (el, t) => { if (el.at !== t) { el.at = t; el.style.transform = t; } };
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 
 /** Różnica czasu: krótka z dziesiątymi, dłuższa w całych sekundach. */
@@ -377,7 +378,7 @@ export class Hud {
       E.needle = h('i'); E.gBar = h('i');
       E.goal.replaceChildren(h('div.head', E.gHead, E.gRight), kind === 'moc' || kind === 'mlynek' ? (E.gauge = h('div.gauge', E.needle)) : h('div.bar', E.gBar), h('div', E.gNext, E.gSay));
     }
-    const needle = v => { E.needle.style.transform = `translateX(${(clamp(v, 0, 1) * (this.gw ||= E.gauge.clientWidth)).toFixed(0)}px)`; };
+    const needle = v => move(E.needle, `translateX(${(clamp(v, 0, 1) * (this.gw ||= E.gauge.clientWidth)).toFixed(0)}px)`);
     // Zielone pole pokazuje dokładnie te granice, w których odcinek się liczy.
     const green = (from, to) => { const key = `${from}/${to}`; if (key === this.green) return; this.green = key; E.gauge.style.setProperty('--od', `${(clamp(from, 0, 1) * 100).toFixed(1)}%`); E.gauge.style.setProperty('--do', `${(clamp(to, 0, 1) * 100).toFixed(1)}%`); };
     const { me } = ride;
@@ -479,7 +480,7 @@ export class Hud {
 
   #mark(i, share, y) {
     const d = this.dots[i], box = this.E.profile, w = (this.pw ??= box.clientWidth);
-    show(d, true); d.style.transform = `translateX(${(clamp(share, 0, 1) * w).toFixed(1)}px)`; d.firstChild.style.top = `${y * 100}%`;
+    show(d, true); move(d, `translateX(${(clamp(share, 0, 1) * w).toFixed(1)}px)`); const top = (y * 100).toFixed(1); if (d.top !== top) { d.top = top; d.firstChild.style.top = `${top}%`; }
   }
   #marks() {
     const { ride } = this, L = ride.route.length;
@@ -506,7 +507,7 @@ export class Hud {
       let y = p.y;
       for (const [x0, y0] of taken) if (Math.abs(x0 - p.x) < 170 && Math.abs(y0 - y) < 30) y = y0 - 30;
       taken.push([p.x, y]);
-      tag.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`;
+      move(tag, `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(16 / p.d, 0.62, 1.05).toFixed(2)})`);
     });
   }
   reset() { this.told = this.left = undefined; this.shown = this.advice = this.held = this.want = this.mill = null; this.hit = {}; this.span = null; this.pw = this.gw = undefined; this.zone = undefined; this.countKey = undefined; this.goalKind = undefined; this.boostKey = undefined; }

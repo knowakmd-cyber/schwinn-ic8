@@ -60,6 +60,12 @@ const LOOSE = new Set([...GRASSY, 'mushroom', 'las', 'bor', 'borZima', 'balloon'
 const FANS = { fan: [18, 2], fan2: [11, 1], fan3: [11, 1], fan4: [18, 2], fan5: [11, 1], fan6: [11, 1] }, CROWDERS = Object.entries(FANS).flatMap(([kind, [, n]]) => Array(n).fill(kind));
 const SHIRTS = [0xe02f3c, 0xffc21a, 0x2e9be6, 0xffffff, 0x1f8a4c, 0xff7fb0, 0xff7f2a, 0x7d4be0];
 
+/**
+ * Kolejność malowania. Najpierw to, co stoi blisko i zasłania resztę, potem droga i ziemia, a na końcu góry i niebo.
+ * Karta graficzna nie liczy wtedy punktów, których i tak nie widać.
+ */
+const ORDER = { road: 20, land: 21, ridge: 45, sky: 50 };
+
 export class World {
   constructor() {
     this.scene = new THREE.Scene();
@@ -163,8 +169,8 @@ export class World {
       sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, ...gradeUniforms,
     };
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.skyUniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-      vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
+      uniforms: this.skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }', // najdalej, jak się da
       fragmentShader: `
         varying vec3 dir; uniform vec3 top, mid, low, sunColor, sunDir; uniform sampler2D noiseMap;
         uniform float uTime, clouds, stars, aurora, night, rainbow;
@@ -204,10 +210,10 @@ export class World {
         }`,
     });
     this.sky = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 4), mat);
-    this.sky.frustumCulled = false; this.sky.renderOrder = -20;
+    this.sky.frustumCulled = false; this.sky.renderOrder = ORDER.sky;
     this.scene.add(this.sky);
     this.ridge = new THREE.Mesh(new THREE.BufferGeometry(), paintedMaterial({ vertexColors: true, fog: false }));
-    this.ridge.frustumCulled = false; this.ridge.renderOrder = -10;
+    this.ridge.frustumCulled = false; this.ridge.renderOrder = ORDER.ridge;
     this.scene.add(this.ridge);
   }
 
@@ -218,13 +224,13 @@ export class World {
     // Znane wieże nad dachami to te same bryły co przy trasie, tylko daleko i we mgle. Gdy dojeżdżasz do prawdziwej, ta z oddali znika.
     for (const t of this.towers ?? []) { this.ridge.remove(t); t.geometry.dispose(); }
     this.towers = (look.line?.icons ?? []).map(([id, a, k]) => {
-      const { position: P, color: K, extra: X } = structure(id).attributes, { array: I } = structure(id).index, ca = Math.cos(a), sa = Math.sin(a), R = 1180, pos = [], col = [], c = new THREE.Color(), fog = this.scene.fog.color;
+      const solid = structure(id), { array: P } = solid.attributes.position, { array: K } = solid.attributes.color, { array: X } = solid.attributes.extra, { array: I } = solid.index, ca = Math.cos(a), sa = Math.sin(a), R = 1180, pos = [], col = [], c = new THREE.Color(), fog = this.scene.fog.color;
       for (const i of I) {
-        const x = P.getX(i) * k, y = P.getY(i) * k, z = P.getZ(i) * k, lamp = look.night ? clamp(-X.getZ(i), 0, 1.2) : 0;
-        pos.push(ca * (R + z) - sa * x, y * 1.05 - 6, sa * (R + z) + ca * x); c.setRGB(K.getX(i), K.getY(i), K.getZ(i)).multiplyScalar(look.night ? 0.12 + lamp : 0.72).lerp(fog, look.night ? 0.3 : 0.5 - 0.12 * clamp(y / 160, 0, 1)); col.push(c.r, c.g, c.b);
+        const x = P[i * 3] * k, y = P[i * 3 + 1] * k, z = P[i * 3 + 2] * k, lamp = look.night ? clamp(-X[i * 4 + 2], 0, 1.2) : 0;
+        pos.push(ca * (R + z) - sa * x, y * 1.05 - 6, sa * (R + z) + ca * x); c.setRGB(K[i * 3], K[i * 3 + 1], K[i * 3 + 2]).multiplyScalar(look.night ? 0.12 + lamp : 0.72).lerp(fog, look.night ? 0.3 : 0.5 - 0.12 * clamp(y / 160, 0, 1)); col.push(c.r, c.g, c.b);
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, this.ridge.material); m.renderOrder = -9; m.userData.s = this.route.sights.find(q => q.type === id)?.s ?? -1e5; this.ridge.add(m);
+      const m = new THREE.Mesh(g, this.ridge.material); m.renderOrder = ORDER.ridge + 1; m.userData.s = this.route.sights.find(q => q.type === id)?.s ?? -1e5; this.ridge.add(m);
       return m;
     });
   }
@@ -446,7 +452,7 @@ export class World {
           if (i && c) index.push(k - W - 1, k - W, k - 1, k - W, k, k - 1);
         });
       }
-      geo.setIndex(index); geo.computeBoundingSphere(); const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.userData.own = true; group.add(m); return m;
+      geo.setIndex(index); geo.computeBoundingSphere(); const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = mat === this.mats.road ? ORDER.road : ORDER.land; m.userData.own = true; group.add(m); return m;
     };
     sheet(STRIP, [['pave', 1]], this.mats.road, (A, k, x, y, z, w, i) => A.uv.setXY(k, (w + 4) / 8, (q.s0 + i * 4) / 12));
     sheet(VERGE, [['color', 3], ['farm', 1]], this.mats.ground, (A, k, x, y, z, w, i) => { this.ground(x, z, q.s0 + i * 4, g); this.#colorAt(x, z, g, 0.1, c1); A.color.setXYZ(k, c1.r, c1.g, c1.b); A.uv.setXY(k, x / 12, (z - oz) / 12); });
@@ -602,14 +608,14 @@ export class World {
     road.setIndex(city ? this.townIndex : this.roadIndex);
     const group = new THREE.Group();
     const land = new THREE.Mesh(ground, this.mats.ground), way = new THREE.Mesh(road, city ? this.mats.street : this.mats.road);
-    land.receiveShadow = way.receiveShadow = true;
+    land.receiveShadow = way.receiveShadow = true; way.renderOrder = ORDER.road; land.renderOrder = ORDER.land;
     ground.boundingSphere = new THREE.Sphere(); road.boundingSphere = new THREE.Sphere();
     group.add(land, way);
     let walk = null;
     if (this.look.city) {
       const g = new THREE.BufferGeometry(), n = (ROAD_STEPS + 1) * 6;
       for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2], ['pave', 1]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * size), size));
-      g.setIndex(this.walkIndex); g.boundingSphere = new THREE.Sphere(); walk = new THREE.Mesh(g, this.mats.walk); walk.receiveShadow = true; group.add(walk);
+      g.setIndex(this.walkIndex); g.boundingSphere = new THREE.Sphere(); walk = new THREE.Mesh(g, this.mats.walk); walk.receiveShadow = true; walk.renderOrder = ORDER.road; group.add(walk);
     }
     const inst = {};
     const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ...this.stock, ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
@@ -1045,7 +1051,7 @@ export class World {
     for (const q of route.events) if (q.type === 'radar') { route.at(q.s1, p); if (p.x >= ch.ox && p.x < ch.ox + CH) ch.extras.push(this.#radarPost(ch, p)); }
     for (const o of this.town?.cross ?? []) if (o.x >= ch.ox && o.x < ch.ox + CH) {
       const { way, walk } = crossRoad(o, { wide: this.#pavement(o.s), cobble: this.town.T.streets[o.street].cobble, height: t => route.at(o.s + t, p).y });
-      for (const [g, mat] of [[way, this.mats.lane], [walk, this.mats.walk]]) { const m = new THREE.Mesh(g, mat); m.position.set(o.x - ch.ox, 0, o.z - ch.oz); m.receiveShadow = true; m.userData.own = true; ch.extras.push(m); }
+      for (const [g, mat] of [[way, this.mats.lane], [walk, this.mats.walk]]) { const m = new THREE.Mesh(g, mat); m.position.set(o.x - ch.ox, 0, o.z - ch.oz); m.receiveShadow = true; m.renderOrder = ORDER.road; m.userData.own = true; ch.extras.push(m); }
     }
     for (const who in fans) this.#seal(ch, who, fans[who]);
     this.#seal(ch, 'shade', ch.spots); if (ch.inst.glow) this.#seal(ch, 'glow', ch.lamps);

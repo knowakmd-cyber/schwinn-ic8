@@ -525,9 +525,9 @@ export function leafTexture() {
 }
 const lerpN = (p, q, t) => p + (q - p) * t;
 
-/** Faktura ziemi mnożona przez kolory terenu. Szary środek nie zmienia koloru. kind: trawa, piach albo snieg. */
-export function groundTexture(kind) {
-  const S = 512, r = rng(77), c = canvas(S, S), g = c.getContext('2d');
+/** Faktura ziemi mnożona przez kolory terenu. Szary środek nie zmienia koloru. kind: trawa, piach albo snieg. back: obraz będzie odczytany z powrotem. */
+export function groundTexture(kind, back = false) {
+  const S = 512, r = rng(77), c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: back });
   g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
   const blot = (n, lo, hi, dark, light, alpha) => {
     for (let i = 0; i < n; i++) {
@@ -558,7 +558,7 @@ export function groundTexture(kind) {
 /** Sześć nawierzchni jedna pod drugą w jednej teksturze: 0 trawa, 1 asfalt, 2 płyty, 3 bruk, 4 żwir, 5 farba na jezdni. Szary środek nie zmienia koloru. */
 export function plotTexture() {
   const S = 512, all = new Uint8Array(S * S * 4 * 6), grey = v => `rgb(${v},${v},${v})`;
-  const sheet = (seed, draw) => { const c = canvas(S, S), g = c.getContext('2d'), r = rng(seed); g.fillStyle = '#808080'; g.fillRect(0, 0, S, S); draw(g, r); return c; };
+  const sheet = (seed, draw) => { const c = canvas(S, S), g = c.getContext('2d', { willReadFrequently: true }), r = rng(seed); /* rysuje procesor, bo odczyt z karty graficznej trwa dłużej niż samo rysowanie */ g.fillStyle = '#808080'; g.fillRect(0, 0, S, S); draw(g, r); return c; };
   const specks = (g, r, n, lo, hi) => { for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 40 : 220; g.fillStyle = `rgba(${v},${v},${v},${r.range(lo, hi)})`; g.fillRect(r() * S, r() * S, r.range(0.8, 1.9), r.range(0.8, 1.9)); } };
   const asphalt = (g, r) => {
     for (let i = 0; i < 46; i++) { const w = r.range(20, 90), v = r() < 0.5 ? 104 : 148; wrapped(S, r() * S, r() * S, w, (x, y) => { const q = g.createRadialGradient(x, y, 0, x, y, w); q.addColorStop(0, `rgba(${v},${v},${v},.26)`); q.addColorStop(1, `rgba(${v},${v},${v},0)`); g.fillStyle = q; g.fillRect(x - w, y - w, w * 2, w * 2); }); }
@@ -570,7 +570,7 @@ export function plotTexture() {
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = Math.round(r.range(lo, hi)), dx = (y % 2) * shift * w; for (const o of [0, -S]) { const a = x * w + dx + o; if (a > S || a < -w) continue; const q = g.createLinearGradient(0, y * w, 0, y * w + w); q.addColorStop(0, grey(Math.min(255, v + (round ? 26 : 5)))); q.addColorStop(1, grey(v - (round ? 26 : 5))); g.fillStyle = q; g.beginPath(); g.roundRect(a + gap, y * w + gap, w - gap * 2, w - gap * 2, round); g.fill(); } }
     specks(g, r, 6000, 0.03, 0.12);
   };
-  [groundTexture('trawa').image, sheet(301, asphalt), sheet(302, tiles(12, 0.9, 116, 140, 0.5, 0)), sheet(303, tiles(32, 0.9, 104, 156, 0.5, 4)), groundTexture('piach').image, sheet(304, (g, r) => { specks(g, r, 9000, 0.04, 0.2); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(70,70,72,${r.range(0.1, 0.4)})`; g.fillRect(r() * S, r() * S, r.range(1, 6), r.range(1, 4)); } })]
+  [groundTexture('trawa', true).image, sheet(301, asphalt), sheet(302, tiles(12, 0.9, 116, 140, 0.5, 0)), sheet(303, tiles(32, 0.9, 104, 156, 0.5, 4)), groundTexture('piach', true).image, sheet(304, (g, r) => { specks(g, r, 9000, 0.04, 0.2); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(70,70,72,${r.range(0.1, 0.4)})`; g.fillRect(r() * S, r() * S, r.range(1, 6), r.range(1, 4)); } })]
     .forEach((c, i) => all.set(c.getContext('2d').getImageData(0, 0, S, S).data, i * S * S * 4));
   const t = new THREE.DataArrayTexture(all, S, S, 6);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 6; t.needsUpdate = true;
