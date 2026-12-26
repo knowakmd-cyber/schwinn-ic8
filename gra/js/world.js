@@ -7,6 +7,7 @@ import { COATS, FAUNA, FOLK, LEAFY, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED
 import { SIGHTS, riverBend } from './plan.js';
 import { LANDMARKS, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
+import { Colliders, define, shape } from './kolizje.js';
 import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
@@ -30,10 +31,17 @@ const PI4 = Math.PI / 4;
 const KERB = 0.09;              // o tyle chodnik jest wyżej niż jezdnia
 
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
-const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {}, DECK = {};
+const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {}, DECK = {}, SITE = {};
 
 /** Gdzie stoją kibice: od i do ilu metrów względem bramy, i co ile metrów. */
 const CROWD = { meta: [-80, 26, 2.4], start: [-8, 45, 3], premia: [-50, 8, 3], koniec: [-30, 8, 4] };
+
+/** Gdzie jeszcze szukać miejsca, gdy wylosowane jest zajęte: [kroki wzdłuż drogi, metry od niej]. */
+const ONCE = [[0, 0]], ALONG = [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6].map(v => [v, 0]);
+const AROUND = [[0, 0], [0, -0.6], [0, -1.2], [0, -1.8], [1, 0], [-1, 0], [1, -0.6], [-1, -0.6], [1, -1.2], [-1, -1.2], [2, -0.6], [-2, -0.6], [2, -1.8], [-2, -1.8], [3, -0.6], [-3, -0.6], [3, -1.2], [-3, -1.2], [4, 0], [-4, 0], [5, -1.2], [-5, -1.2], [6, 0], [-6, 0]];
+const ROOM = [[0, 0], [0, 0.6], [0.6, 0.3], [-0.6, 0.3], [1.2, 0], [-1.2, 0], [0, 1.2], [1.2, 0.9], [-1.2, 0.9], [2, 0.3], [-2, 0.3], [2.8, 1], [-2.8, 1]];
+/** Rośnie, leży albo pływa z dala od reszty, więc nie zajmuje miejsca. */
+const LOOSE = new Set([...GRASSY, 'mushroom', 'las', 'bor', 'borZima', 'balloon', 'boat', 'mesa']);
 
 /** Rodzaje kibiców: ile miejsca w kawałku i jak często się trafiają. */
 const FANS = { fan: [18, 2], fan2: [11, 1], fan3: [11, 1], fan4: [18, 2], fan5: [11, 1], fan6: [11, 1] }, CROWDERS = Object.entries(FANS).flatMap(([kind, [, n]]) => Array(n).fill(kind));
@@ -366,6 +374,12 @@ export class World {
     this.#makeRivers(look);
     // Bryły powstają za ekranem ładowania, żeby pierwszy wiadukt czy brama nie szarpnęły obrazem.
     for (const kind of [...this.kinds.keys(), ...this.homes.keys(), ...this.stock.keys(), ...Object.keys(FANS)]) for (const level of [0, 1, 2]) modelFor(kind, level);
+    // Obrysy do kolizji liczymy teraz, a nie w czasie jazdy. Najpierw stają domy, potem latarnie, dalej reszta od największej do najmniejszej.
+    for (const kind of [...this.homes.keys(), ...this.stock.keys(), ...Object.keys(FANS), 'rail', 'post', 'bend']) shape(kind);
+    for (const q of route.sights) if (this.#massive(q)) { define(q.type, structure(q.type, route.biome)); shape(q.type); }
+    const firm = [...this.kinds.keys()].filter(kind => !LOOSE.has(kind)), rank = kind => { const { far } = shape(kind); return far > 3.5 && !LEAFY.has(kind) ? 1e3 + far : look.lamps?.[kind] || kind === 'lantern' ? 500 : far; };
+    for (const props of this.mix.values()) for (const [kind, q] of props) if (q[1] && !LOOSE.has(kind)) for (let v = q[4]; v < q[5] + 0.2; v += 0.2) shape(kind, v);
+    this.order = [firm.sort((a, b) => rank(b) - rank(a)), [...this.kinds.keys()].filter(kind => LOOSE.has(kind))];
     for (const kind of new Set(this.markers.map(m => m.kind))) if (kind !== 'km') this.#gate({ ox: 0, oz: 0 }, this.markers.find(m => m.kind === kind));
     for (const q of route.sights) { if (route.rivers.some(o => o.style === q.type)) continue; const g = structure(q.type, route.biome); if (q.side) { g.computeBoundingBox(); q.tall = g.boundingBox.max.y; } if (MOVING[q.type]) structure(MOVING[q.type]); }
     model('radar');
@@ -376,7 +390,7 @@ export class World {
     const busy = (s, pad, side) => route.rivers.some(q => Math.abs(q.s - s) < q.span + pad)
       || route.sights.some(q => { const { size = 0 } = SIGHTS[q.type]; return (!q.side || !side || side === q.side) && Math.abs(q.s - s) < Math.max(size, (q.len ?? 24) / 2) + pad; })
       || (!side && this.yards.some(o => s > o.s0 - pad && s < o.s1 + pad))
-      || this.markers.some(m => (CROWD[m.kind] ? s > m.s + CROWD[m.kind][0] - pad && s < m.s + CROWD[m.kind][1] + pad : side !== -1 && Math.abs(m.s - s) < (pad > 10 ? 12 : 5)))
+      || this.markers.some(m => (CROWD[m.kind] ? s > m.s + CROWD[m.kind][0] - pad && s < m.s + CROWD[m.kind][1] + pad : (side !== -1 || m.kind !== 'km') && Math.abs(m.s - s) < (pad > 10 ? 12 : 5)))
       || (side !== -1 && route.events.some(q => q.type === 'radar' && Math.abs(q.s1 - s) < (pad > 10 ? 12 : 5)));
     return new Town(route, this.blocks, { probe: (x, z, s) => this.ground(x, z, s, {}), busy });
   }
@@ -453,7 +467,7 @@ export class World {
     const list = [{ kind: 'start', s: 0 }, { kind: 'meta', s: route.length }];
     for (const p of route.sprints) list.push({ kind: 'sprint', s: p.s0 }, { kind: 'koniec', s: p.s1 });
     for (const c of route.climbs) if (c.s1 < route.length - 120) list.push({ kind: 'premia', s: c.s1, ...(route.climb ? { label: `DO SZCZYTU ${((route.length - c.s1) / 1000).toFixed(1).replace('.', ',')} KM` } : {}) });
-    for (let km = 1; km * 1000 < route.length - 60; km++) list.push({ kind: 'km', s: km * 1000, km });
+    for (let km = 1; km * 1000 < route.length - 60; km++) if (!list.some(m => Math.abs(m.s - km * 1000) < 3)) list.push({ kind: 'km', s: km * 1000, km });
     return list.map(m => ({ ...m, ...route.at(m.s) }));
   }
 
@@ -594,7 +608,7 @@ export class World {
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
       m.boundingSphere = new THREE.Sphere(); m.userData.max = max; m.renderOrder = order; group.add(m);
     }
-    return { group, land, way, walk, inst, extras: [], heights: new Float32Array((ROWS + 3) * NC), info: Array.from({ length: (ROWS + 3) * NC }, () => ({})) };
+    return { group, land, way, walk, inst, extras: [], solid: new Colliders(), heights: new Float32Array((ROWS + 3) * NC), info: Array.from({ length: (ROWS + 3) * NC }, () => ({})) };
   }
   #destroy(ch) {
     this.scene.remove(ch.group);
@@ -617,13 +631,14 @@ export class World {
     ch.group.position.set(ch.ox, 0, ch.oz);
     this.chunks.set(index, ch);
     const scene = this.sceneAt(this.route.sAtX(x0 + CH / 2));
-    ch.props = this.mix.get(scene?.id ?? ''); ch.row = scene && SCENES[this.route.biome][scene.id].row;
+    ch.props = this.mix.get(scene?.id ?? ''); ch.row = scene && SCENES[this.route.biome][scene.id].row; ch.scene = scene?.id;
     // Praca podzielona na etapy, każdy mieści się w ułamku klatki.
     const half = Math.ceil((ROWS + 3) / 2);
     this.jobs.push(
       { ch, index, run: () => this.#heights(ch, 0, half) }, { ch, index, run: () => this.#heights(ch, half, ROWS + 3) },
       { ch, index, run: () => this.#land(ch) }, { ch, index, run: () => this.#road(ch) },
-      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) }, ...(this.look.city ? [{ ch, index, run: () => { this.#walk(ch); this.#rows(ch); } }, { ch, index, run: () => this.#traffic(ch) }] : []),
+      { ch, index, run: () => { this.#claim(ch); if (this.look.city) this.#walk(ch); } }, ...(this.look.city ? [{ ch, index, run: () => this.#rows(ch) }, { ch, index, run: () => this.#traffic(ch) }] : []),
+      { ch, index, run: () => this.#scatter(ch, 0) }, { ch, index, run: () => this.#scatter(ch, 1) },
       { ch, index, run: () => { this.#extras(ch); ch.ready = true; ch.group.visible = !(this.old.size && index >= this.edge); } },
     );
   }
@@ -723,31 +738,33 @@ export class World {
       const w = (plot.s1 - plot.s0) / n, total = Object.values(q.set).reduce((sum, v) => sum + v, 0);
       for (let k = Math.max(0, Math.floor((a - reach - plot.s0) / w)); k < n && plot.s0 + k * w < b + reach; k++) for (const side of [-1, 1]) {
         const s = plot.s0 + (k + 0.5) * w, bend = (route.at(s + w / 2, p).heading - route.at(s - w / 2, p).heading) / w; route.at(s, p);
-        const nx = -Math.sin(p.heading) * side, nz = Math.cos(p.heading) * side, x = p.x + nx * q.at, z = p.z + nz * q.at; if (x < ch.ox || x >= ch.ox + CH) continue;
+        const nx = -Math.sin(p.heading) * side, nz = Math.cos(p.heading) * side, x = p.x + nx * q.at, z = p.z + nz * q.at, mine = x >= ch.ox && x < ch.ox + CH; if (x < ch.ox - 20 || x >= ch.ox + CH + 20) continue; // sąsiednie domy tylko zajmują miejsce
         const r = rng(hash(`${route.seed}/${Math.round(plot.s0)}/${order}/${side}/${k}`)); if (r() < q.skip) continue;
         const o = this.town.near(s); if (o?.reach[side] && Math.abs(o.s - s) < (order ? w / 2 + (o.back?.w ?? 14) / 2 : w * 0.6)) continue; // tędy biegnie boczna ulica
         const bx = x + nx * 6, bz = z + nz * 6;
         if (route.rivers.some(o => Math.abs(o.s - s) < o.span + w / 2 + 6)) continue;
         if (route.sights.some(o => { const { size } = SIGHTS[o.type]; return o.side ? Math.hypot(bx - o.x, bz - o.z) < size + w * 0.5 + 3 : size && Math.abs(o.s - s) < size + w / 2; })) continue;
         if (q.at < 30 && this.yards.some(o => o.side === side && s > o.s0 && s < o.s1)) {
+          if (!mine) continue;
           // Skwer: po dwa drzewa na każdej działce, w głębi, żeby nie zasłaniały widoku.
-          for (let i = 0; i < 2; i++) { const d = 9 + i * 7 + r() * 5, tx = x + nx * d + Math.cos(p.heading) * (r() - 0.5) * w, tz = z + nz * d + Math.sin(p.heading) * (r() - 0.5) * w; if (tree && tx > ch.ox && tx < ch.ox + CH && this.#put(ch, 'roundTree', tree.count, tx, this.#surface(ch, tx, tz) - 0.12, tz, r() * 6.28, 0.6 + r() * 0.25, r.pick(look.tint.roundTree), r)) { this.#seal(ch, 'roundTree', tree.count + 1); this.#shade(ch, 'roundTree', tx, this.#surface(ch, tx, tz), tz, 0.7); } }
+          for (let i = 0; i < 2; i++) { const d = 9 + i * 7 + r() * 5, tx = x + nx * d + Math.cos(p.heading) * (r() - 0.5) * w, tz = z + nz * d + Math.sin(p.heading) * (r() - 0.5) * w; if (tree && tx > ch.ox && tx < ch.ox + CH && this.#put(ch, 'roundTree', tree.count, tx, this.#surface(ch, tx, tz) - 0.12, tz, r() * 6.28, 0.6 + r() * 0.25, r.pick(look.tint.roundTree), r)) { ch.solid.add('roundTree', tx, tz, 0, 0.7); this.#seal(ch, 'roundTree', tree.count + 1); this.#shade(ch, 'roundTree', tx, this.#surface(ch, tx, tz), tz, 0.7); } }
           continue;
         }
         this.ground(bx, bz, s, g); if (g.river < 13 || g.d < (q.at + 6) * 0.86) continue; // bulwar przy rzece i miejsce, gdzie droga wraca
         let pick = r() * total, kind = null; for (const [id, v] of Object.entries(q.set)) { kind = id; if ((pick -= v) < 0) break; }
-        const m = ch.inst[kind], i = count[kind]; if (i >= m.userData.max) continue;
-        const wide = clamp((w / q.w) * (1 - bend * q.at * side), 0.72, 1.5), [lo, hi] = TALL[kind] ?? [0.96, 1.05], tints = look.tint[kind] ?? look.tint.wiezowiec ?? [0xffffff], tone = 0.94 + r() * 0.1;
+        const wide = clamp((w / q.w) * (1 - bend * q.at * side), 0.72, 1.5); ch.solid.add(kind, x, z, -p.heading + (side < 0 ? Math.PI : 0), wide, 1, 1);
+        const m = ch.inst[kind], i = count[kind]; if (!mine || i >= m.userData.max) continue;
+        const [lo, hi] = TALL[kind] ?? [0.96, 1.05], tints = look.tint[kind] ?? look.tint.wiezowiec ?? [0xffffff], tone = 0.94 + r() * 0.1;
         tmpM.compose(tmpP.set(x - ch.ox, Math.min(p.y, this.#surface(ch, x, z)) - 0.02, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, -p.heading + (side < 0 ? Math.PI : 0), 0)), tmpS.set(wide, lerp(lo, hi, r()), 1));
         m.setMatrixAt(i, tmpM); c1.set(r.pick(tints)); m.instanceColor.setXYZ(i, c1.r * tone, c1.g * tone, c1.b * tone); count[kind]++;
       }
     }
     // Przy bocznej ulicy domy stoją bokiem do głównej, a na jej końcu jeden zamyka widok.
-    for (const o of this.town.cross) if (o.x >= ch.ox && o.x < ch.ox + CH) for (const side of [-1, 1]) {
-      if (!o.reach[side]) continue; const r = rng(o.seed + side), { front, back } = o, room = (back?.at ?? 64) - front.at - 13.2, n = front.w < 20 ? Math.floor(room / (front.w * 0.92)) : 0, cos = Math.cos(o.h), sin = Math.sin(o.h);
+    for (const o of this.town.cross) if (o.x > ch.ox - 40 && o.x < ch.ox + CH + 40) for (const side of [-1, 1]) {
+      if (!o.reach[side]) continue; const mine = o.x >= ch.ox && o.x < ch.ox + CH, r = rng(o.seed + side), { front, back } = o, room = (back?.at ?? 64) - front.at - 13.2, n = front.w < 20 ? Math.floor(room / (front.w * 0.92)) : 0, cos = Math.cos(o.h), sin = Math.sin(o.h);
       const house = (set, w, t, dx, dz, wide) => {
-        const list = Object.entries(set); let pick = r() * list.reduce((sum, [, v]) => sum + v, 0), kind = null; for (const [id, v] of list) { kind = id; if ((pick -= v) < 0) break; }
-        const m = ch.inst[kind], i = count[kind], x = o.x + cos * t - sin * w, z = o.z + sin * t + cos * w; if (!m || i >= m.userData.max || this.ground(x + dx * 6, z + dz * 6, o.s, g).river < 13) return;
+        const list = Object.entries(set).filter(([id]) => id !== 'brownstone' || o.gap / 2 - o.half > 2.6); let pick = r() * list.reduce((sum, [, v]) => sum + v, 0), kind = null; for (const [id, v] of list) { kind = id; if ((pick -= v) < 0) break; } // schody przed wejściem nie mieszczą się w wąskiej uliczce
+        const m = ch.inst[kind], i = count[kind], x = o.x + cos * t - sin * w, z = o.z + sin * t + cos * w; if (!m || this.ground(x + dx * 6, z + dz * 6, o.s, g).river < 13) return; ch.solid.add(kind, x, z, Math.atan2(dx, dz), wide, 1, 1); if (!mine || i >= m.userData.max) return;
         const [lo, hi] = TALL[kind] ?? [0.96, 1.05], tints = look.tint[kind] ?? look.tint.wiezowiec ?? [0xffffff], tone = 0.94 + r() * 0.1;
         tmpM.compose(tmpP.set(x - ch.ox, route.at(o.s + t, p).y - 0.06, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, Math.atan2(dx, dz), 0)), tmpS.set(wide, lerp(lo, hi, r()), 1)); m.setMatrixAt(i, tmpM); c1.set(r.pick(tints)); m.instanceColor.setXYZ(i, c1.r * tone, c1.g * tone, c1.b * tone); count[kind]++;
       };
@@ -759,13 +776,13 @@ export class World {
   /** Zaparkowane auta, przystanki i skrzyżowania. */
   #traffic(ch) {
     const { route, town } = this, count = {}, p = {}, a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH);
-    const put = (kind, x, y, z, yaw, tint) => {
-      const m = ch.inst[kind], n = count[kind] ??= 0; if (n >= m.userData.max) return; SLOPE.x = p.grade * Math.cos(p.heading); SLOPE.z = p.grade * Math.sin(p.heading);
+    const put = (mine, kind, x, y, z, yaw, tint) => {
+      if (isVehicle.has(kind) && ch.solid.hit(kind, x, z, yaw, 1, 1, 1, 0.05)) return; ch.solid.add(kind, x, z, yaw); const m = ch.inst[kind], n = count[kind] ??= 0; if (!mine || n >= m.userData.max) return; SLOPE.x = p.grade * Math.cos(p.heading); SLOPE.z = p.grade * Math.sin(p.heading);
       tmpM.compose(tmpP.set(x - ch.ox, y, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, yaw, 0)), tmpS.set(1, 1, 1)); m.setMatrixAt(n, isVehicle.has(kind) ? this.#lean(tmpM) : tmpM); c1.set(tint); m.instanceColor.setXYZ(n, c1.r, c1.g, c1.b); count[kind]++;
       if (SPOT[kind]) this.#shade(ch, kind, x, y, z, 1);
     };
-    town.furnish(route.seed, a, b, (kind, s, w, turn, tint, walk) => { route.at(s, p); const x = p.x - Math.sin(p.heading) * w; if (x >= ch.ox && x < ch.ox + CH) put(kind, x, p.y + (walk ? KERB : -0.05), p.z + Math.cos(p.heading) * w, -p.heading + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
-    for (const o of town.cross) if (o.x >= ch.ox && o.x < ch.ox + CH) town.corner(o, (kind, t, w, turn, tint, walk) => { route.at(o.s + t, p); put(kind, o.x + Math.cos(o.h) * t - Math.sin(o.h) * w, p.y + (walk ? KERB : -0.01), o.z + Math.sin(o.h) * t + Math.cos(o.h) * w, -o.h + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
+    town.furnish(route.seed, a - 14, b + 14, (kind, s, w, turn, tint, walk) => { route.at(s, p); const x = p.x - Math.sin(p.heading) * w; put(x >= ch.ox && x < ch.ox + CH, kind, x, p.y + (walk ? KERB : -0.05), p.z + Math.cos(p.heading) * w, -p.heading + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
+    for (const o of town.cross) if (o.x > ch.ox - 40 && o.x < ch.ox + CH + 40) town.corner(o, (kind, t, w, turn, tint, walk) => { route.at(o.s + t, p); put(o.x >= ch.ox && o.x < ch.ox + CH, kind, o.x + Math.cos(o.h) * t - Math.sin(o.h) * w, p.y + (walk ? KERB : -0.01), o.z + Math.sin(o.h) * t + Math.cos(o.h) * w, -o.h + (walk ? (turn < 0 ? Math.PI : 0) : turn), tint); });
     for (const kind of this.stock.keys()) this.#seal(ch, kind, count[kind] ?? 0);
   }
 
@@ -789,8 +806,6 @@ export class World {
     const p = route.at(s, DECK); SLOPE.x = p.grade * Math.cos(p.heading); SLOPE.z = p.grade * Math.sin(p.heading);
     return p.y + (town.opening(s, w, 0) ? -0.01 : KERB);
   }
-  /** To samo dla rzeczy odsuniętej o d metrów w poprzek siatki, a nie w poprzek drogi. */
-  #floor(ch, x, z, s, p, w) { return this.#deck(s + w * Math.tan(p.heading), w) ?? this.#surface(ch, x, z); }
   /** Miejsce na ziemi: s metrów od startu i w metrów w bok od osi drogi. Dla zwierząt, które się ruszają. */
   foot(s, w, out) {
     const p = this.route.at(s, out), x = p.x - Math.sin(p.heading) * w, z = p.z + Math.cos(p.heading) * w, a = Math.abs(w), road = p.y - (a < 3.8 ? 0.01 : 0.05 + (a - 3.8) * 0.63);
@@ -798,22 +813,19 @@ export class World {
     p.x = x; p.z = z;
     return p;
   }
-  /** Drzewa, płoty i bariery między s0 a s1, do `wide` metrów od osi drogi: miejsce wzdłuż, w bok i promień. */
+  /** Jak daleko od osi drogi można dobiec: w mieście tylko do ściany domów. */
+  room(s, far) { const front = this.town?.block(s).rows[0]?.at; return front && front < 30 ? Math.min(far, front - 1.6) : far; }
+  /** Wszystko, na co można wpaść między s0 a s1, do `wide` metrów od osi drogi: miejsce wzdłuż, w bok i promień. */
   obstacles(s0, s1, wide) {
     const { route } = this, list = [], x0 = route.at(s0).x, x1 = route.at(s1).x, p = {};
     for (const ch of this.chunks.values()) {
       if (!ch.ready || ch.ox > x1 || ch.ox + CH < x0) continue;
-      for (const kind in ch.inst) {
-        const r = kind === 'fence' ? 1.4 : kind === 'rail' ? 2.1 : FAUNA.has(kind) ? 0 : SPOT[kind]?.[0];
-        if (!r || kind === 'bush') continue;
-        const m = ch.inst[kind], e = m.instanceMatrix.array;
-        for (let i = 0; i < m.count; i++) {
-          const x = e[i * 16 + 12] + ch.ox, z = e[i * 16 + 14] + ch.oz;
-          if (x < x0 - 4 || x > x1 + 4) continue;
-          const s = route.sAtX(x); route.at(s, p);
-          const w = (z - p.z) * Math.cos(p.heading);
-          if (Math.abs(w) < wide + r) list.push({ s: s + (z - p.z) * Math.sin(p.heading), w, r: r > 4 ? r : Math.max(0.7, r * 0.6) });
-        }
+      for (const { kind, x, z, far, sin, cos, boxes } of ch.solid.list) {
+        if (x < x0 - far || x > x1 + far || FAUNA.has(kind) || kind === 'bush') continue;
+        const s = route.sAtX(x); route.at(s, p);
+        const w = (z - p.z) * Math.cos(p.heading), turn = Math.abs(cos * Math.cos(p.heading) - sin * Math.sin(p.heading)); let r = LEAFY.has(kind) ? Math.max(0.7, (SPOT[kind]?.[0] ?? 0) * 0.6) : 0, deep = r;
+        for (const { half: [a, b] } of [...boxes[0], ...boxes[1]]) { const c = Math.sqrt(1 - Math.min(1, turn * turn)); r = Math.max(r, a * turn + b * c); deep = Math.max(deep, b * turn + a * c); }
+        if (r && Math.abs(w) < wide + deep) list.push({ s: s + (z - p.z) * Math.sin(p.heading), w, r });
       }
     }
     return list;
@@ -850,18 +862,39 @@ export class World {
     m.boundingSphere.set(tmpP.set(CH / 2, ch.midY + 8, 0), SMALL.has(kind) ? 110 : 330);
   }
 
+  /** Miejsce d metrów od osi drogi, którego x wypada dokładnie na siatce. Krawężnik mierzymy tam, gdzie rzecz naprawdę stanie, a nie tam, gdzie ją wylosowano: na ukośnej ulicy to kilka metrów różnicy. */
+  #spot(x, d, side, half, curb, p) {
+    const { route, town } = this; let s = route.sAtX(x), w = d * side; route.at(s, p);
+    if (!town) { SITE.s = s; SITE.w = w; SITE.x = p.x; SITE.z = p.z + w / Math.cos(p.heading); return SITE; }
+    for (let i = 0; i < 3; i++) { if (curb) w = side * (d + Math.max(town.kerb(s - half, side), town.kerb(s, side), town.kerb(s + half, side)) - EDGE); s = route.sAtX(x + Math.sin(p.heading) * w); route.at(s, p); }
+    SITE.s = s; SITE.w = w; SITE.x = p.x - Math.sin(p.heading) * w; SITE.z = p.z + Math.cos(p.heading) * w; return SITE;
+  }
+  /** Rezerwuje miejsce temu, co nie może się przesunąć: bramom, kamieniom z kilometrami, radarom, zabytkom i barierom. */
+  #claim(ch) {
+    const { route, look } = this, { solid } = ch, p = {}, near = (x, pad) => x > ch.ox - pad && x < ch.ox + CH + pad;
+    solid.clear(); if (ch.inst.roundTree) ch.inst.roundTree.count = 0;
+    for (const m of this.markers) if (near(m.x, 8)) { const km = m.kind === 'km', off = km ? ROAD + (look.city ? 1.1 : 0.8) : 0; solid.add(km ? 'kamien' : 'brama', m.x - Math.sin(m.heading) * off, m.z + Math.cos(m.heading) * off, -m.heading); }
+    for (const q of route.events) if (q.type === 'radar') { route.at(q.s1, p); if (near(p.x, 8)) solid.add('radar', p.x - Math.sin(p.heading) * (ROAD + 1.4), p.z + Math.cos(p.heading) * (ROAD + 1.4), -p.heading); }
+    for (const q of route.sights) if (this.#massive(q) && near(q.x, 90)) solid.add(q.type, q.x, q.z, -Math.atan2(q.sin, q.cos) + (q.side < 0 ? Math.PI : 0));
+    this.#roadside(ch);
+  }
+  /** Zabytki stojące na ziemi. Mosty, wiadukty i galerie omijamy osobno, bo droga idzie pod nimi albo środkiem. */
+  #massive(q) { return (q.side || this.look.city) && !this.route.rivers.some(o => o.style === q.type); }
+
   #scatter(ch, part) {
-    const { route, look } = this, g = {}, p = {};
-    [...this.kinds.keys()].forEach((kind, order) => {
-      if (order % 2 !== part) return;
-      if (!ch.props.get(kind)?.[1]) return this.#seal(ch, kind, 0);
+    const { route, look } = this, g = {}, p = {}, { solid } = ch;
+    for (const kind of this.order[part]) {
+      let n = kind === 'roundTree' ? ch.inst.roundTree.count : 0; // drzewa na skwerach już stoją
+      if (!ch.props.get(kind)?.[1]) { this.#seal(ch, kind, n); continue; }
       const [, per100, from, far, s0, s1, clump] = ch.props.get(kind), row = ch.row === kind;
       const near = from < 10 ? from - 0.8 : from;
       const r = rng(hash(`${route.seed}/${ch.index}/${kind}`));
-      const aligned = ALIGNED.has(kind);
+      const aligned = ALIGNED.has(kind), lamp = Boolean(look.lamps?.[kind]) || kind === 'lantern';
       const amount = ((per100 * CH) / 100) * (GRASSY.has(kind) ? this.lush : 1), want = Math.floor(amount) + (r() < amount % 1 ? 1 : 0);
       const seed = route.seed + kind.length * 101 + kind.charCodeAt(1), tints = look.tint[kind] ?? COATS[kind] ?? (kind === 'neon' ? [0xff2f8e, 0x19e3ff, 0xffd000, 0x8dff5a] : kind === 'balloon' ? [0xe8413a, 0xffb52e, 0x2e9be6, 0x8d5be0] : undefined);
-      let n = 0;
+      // Rzecz, która na coś trafia, przesuwa się o krok wzdłuż drogi albo trochę bliżej niej. Gdy nigdzie nie ma miejsca, nie staje wcale.
+      const body = part ? null : shape(kind, (s0 + s1) / 2), chain = kind === 'fence' || kind === 'winorosl';
+      const half = body ? Math.min(2.5, ((aligned ? body.half : body.far) * (s0 + s1)) / 2) : 0, step = Math.max(0.7, half), edge = !body || chain ? 0 : LEAFY.has(kind) ? 1.5 : Math.min(12, ((aligned ? body.half + 0.8 : body.far) * (s0 + s1)) / 2), tries = !body || chain ? ONCE : lamp || from < 6.6 ? ALONG : AROUND;
       for (let i = 0; i < want; i++) {
         let x = ch.ox + r() * CH;
         let d = near + (far - near) * r() ** (far > 60 ? 2 : 1.25);
@@ -872,39 +905,41 @@ export class World {
         if (kind === 'fence') { x = ch.ox + ((i + 0.5) / want) * CH; side = noise2(x / 130, 1.5, seed) > 0 ? 1 : -1; }
         if (look.sea && kind === 'boat') side = -1;
         if (look.sea && kind === 'lighthouse') side = -1;
-        const s = route.sAtX(x); route.at(s, p);
-        if (d < 15 && !SMALL.has(kind) && !look.lamps?.[kind] && this.#cheered(s)) continue; // tu stoją kibice
-        if (this.town) { if (this.town.opening(s, side, SMALL.has(kind) ? 0.7 : 1.9)) continue; if (d < 6.6) d += this.town.kerb(s, side) - EDGE; } // przy zatoce chodnik zaczyna się dalej
-        if (route.sights.length && !SMALL.has(kind) && this.#built(p.x, p.z + d * side / Math.cos(p.heading), s, d)) continue;
-        // Odsuwamy w poprzek siatki, nie w poprzek drogi, żeby rzecz została w swoim kawałku terenu.
-        const turn = 1 / Math.cos(p.heading), wx = p.x, wz = p.z + d * side * turn;
-        if (clump && noise2(wx / 46, wz / 46, seed) < clump * 1.15 - 0.62) continue;
-        this.ground(wx, wz, s, g);
-        if (g.river < (SMALL.has(kind) ? 1.5 : 7) && kind !== 'boat') continue;
-        if (g.arm < Math.max(near * 0.93, 5)) continue; // na bocznej drodze nic nie rośnie
-        if (!SMALL.has(kind) && this.#wedge(wx, wz, s, p.z)) continue; // przed drogowskazem nic go nie zasłania
-        if (g.d < near * 0.93) continue; // droga zakręca i jest tu bliżej, niż się wydaje
-        const top = this.#floor(ch, wx, wz, s, p, d * side);
-        if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) continue; // na stromym nasypie kępa lasu wisiałaby w powietrzu
-        let y = top - 0.05;
-        if (row && look.city && Math.abs(p.grade) > 0.09) y -= 0.1;
-        if (kind === 'boat') { if (top > SEA_Y - 3) continue; y = SEA_Y - 0.15; }
-        else if (look.sea && top < SEA_Y + (SMALL.has(kind) ? 2.4 : 1.6)) continue;
-        if (kind === 'balloon') y = Math.max(g.y, p.y) + 6 + r() * 26;
-        const yaw = kind === 'boat' ? r() * 6.3 : aligned ? -p.heading + (side < 0 ? Math.PI : 0) + (d > 20 && kind !== 'tower' ? (r() - 0.5) * 0.5 : 0) : r() * 6.283;
-        let size = s0 + (s1 - s0) * r();
-        if (kind === 'rock') size = clamp(size, 0.45, Math.max(0.45, (d - 4.3) / 1.6)); // wielki głaz nie wchodzi na jezdnię
-        if (this.#put(ch, kind, n, wx, y, wz, yaw, size, tints && r.pick(tints), r)) {
-          n++;
-          if (SPOT[kind]) this.#shade(ch, kind, wx, top, wz, s0 + (s1 - s0) * 0.5);
-          const light = look.lamps?.[kind];
-          if (light) { const q = d - light[2], tilt = { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }; this.#lamp(ch, p.x, p.y + 0.07 + (look.city ? KERB : 0), p.z + q * side * turn, light[1], light[0], tilt); }
+        const spin = r(), grown = s0 + (s1 - s0) * r();
+        for (const [along, back] of tries) {
+          const { s, w, x: wx, z: wz } = this.#spot(clamp(x + along * step, ch.ox + edge, ch.ox + CH - edge), d + back, side, half, d < 6.6, p), dist = Math.abs(w);
+          if (dist < 15 && !SMALL.has(kind) && !look.lamps?.[kind] && this.#cheered(s)) break; // tu stoją kibice
+          if (!body && look.city && this.sceneAt(s)?.id !== ch.scene) break; // trawa z parku nie wyrasta z chodnika sąsiedniej ulicy
+          if (back && this.town && dist < this.town.kerb(s, side) + 1.5) continue; // za blisko krawężnika
+          if (this.town?.opening(s, side, Math.max(SMALL.has(kind) ? 0.7 : 1.9, half + 0.3))) continue;
+          if (route.sights.length && !SMALL.has(kind) && this.#built(wx, wz, s, dist)) break;
+          if (clump && noise2(wx / 46, wz / 46, seed) < clump * 1.15 - 0.62) break;
+          this.ground(wx, wz, s, g);
+          if (g.river < (SMALL.has(kind) ? 1.5 : 7) && kind !== 'boat') break;
+          if (g.arm < Math.max(near * 0.93, 5)) break; // na bocznej drodze nic nie rośnie
+          if (!SMALL.has(kind) && this.#wedge(wx, wz, s, p.z)) break; // przed drogowskazem nic go nie zasłania
+          if (g.d < near * 0.93) break; // droga zakręca i jest tu bliżej, niż się wydaje
+          const top = this.#deck(s, w) ?? this.#surface(ch, wx, wz);
+          if (SPOT[kind]?.[2] && Math.hypot(SLOPE.x, SLOPE.z) > 0.7) break; // na stromym nasypie kępa lasu wisiałaby w powietrzu
+          let y = top - 0.05;
+          if (row && look.city && Math.abs(p.grade) > 0.09) y -= 0.1;
+          if (kind === 'boat') { if (top > SEA_Y - 3) break; y = SEA_Y - 0.15; }
+          else if (look.sea && top < SEA_Y + (SMALL.has(kind) ? 2.4 : 1.6)) break;
+          if (kind === 'balloon') y = Math.max(g.y, p.y) + 6 + spin * 26;
+          const yaw = kind === 'boat' ? spin * 6.3 : aligned ? -p.heading + (side < 0 ? Math.PI : 0) + (d > 20 && kind !== 'tower' ? (spin - 0.5) * 0.5 : 0) : spin * 6.283;
+          const size = kind === 'rock' ? clamp(grown, 0.45, Math.max(0.45, (dist - 4.3) / 1.6)) : grown; // wielki głaz nie wchodzi na jezdnię
+          if (body && solid.hit(kind, wx, wz, yaw, size, size, size, 0.12, look.city ? 1.4 : 0.35)) continue;
+          if (this.#put(ch, kind, n, wx, y, wz, yaw, size, tints && r.pick(tints), r)) {
+            n++; if (body) solid.add(kind, wx, wz, yaw, size);
+            if (SPOT[kind]) this.#shade(ch, kind, wx, top, wz, s0 + (s1 - s0) * 0.5);
+            const light = look.lamps?.[kind];
+            if (light) { const q = (dist - light[2]) / dist, tilt = { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }; this.#lamp(ch, lerp(p.x, wx, q), p.y + 0.07 + (look.city ? KERB : 0), lerp(p.z, wz, q), light[1], light[0], tilt); }
+          }
+          break;
         }
       }
       this.#seal(ch, kind, n);
-    });
-    if (part) return;
-    this.#roadside(ch);
+    }
   }
   /** Czy w tym miejscu stoi wiadukt, galeria albo łuk. */
   #built(x, z, s, d) {
@@ -931,15 +966,15 @@ export class World {
         const railed = !look.night && ((side === outer && Math.abs(bend) > 0.0115) || g.y < g.roadY - 3.4);
         if (railed) for (let s = s0 + 2; s < s0 + 24; s += 4) {
           const [rx, rz] = beside(s, (ROAD + 0.75) * side);
-          if (rx < ch.ox || rx >= ch.ox + CH) continue;
+          const yaw = -p.heading + (side < 0 ? Math.PI : 0); if (ch.solid.hit('rail', rx, rz, yaw, 1, 1, 1, 0)) continue; ch.solid.add('rail', rx, rz, yaw); if (rx < ch.ox || rx >= ch.ox + CH) continue;
           if (this.#put(ch, 'rail', rails, rx, p.y - 0.16, rz, -p.heading + (side < 0 ? Math.PI : 0), 1, undefined, r)) { const m = ch.inst.rail; m.getMatrixAt(rails, tmpM); m.setMatrixAt(rails, this.#lean(tmpM, { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) })); rails++; }
         } else {
           const [px, pz] = beside(s0, (ROAD + 0.55) * side);
-          if (px >= ch.ox && px < ch.ox + CH && this.#put(ch, 'post', posts, px, p.y - 0.2, pz, -p.heading, 1, undefined, r)) posts++;
+          if (px >= ch.ox && px < ch.ox + CH && !ch.solid.hit('post', px, pz, -p.heading) && this.#put(ch, 'post', posts, px, p.y - 0.2, pz, -p.heading, 1, undefined, r)) { posts++; ch.solid.add('post', px, pz, -p.heading); }
         }
         if (side === outer && Math.abs(bend) > 0.0145) {
           const [bx, bz] = beside(mid, (ROAD + 1.5) * side);
-          if (bx >= ch.ox && bx < ch.ox + CH && this.#put(ch, 'bend', signs, bx, p.y - 0.25, bz, -p.heading + (bend > 0 ? -1 : 1) * 1.35, 1, undefined, r)) signs++;
+          if (bx >= ch.ox && bx < ch.ox + CH && this.#put(ch, 'bend', signs, bx, p.y - 0.25, bz, -p.heading + (bend > 0 ? -1 : 1) * 1.35, 1, undefined, r)) { signs++; ch.solid.add('bend', bx, bz, -p.heading + (bend > 0 ? -1 : 1) * 1.35); }
         }
       }
     }
@@ -949,17 +984,21 @@ export class World {
   #extras(ch) {
     const { route } = this, r = rng(ch.index * 31 + route.seed), p = {};
     const fans = Object.fromEntries(Object.keys(FANS).map(kind => [kind, 0]));
-    const stand = (d, side, s) => {
-      if (this.town) { if (this.town.opening(s, side)) return; d += this.town.kerb(s, side) - EDGE; }
-      const x = p.x, z = p.z + (d * side) / Math.cos(p.heading), who = r.pick(CROWDERS), y = this.#floor(ch, x, z, s, p, d * side);
-      if (this.#put(ch, who, fans[who], x, y, z, -p.heading + (side < 0 ? Math.PI : 0) + (r() - 0.5) * 0.9, 0.96 + r() * 0.12, r.pick(SHIRTS), r)) fans[who]++;
+    const stand = (d, side, at) => {
+      const who = r.pick(CROWDERS), turn = (r() - 0.5) * 0.9, size = 0.96 + r() * 0.12, shirt = r.pick(SHIRTS);
+      for (const [along, back] of ROOM) {
+        const { s, w, x, z } = this.#spot(clamp(at + along, ch.ox + 0.9, ch.ox + CH - 0.9), d + back, side, 0.3, true, p), yaw = -p.heading + (side < 0 ? Math.PI : 0) + turn;
+        if (this.town?.opening(s, side, 0.8) || ch.solid.hit(who, x, z, yaw, size)) continue;
+        if (this.#put(ch, who, fans[who], x, this.#deck(s, w) ?? this.#surface(ch, x, z), z, yaw, size, shirt, r)) { fans[who]++; ch.solid.add(who, x, z, yaw, size); }
+        return;
+      }
     };
     const crowd = (s0, s1, every) => {
       for (let s = s0; s < s1; s += every * (0.6 + r() * 0.8)) for (const side of [-1, 1]) {
         if (r() < 0.25) continue;
         route.at(s, p);
         if (p.x < ch.ox || p.x >= ch.ox + CH) continue;
-        stand(ROAD + 0.8 + r() * 1.2, side, s);
+        stand(ROAD + 0.8 + r() * 1.2, side, p.x);
       }
     };
     // We wsi i w mieście małe grupki stoją przy drodze także między bramami.
@@ -967,9 +1006,8 @@ export class World {
     if (FOLK.has(this.sceneAt((from + to) / 2)?.id)) for (let s = from + 6 + r() * 30; s < to - 8; s += 24 + r() * 44) {
       if (this.#cheered(s) || route.rivers.some(q => Math.abs(q.s - s) < q.span + 14) || route.sights.some(q => Math.abs(q.s - s) < (q.len ?? 30) / 2 + 10)) continue;
       const side = r() < 0.5 ? -1 : 1, n = r.int(2, 4);
-      route.at(s, p);
-      if (Math.abs(this.#floor(ch, p.x, p.z + (5.4 * side) / Math.cos(p.heading), s, p, 5.4 * side) - p.y) > 1.1) continue; // skarpa
-      for (let i = 0; i < n; i++) { const at = s + i * r.range(0.8, 1.3); route.at(at, p); if (p.x < ch.ox + CH) stand(ROAD + 1.5 + r() * 0.9, side, at); }
+      const q = this.#spot(route.at(s, p).x, 5.4, side, 0.3, true, p); if (Math.abs((this.#deck(q.s, q.w) ?? this.#surface(ch, q.x, q.z)) - p.y) > 1.1) continue; // skarpa
+      for (let i = 0; i < n; i++) { const { x } = route.at(s + i * r.range(0.8, 1.3), p); if (x < ch.ox + CH) stand(ROAD + 1.5 + r() * 0.9, side, x); }
     }
     for (const m of this.markers) {
       const wide = m.kind === 'km' ? 0 : 45;

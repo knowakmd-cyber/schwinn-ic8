@@ -125,7 +125,7 @@ export class Town {
       let pick = r() * total, kind; for (const [id, v] of kinds) { kind = id; if ((pick -= v) < 0) break; }
       if (kind === 'skuter') { const n = r.int(2, 4); for (let k = 0; k < n; k++) add(kind, s - 2 + k * 1.15 + r() * 0.2, w, Math.PI / 2 * -side + 0.35 + r() * 0.12, r.pick(T.paint)); }
       else if (kind === 'rowery') for (const k of [-1.35, 1.35]) add(kind, s + k, w, side > 0 ? 0 : Math.PI, 0xffffff);
-      else add(kind, s + (r() - 0.5) * 0.5, w + (r() - 0.5) * 0.14, ahead(side) + (r() - 0.5) * 0.03, r.pick(T.paint));
+      else add(kind, s + (r() - 0.5) * 0.24, w + (r() - 0.5) * 0.14, ahead(side) + (r() - 0.5) * 0.03, r.pick(T.paint));
     }
   }
   /** To samo dla bocznej ulicy: add(rodzaj, metry wzdłuż głównej od środka skrzyżowania, w, obrót, kolor, na chodniku). */

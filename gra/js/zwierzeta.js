@@ -122,23 +122,26 @@ export class Zoo {
   #spawn(q) {
     const r = rng(q.seed), { side } = q, coat = COATS[q.kind], tint = () => (coat ? r.pick(coat) : 0xffffff), herd = (n, f) => Array.from({ length: n }, (_, i) => f(i));
     if (q.act === 'bieg') {
-      const [, , , from, , [lo, hi], scale] = RUN[q.kind];
-      // Szukamy przejścia bez drzew, płotów i barier.
-      const walls = this.world.obstacles(q.s - 26, q.s + 26, 20); let best = null;
-      for (const d of [0, 4, -4, 8, -8, 12, -12, 16, -16]) { const cost = walls.reduce((n, o) => n + (Math.abs(o.s - q.s - d) < o.r + 1.1 ? 1 : 0), Math.abs(d) * 0.01); if (!best || cost < best[0]) best = [cost, d]; }
-      if (best[0] >= 1) return;
-      q.s += best[1];
+      const [, , , from, to, [lo, hi], scale] = RUN[q.kind];
+      q.to = this.world.room(q.s, to); if (!this.#gap(q, Math.min(20, q.to), 1.1)) return;
       q.pack = herd(r.int(lo, hi), i => ({ s: q.s + (i ? r.range(-1.6, 1.6) : 0), w: side * (from + i * 2.2), face: r.range(-0.6, 0.6) + (side > 0 ? 2.4 : -2.4), scale: scale * (i && hi > 1 ? r.range(0.72, 0.95) : 1), color: tint(), late: i * 0.35, gait: r() * 6, v: 0, graze: r() * 9 }));
     } else if (q.act === 'stado') {
       const [, colors, scale] = FLOCK[q.kind];
       q.pack = herd(this.few ? 6 : r.int(8, 13), () => ({ s: q.s + r.range(-3.5, 3.5), w: r.range(-2.9, 2.9), face: r() * TAU, scale: scale * r.range(0.9, 1.1), color: r.pick(colors ?? COATS.golab), late: r() * 0.35, gait: r() * 6, peck: r() * 6, step: r() * 4 }));
     } else if (q.act === 'spacer') {
-      const [scale, , [lo, hi]] = WALK[q.kind], small = q.kind !== 'sheep';
+      const [scale, , [lo, hi]] = WALK[q.kind], small = q.kind !== 'sheep'; if (!this.#gap(q, 8, small ? 1.4 : 2.6)) return;
       q.pack = herd(r.int(lo, hi), i => ({ s: q.s + (small ? r.range(-0.35, 0.35) + i * 0.15 : r.range(-2.6, 2.6)), w: -side * (small ? i * 0.85 - 1.4 : r.range(-2.6, 2.6)), face: side * Math.PI / 2, scale: scale * (small && i > 1 ? 0.55 : r.range(0.92, 1.08)), color: 0xffffff, gait: r() * 6, goal: side * (5.6 + (small ? r() * 0.6 : r() * 2.4)), v: 0 }));
-    } else if (q.act === 'obok') q.pack = [{ s: q.s, w: side * 5.6, face: -side * Math.PI / 2, scale: r.range(0.95, 1.2), color: tint(), gait: 0, v: 0, energy: r.range(9, 14) }];
+    } else if (q.act === 'obok') q.pack = [{ s: q.s, w: side * (this.world.town ? 3.3 : 5.6), face: -side * Math.PI / 2, scale: r.range(0.95, 1.2), color: tint(), gait: 0, v: 0, energy: r.range(9, 14) }];
     else q.pack = herd(r.int(3, 5), i => ({ s: q.s - i * 3.6 + r() * 2, w: side * (15.5 + (i % 2) * 4 + r() * 2), face: r.range(-0.7, 0.7), scale: r.range(0.94, 1.06), color: tint(), gait: r() * 6, v: 0, own: r.range(-0.6, 0.6), graze: r() * 9 }));
     if (q.act === 'galop') q.walls = this.world.obstacles(q.s - 40, q.s + 240, 40).filter(o => Math.sign(o.w) === side && Math.abs(o.w) > 8);
     this.active.push(q);
+  }
+
+  /** Szuka w pobliżu przejścia przez drogę, na którym nic nie stoi, i przesuwa tam spotkanie. */
+  #gap(q, wide, half) {
+    const walls = this.world.obstacles(q.s - 46, q.s + 46, wide);
+    for (let k = 0; k <= 48; k++) { const d = Math.ceil(k / 2) * (k % 2 ? 1.5 : -1.5); if (!walls.some(o => Math.abs(o.s - q.s - d) < o.r + half)) { q.s += d; return true; } }
+    return false;
   }
 
   /** Czas do przyjazdu najbliższego kolarza w to miejsce i odległość do niego. */
@@ -151,7 +154,7 @@ export class Zoo {
   // ---------- zachowania ----------
   /** Czeka na poboczu i przebiega przed kolarzem, gdy zdąży. Jeśli jest za ciasno, ucieka od drogi. */
   _bieg(q, dt, me, riders) {
-    const [speed, stride, hop, from, to] = RUN[q.kind], { time, gap, near } = this.#coming(q.s, riders), clear = (from + 5) / speed + q.pack.length * 0.35;
+    const [speed, stride, hop, from] = RUN[q.kind], { to } = q, { time, gap, near } = this.#coming(q.s, riders), clear = (from + 5) / speed + q.pack.length * 0.35;
     if (!q.go) {
       if (gap > 12 && time < clear + 1.6 && time > clear + 0.35 && q.s > me.s) { q.go = 1; q.dir = -q.side; } else if (near < 14) { q.go = 1; q.dir = q.side; }
       if (q.go) q.t = 0;
@@ -218,7 +221,7 @@ export class Zoo {
     a.s += a.v * dt; q.s = Math.max(q.s, a.s); a.gait += (a.v / 1.55) * TAU * dt;
     const k = clamp(a.v / 6, 0, 1), blocked = this.route.rivers.some(o => Math.abs(o.s - a.s) < o.span + 14) || this.route.sights.some(o => Math.abs(o.s - a.s) < (o.len ?? 30) / 2 + 12);
     if (blocked) a.energy = 0;
-    a.w += (q.side * (k > 0.1 ? 4.95 : 5.6) - a.w) * Math.min(1, dt * 2);
+    a.w += (q.side * (this.world.town ? 3.3 : k > 0.1 ? 4.95 : 5.6) - a.w) * Math.min(1, dt * 2);
     a.face = turn(a.face, k > 0.08 ? 0 : -q.side * Math.PI / 2, Math.min(1, dt * 6));
     this.#stand('pies', a, { gait: a.gait, amp: k < 0.03 ? 0 : 0.35 + 0.55 * k, head: k > 0.1 ? 0.1 : 0.12 * Math.sin(this.time * 2), pitch: Math.cos(a.gait) * 0.12 * k }, Math.max(0, Math.sin(a.gait)) * 0.13 * k);
     if (blocked && gap < -30) q.done = true;
