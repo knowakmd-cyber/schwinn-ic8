@@ -57,6 +57,7 @@ export class Herd {
   #plan(detail) {
     for (const l of this.levels) { l.mesh.removeFromParent(); l.mesh.dispose(); } this.detail = detail;
     const { far, tree, kind } = this, steps = tree ? (kind === 'bush' ? [[[1, 50, true], [2, 120]], [[1, 60, true], [2, 170]], [[0, 26, true], [1, 90], [2, 220]], [[0, 45, true], [1, 130], [2, 320]]] : [[[2, 90], [3, 520]], [[1, 36, true], [1, 66], [2, 140], [3, 580]], [[0, 34, true], [1, 100], [2, 215], [3, 720]], [[0, 62, true], [1, 190], [2, 420], [3, 820]]])[detail]
+      : this.distant ? [[[2, 60], [3, far * 0.6]], [[1, 36, true], [2, 85], [3, far * 0.62]], [[0, 34, true], [1, 90], [2, 150], [3, far]], [[0, 60, true], [1, 170], [2, 260], [3, far * 1.3]]][detail] // auta
       : [[[2, far * 0.6]], [[1, 36, true], [2, far * 0.62]], [[0, 34, true], [1, 110], [2, far]], [[0, 60, true], [1, 170], [2, far * 1.3]]][detail];
     this.levels = steps.map(([level, upto, cast]) => {
       const m = new THREE.InstancedMesh(level === 3 ? this.distant : modelFor(kind, level), level === 0 && tree ? this.mats.tree : this.mats.prop, this.n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3), 3);

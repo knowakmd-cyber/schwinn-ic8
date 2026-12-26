@@ -52,6 +52,27 @@ const flatArea = p => { let s = 0; for (let i = 0, n = p.length; i < n; i += 2) 
 /** Dzieli dowolny obrys na trójkąty. */
 const pieces = (line, holes = []) => { const V = q => q.map(([x, z]) => new THREE.Vector2(x, z)), a = V(line), h = holes.map(V), all = [a, ...h].flat(); return THREE.ShapeUtils.triangulateShape(a, h).map(t => t.flatMap(i => [all[i].x, all[i].y])); };
 
+/** Duży trawnik albo las: które kratki terenu przykrywa w całości. Tam wystarczy kopia siatki terenu zamiast setek skrawków. */
+class Field {
+  constructor(line, g) {
+    this.e = line.map(([x, z], i) => { const [a, b] = line[(i + 1) % line.length]; return [x - g.x, z - g.z, a - g.x, b - g.z]; }).filter(([a, b, c, d]) => a !== c || b !== d); this.parts = new Map();
+    const X = this.e.map(e => e[0]), Z = this.e.map(e => e[1]), low = a => Math.floor(a.reduce((p, q) => Math.min(p, q), Infinity) / G), top = a => Math.floor(a.reduce((p, q) => Math.max(p, q), -Infinity) / G);
+    this.i = low(X); this.j = low(Z); this.w = top(X) - this.i + 1; this.h = top(Z) - this.j + 1; this.box = [g.x + this.i * G, g.x + (this.i + this.w) * G, g.z + this.j * G, g.z + (this.j + this.h) * G]; this.full = this.#fill(this.e, G, this.i, this.j, this.w, this.h);
+  }
+  whole(i, j) { i -= this.i; j -= this.j; return i >= 0 && j >= 0 && i < this.w && j < this.h && this.full[j * this.w + i] === 1; }
+  /** To samo dla pól 5 m w jednej kratce. */
+  part(i, j) { const k = j * 4096 + i; let m = this.parts.get(k); if (!m) { const a = j * G - 0.1, b = a + G + 0.2; this.parts.set(k, m = this.#fill(this.e.filter(e => Math.min(e[1], e[3]) < b && Math.max(e[1], e[3]) > a), G / 5, i * 5, j * 5, 5, 5)); } return m; }
+  #fill(edges, size, i0, j0, w, h) {
+    const m = new Uint8Array(w * h);
+    for (const [x0, z0, x1, z1] of edges) { // kratki, przez które biegnie brzeg
+      const a = Math.min(z0, z1), b = Math.max(z0, z1), at = z => (b - a < 1e-6 ? null : x0 + ((x1 - x0) * (z - z0)) / (z1 - z0));
+      for (let j = Math.max(0, Math.floor((a - 0.01) / size) - j0); j <= Math.min(h - 1, Math.floor((b + 0.01) / size) - j0); j++) { const p = at(clamp((j + j0) * size - 0.01, a, b)) ?? x0, q = at(clamp((j + j0 + 1) * size + 0.01, a, b)) ?? x1; for (let i = Math.max(0, Math.floor((Math.min(p, q) - 0.01) / size) - i0); i <= Math.min(w - 1, Math.floor((Math.max(p, q) + 0.01) / size) - i0); i++) m[j * w + i] = 2; }
+    }
+    for (let j = 0; j < h; j++) { const z = (j + j0 + 0.5) * size, xs = []; for (const [x0, z0, x1, z1] of edges) if (z0 > z !== z1 > z) xs.push(x0 + ((x1 - x0) * (z - z0)) / (z1 - z0)); xs.sort((a, b) => a - b); for (let i = 0, k = 0; i < w; i++) { const x = (i + i0 + 0.5) * size; while (k < xs.length && xs[k] < x) k++; m[j * w + i] = !m[j * w + i] && k % 2 ? 1 : 0; } }
+    return m;
+  }
+}
+
 export class Place {
   constructor(world) {
     this.world = world; this.group = new THREE.Group(); this.group.visible = false; world.scene.add(this.group);
@@ -79,13 +100,13 @@ export class Place {
   #clear() {
     for (const t of this.tiles?.values() ?? []) for (const m of t.meshes) { m.removeFromParent(); m.geometry.dispose(); }
     for (const h of this.herds ?? []) h.dispose(); for (const m of this.fixed ?? []) { m.removeFromParent(); m.geometry.dispose(); }
-    this.tiles = new Map(); this.herds = []; this.fixed = []; this.crowd = []; this.queue = []; this.now = null; this.P = null; this.plates?.dispose(); this.plates = null; if (this.trams) for (const { mesh } of this.trams.sets) { mesh.removeFromParent(); mesh.dispose(); } this.trams = null;
+    for (const h of this.crowd ?? []) h.dispose(); this.tiles = new Map(); this.herds = []; this.fixed = []; this.crowd = []; this.queue = []; this.now = null; this.P = null; this.plates?.dispose(); this.plates = null; if (this.trams) for (const { mesh } of this.trams.sets) { mesh.removeFromParent(); mesh.dispose(); } this.trams = null;
   }
 
   /** Dane z mapy rozłożone na kafle. */
   #read() {
     const { P } = this, D = P.data, g = P.grid, read = text => new Ink(text ?? '');
-    this.knots = new Map(); this.banked = new Set(); for (const [a, b] of P.banks) for (let s = a; s < b; s += 5) for (let w = -18; w <= 18; w += 6) { const [x, z] = this.#side(s, w); this.banked.add(Math.floor((z - g.z) / G) * g.nx + Math.floor((x - g.x) / G)); }
+    this.knots = new Map(); this.fields = new Map(); this.banked = new Set(); for (const [a, b] of P.banks) for (let s = a; s < b; s += 5) for (let w = -18; w <= 18; w += 6) { const [x, z] = this.#side(s, w); this.banked.add(Math.floor((z - g.z) / G) * g.nx + Math.floor((x - g.x) / G)); }
     this.low = Math.min(2, P.land.reduce((a, b) => Math.min(a, b), 9) - 0.5);
     this.nx = Math.ceil((g.nx - 1) / N); this.nz = Math.ceil((g.nz - 1) / N); this.solid = solid();
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) this.tiles.set(j * 64 + i, { i, j, x: g.x + (i + 0.5) * TILE, z: g.z + (j + 0.5) * TILE, houses: [], parts: [], sheds: [], bars: [], bridges: [], posts: [], flats: [], meshes: [], ready: false });
@@ -106,9 +127,9 @@ export class Place {
     ink = read(D.bridges); while (ink.more) { const q = { up: ink.num() / 10, wide: ink.num() / 10, p: ink.line() }; home(...q.p[0]).bridges.push(q); }
 
     // Wszystko, co leży płasko, od trawnika po linie na jezdni. Każdy kawałek trafia do kafli, które przecina.
-    const put = (z, polys, color, layer) => { for (const p of polys) { if (flatArea(p) > 0) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); this.#share({ z, p: q, c: color, layer }); } else this.#share({ z, p, c: color, layer }); } };
+    const put = (z, polys, color, layer, area = null) => { for (const p of polys) { if (flatArea(p) > 0) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); this.#share({ z, p: q, c: color, layer, area }); } else this.#share({ z, p, c: color, layer, area }); } if (area) { const [x0, x1, z0, z1] = area.box; this.#share({ z, p: [x0 + 1, z0 + 1, x1 - 1, z0 + 1, x1 - 1, z1 - 1, x0 + 1, z1 - 1], c: color, layer, area, whole: true }); } };
     ink = read(D.areas); this.lots = []; this.basins = [];
-    while (ink.more) { const kind = ink.num(), p = ink.line(), f = FIELD[kind]; if (kind === 13 && p.length > 2) this.basins.push(p); if (!f || p.length < 3) continue; put(f[2] + (kind === 8 ? 0.5 : 0), pieces(p), rgb(f[0]), f[1]); if (kind === 6 || kind === 7) this.lots.push({ kind, p }); if (kind === 3) this.#pitch(put, p); }
+    while (ink.more) { const kind = ink.num(), p = ink.line(), f = FIELD[kind]; if (kind === 13 && p.length > 2) this.basins.push(p); if (!f || p.length < 3) continue; put(f[2] + (kind === 8 ? 0.5 : 0), pieces(p), rgb(f[0]), f[1], f[1] || Math.abs(flatArea(p.flat())) < 400 ? null : new Field(p, g)); if (kind === 6 || kind === 7) this.lots.push({ kind, p }); if (kind === 3) this.#pitch(put, p); }
     this.drive = solid(); // jezdnie bocznych ulic i podjazdy
     ink = read(D.tram); this.rails = []; while (ink.more) this.rails.push(ink.line());
     for (const p of this.rails) { put(6, this.#strip(p, 2.7), rgb(0x9a8f80), 4); for (const w of [-0.72, 0.72]) put(12, this.#strip(p, 0.16, w), rgb(0x3b3a3a), 5); for (const w of [-0.72, 0.72]) put(13, this.#strip(p, 0.07, w), rgb(0xb8bcc2), 5); }
@@ -160,11 +181,11 @@ export class Place {
 
   /** Przejścia dla pieszych: na trasie w poprzek naszej jezdni, a na innych ulicach w poprzek tamtej. */
   #zebras(put) {
-    const { P } = this, q = {}, c = rgb(0xe9e9e4); this.cross = []; const main = [];
+    const { P } = this, q = {}, c = rgb(0xe9e9e4); this.cross = []; const main = [], roads = this.ways.filter(w => w.code === 0 && w.wide >= 4.5).flatMap(({ wide, p }) => p.slice(1).map(([x1, z1], i) => { const [x0, z0] = p[i]; return [x0, z0, x1, z1, wide, Math.min(x0, x1) - 4, Math.max(x0, x1) + 4, Math.min(z0, z1) - 4, Math.max(z0, z1) + 4]; }));
     for (const o of this.spots) {
       if (o.kind !== 1) continue;
       if (P.near(o.x, o.z, 1, null, q) && q.d < P.half(q.s) + 1.5) { if (!this.cross.some(s => Math.abs(s - q.s) < 5)) { this.cross.push(q.s); main.push(q.s); } continue; }
-      let best = 4, hit = null; for (const w of this.ways) if (w.code === 0 && w.wide >= 4.5) for (let i = 0; i < w.p.length - 1; i++) { const [x0, z0] = w.p[i], [x1, z1] = w.p[i + 1], ex = x1 - x0, ez = z1 - z0, L2 = ex * ex + ez * ez || 1, t = clamp(((o.x - x0) * ex + (o.z - z0) * ez) / L2, 0, 1), d = Math.hypot(o.x - x0 - ex * t, o.z - z0 - ez * t); if (d < best) { best = d; hit = { x: x0 + ex * t, z: z0 + ez * t, ux: ex / Math.sqrt(L2), uz: ez / Math.sqrt(L2), wide: w.wide }; } }
+      let best = 4, hit = null; for (const [x0, z0, x1, z1, wide, a0, a1, b0, b1] of roads) { if (o.x < a0 || o.x > a1 || o.z < b0 || o.z > b1) continue; const ex = x1 - x0, ez = z1 - z0, L2 = ex * ex + ez * ez || 1, t = clamp(((o.x - x0) * ex + (o.z - z0) * ez) / L2, 0, 1), d = Math.hypot(o.x - x0 - ex * t, o.z - z0 - ez * t); if (d < best) { best = d; hit = { x: x0 + ex * t, z: z0 + ez * t, ux: ex / Math.sqrt(L2), uz: ez / Math.sqrt(L2), wide }; } }
       if (hit) for (let w = -hit.wide / 2 + 0.5; w < hit.wide / 2 - 0.2; w += 1) { const x = hit.x - hit.uz * w, z = hit.z + hit.ux * w; put(12, this.#strip([[x - hit.ux * 1.8, z - hit.uz * 1.8], [x + hit.ux * 1.8, z + hit.uz * 1.8]], 0.5), c, 5); }
     }
     const sheet = new Sheet(false), p = {};
@@ -237,19 +258,20 @@ export class Place {
 
   // ---------- kafle ----------
   *#build(t) {
-    const { P, world } = this, g = P.grid, sheet = new Sheet(false), i0 = t.i * N, j0 = t.j * N, i1 = Math.min(g.nx - 1, i0 + N), j1 = Math.min(g.nz - 1, j0 + N), add = (s, mat, opt) => { const m = s.mesh(mat); if (!m) return; Object.assign(m, opt); t.meshes.push(m); this.group.add(m); };
+    const { P, world } = this, g = P.grid, sheet = new Sheet(false), roots = new Map(), top = new Map(), i0 = t.i * N, j0 = t.j * N, i1 = Math.min(g.nx - 1, i0 + N), j1 = Math.min(g.nz - 1, j0 + N), add = (s, mat, opt) => { const m = s.mesh(mat); if (!m) return; Object.assign(m, opt); t.meshes.push(m); this.group.add(m); };
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = g.x + i * G, z = g.z + j * G, k = j * g.nx + i, c = this.#soil(x, z, this.shade[k]);
       sheet.v(x, P.land[k], z, this.slope[k * 2], 1, this.slope[k * 2 + 1], c, 0);
       if (i > i0 && j > j0 && !P.fine.has(k - g.nx - 1)) { const w = i1 - i0 + 1, d = (j - j0) * w + i - i0, o = d - w - 1; sheet.tri(o, d, d - w); sheet.tri(o, d - 1, d); }
     }
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (P.fine.has(j * g.nx + i)) { // brzeg rzeki i wał: siatka co 5 m
-      const f = P.fine.get(j * g.nx + i), from = sheet.n; for (let b = 0; b < 6; b++) for (let a = 0; a < 6; a++) { const x = g.x + (i + a / 5) * G, z = g.z + (j + b / 5) * G, y = lerpCell(P.land, j * g.nx + i, g.nx, a / 5, b / 5) + f[b * 6 + a], [nx, nz] = this.#tilt(x, z); sheet.v(x, y, z, nx, 1, nz, this.#soil(x, z, this.#cover(x, z), y), 0); if (a && b) { const d = from + b * 6 + a; sheet.tri(d - 7, d, d - 6); sheet.tri(d - 7, d - 1, d); } }
+      const f = P.fine.get(j * g.nx + i), from = sheet.n; roots.set(j * g.nx + i, from); for (let b = 0; b < 6; b++) for (let a = 0; a < 6; a++) { const x = g.x + (i + a / 5) * G, z = g.z + (j + b / 5) * G, y = lerpCell(P.land, j * g.nx + i, g.nx, a / 5, b / 5) + f[b * 6 + a], [nx, nz] = this.#tilt(x, z); sheet.v(x, y, z, nx, 1, nz, this.#soil(x, z, this.#cover(x, z), y), 0); if (a && b) { const d = from + b * 6 + a; sheet.tri(d - 7, d, d - 6); sheet.tri(d - 7, d - 1, d); } }
     }
     add(sheet, this.landMat, { receiveShadow: true, renderOrder: -6 }); yield;
     const paint = new Sheet(false); let work = 0;
-    for (const q of t.flats) { this.#drape(paint, q, i0, i1, j0, j1); if (++work % 40 === 0) yield; }
-    add(paint, this.paintMat, { receiveShadow: true, renderOrder: -4 }); yield;
+    for (const q of t.flats) if (q.whole) for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (q.area.whole(i, j)) top.set(j * g.nx + i, q); // co leży na wierzchu i zasłania resztę
+    for (const q of t.flats) { if (q.whole) this.#carpet(paint, q, sheet, roots, top, i0, i1, j0, j1); else this.#drape(paint, q, top, i0, i1, j0, j1); if (++work % 40 === 0) yield; }
+    add(paint, this.paintMat, { receiveShadow: true, renderOrder: -4 }); if (paint.m) t.meshes.at(-1).userData.view = 480; yield; // dalej z wysokości siodła droga ma grubość piksela
     const homes = new Sheet(true), trim = new Sheet(true); work = 0;
     for (const q of t.houses) { this.#house(homes, trim, q); if (++work % 3 === 0) yield; }
     for (const q of t.parts) { this.#part(homes, q); if (++work % 8 === 0) yield; }
@@ -259,14 +281,25 @@ export class Place {
     add(fine, world.mats.prop, { receiveShadow: true, castShadow: true });
     if (t.meshes.length) for (const m of t.meshes) m.userData.tile = t; t.ready = true;
   }
+  /** Kratki przykryte w całości: kopia siatki terenu w kolorze tego pola. */
+  #carpet(paint, q, ground, roots, top, i0, i1, j0, j1) {
+    const { P } = this, g = P.grid, { area, c } = q, B = ground.B, S = this.slope, sign = v => (v << 24) >> 24;
+    const tone = (x, z) => { const m = 1 - 0.34 * this.#cover(x, z); return [c[0] * m, c[1] * m, c[2] * m]; }, copy = v => { const x = ground.P[v * 3], z = ground.P[v * 3 + 2], o = v * 8; return paint.v(x, ground.P[v * 3 + 1], z, sign(B[o]), sign(B[o + 1]), sign(B[o + 2]), tone(x, z), 0); }, node = k => { const x = g.x + (k % g.nx) * G, z = g.z + Math.floor(k / g.nx) * G; return paint.v(x, P.land[k], z, S[k * 2], 1, S[k * 2 + 1], tone(x, z), 0); };
+    for (let j = Math.max(j0, area.j); j < Math.min(j1, area.j + area.h); j++) for (let i = Math.max(i0, area.i); i < Math.min(i1, area.i + area.w); i++) {
+      const k = j * g.nx + i, over = top.get(k), all = area.whole(i, j); if (over && over !== q && (all || over.z > q.z)) continue; const root = roots.get(k);
+      if (root === undefined) { if (all) { const a = node(k), b = node(k + 1), d = node(k + g.nx + 1), e = node(k + g.nx); paint.tri(a, d, b); paint.tri(a, e, d); } continue; }
+      const mask = all ? null : area.part(i, j), id = new Map(), v = n => { let o = id.get(n); if (o === undefined) id.set(n, o = copy(root + n)); return o; };
+      for (let b = 0; b < 5; b++) for (let a = 0; a < 5; a++) if (all || mask[b * 5 + a]) { const n = b * 6 + a; paint.tri(v(n), v(n + 7), v(n + 1)); paint.tri(v(n), v(n + 6), v(n + 7)); }
+    }
+  }
   /** Kładzie płaski kawałek na trójkątach terenu, więc nic nie lewituje i nic się nie zapada. */
-  #drape(sheet, { z: order, p, c, layer, box: [x0, x1, z0, z1] }, i0, i1, j0, j1) {
+  #drape(sheet, { z: order, p, c, layer, area, box: [x0, x1, z0, z1] }, top, i0, i1, j0, j1) {
     const { P } = this, g = P.grid, a0 = Math.max(i0, Math.floor((x0 - g.x) / G)), a1 = Math.min(i1 - 1, Math.floor((x1 - g.x) / G)), b0 = Math.max(j0, Math.floor((z0 - g.z) / G)), b1 = Math.min(j1 - 1, Math.floor((z1 - g.z) / G));
     for (let j = b0; j <= b1; j++) {
       const Z = g.z + j * G; let row = p; if (z0 < Z) row = cut(row, 0, -1, -Z); if (z1 > Z + G) row = cut(row, 0, 1, Z + G); if (row.length < 6) continue;
       for (let i = a0; i <= a1; i++) {
-        const X = g.x + i * G; let q = row; if (x0 < X) q = cut(q, -1, 0, -X); if (x1 > X + G) q = cut(q, 1, 0, X + G); if (q.length < 6) continue;
-        if (P.fine.has(j * g.nx + i)) { this.#drapeFine(sheet, q, c, layer, X, Z, order >= 1 && this.banked.has(j * g.nx + i)); continue; }
+        if (area?.whole(i, j) || top.get(j * g.nx + i)?.z > order) continue; const X = g.x + i * G; let q = row; if (x0 < X) q = cut(q, -1, 0, -X); if (x1 > X + G) q = cut(q, 1, 0, X + G); if (q.length < 6) continue;
+        if (P.fine.has(j * g.nx + i)) { this.#drapeFine(sheet, q, c, layer, X, Z, layer > 0 && this.banked.has(j * g.nx + i), area?.part(i, j)); continue; } // trawa zostaje na gruncie, bo wał ma własną
         for (const s of [cut(q, -1, 1, Z - X), cut(q, 1, -1, X - Z)]) {
           const n = s.length / 2; if (n < 3) continue; const from = sheet.n, k = j * g.nx + i;
           for (let e = 0; e < n; e++) { const x = s[e * 2], z = s[e * 2 + 1], u = (x - X) / G, v = (z - Z) / G, S = this.slope, w = o => { const A = S[k * 2 + o], C = S[(k + g.nx + 1) * 2 + o]; return u > v ? A + (S[(k + 1) * 2 + o] - A) * u + (C - S[(k + 1) * 2 + o]) * v : A + (S[(k + g.nx) * 2 + o] - A) * v + (C - S[(k + g.nx) * 2 + o]) * u; }; const m = layer ? 1 : 1 - 0.34 * this.#cover(x, z); sheet.v(x, P.height(x, z), z, w(0), 1, w(1), layer ? c : [c[0] * m, c[1] * m, c[2] * m], layer); }
@@ -277,14 +310,28 @@ export class Place {
   }
   /** Wysokość w węźle drobnej siatki na wale, liczona raz. */
   #corner(x, z, e) { const g = this.P.grid, k = Math.round((z - g.z) / e) * 65536 + Math.round((x - g.x) / e); let y = this.knots.get(k); if (y === undefined) this.knots.set(k, y = this.P.height(x, z)); return y; }
+  /** Na jakie kwadraty podzielić pole 5 m na wale: gęsto tylko tam, gdzie zbocze się załamuje. Liczone raz na pole. */
+  #squares(X, Z) {
+    const g = this.P.grid, key = Math.round((Z - g.z) / 5) * 65536 + Math.round((X - g.x) / 5); let list = this.fields.get(key); if (list) return list;
+    const H = []; for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) H.push(this.#corner(X + i * 1.25, Z + j * 1.25, 1.25));
+    const flat = (a, b, n) => { const p = H[b * 5 + a], q = H[b * 5 + a + n], r = H[(b + n) * 5 + a], t = H[(b + n) * 5 + a + n]; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const u = i / n, v = j / n; if (Math.abs(H[(b + j) * 5 + a + i] - (u > v ? p + (q - p) * u + (t - q) * v : p + (r - p) * v + (t - r) * u)) > 0.025) return false; } return true; };
+    const one = (a, b, n) => list.push([X + a * 1.25, Z + b * 1.25, n * 1.25, H[b * 5 + a], H[b * 5 + a + n], H[(b + n) * 5 + a], H[(b + n) * 5 + a + n]]); list = [];
+    if (flat(0, 0, 4)) one(0, 0, 4); else for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2]]) if (flat(a, b, 2)) one(a, b, 2); else for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) one(a + i, b + j, 1);
+    this.fields.set(key, list); return list;
+  }
   /** To samo na gęstej siatce. Drogi, które wchodzą na wał (bank), dzielą się drobniej i idą po jego skarpie. */
-  #drapeFine(sheet, q, c, layer, X, Z, bank) {
-    const f = bank ? this.P.height : this.P.ground, e = bank ? 1.25 : 5; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+  #drapeFine(sheet, q, c, layer, X, Z, bank, done) {
+    const f = this.P.ground, e = 5; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    const lay = (one, A, B, e, t, up) => {
+      const v = (x, z) => { const m = layer ? 1 : 1 - 0.34 * this.#cover(x, z); return sheet.v(x, up(x, z), z, t[0], 1, t[1], layer ? c : [c[0] * m, c[1] * m, c[2] * m], layer); };
+      if (one.length === 8 && Math.abs(flatArea(one)) > 1.999 * e * e) { const a = v(A, B), b = v(A + e, B), d = v(A + e, B + e), g = v(A, B + e); sheet.tri(a, d, b); sheet.tri(a, g, d); return; } // całe pole: cztery wspólne rogi
+      for (const s of [cut(one, -1, 1, B - A), cut(one, 1, -1, A - B)]) { const n = s.length / 2; if (n < 3) continue; const from = sheet.n; for (let k = 0; k < n; k++) v(s[k * 2], s[k * 2 + 1]); for (let k = 2; k < n; k++) sheet.tri(from, from + k - 1, from + k); }
+    };
     for (let b = Math.floor((z0 - Z) / e + 1e-6); Z + b * e < z1 - 1e-6; b++) {
       const B = Z + b * e, row = cut(cut(q, 0, -1, -B), 0, 1, B + e); if (row.length < 6) continue;
       for (let a = Math.floor((x0 - X) / e + 1e-6); X + a * e < x1 - 1e-6; a++) {
-        const A = X + a * e, one = cut(cut(row, -1, 0, -A), 1, 0, A + e); if (one.length < 6) continue; const H = bank ? [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => this.#corner(A + i * e, B + j * e, e)) : null, t = H ? [(H[0] + H[2] - H[1] - H[3]) / (2 * e), (H[0] + H[1] - H[2] - H[3]) / (2 * e)] : this.#tilt(A + e / 2, B + e / 2, f), up = H ? (x, z) => { const u = (x - A) / e, v = (z - B) / e; return 0.13 + (u > v ? H[0] + (H[1] - H[0]) * u + (H[3] - H[1]) * v : H[0] + (H[2] - H[0]) * v + (H[3] - H[2]) * u); } : f;
-        for (const s of [cut(one, -1, 1, B - A), cut(one, 1, -1, A - B)]) { const n = s.length / 2; if (n < 3) continue; const from = sheet.n; for (let k = 0; k < n; k++) { const x = s[k * 2], z = s[k * 2 + 1], m = layer ? 1 : 1 - 0.34 * this.#cover(x, z); sheet.v(x, up(x, z), z, t[0], 1, t[1], layer ? c : c.map(v => v * m), layer); } for (let k = 2; k < n; k++) sheet.tri(from, from + k - 1, from + k); }
+        if (done?.[b * 5 + a]) continue; const A = X + a * e, one = cut(cut(row, -1, 0, -A), 1, 0, A + e); if (one.length < 6) continue; if (!bank) { lay(one, A, B, e, this.#tilt(A + e / 2, B + e / 2), f); continue; }
+        for (const [A1, B1, w, h0, h1, h2, h3] of this.#squares(A, B)) { const part = w === e ? one : cut(cut(cut(cut(one, -1, 0, -A1), 1, 0, A1 + w), 0, -1, -B1), 0, 1, B1 + w); if (part.length < 6) continue; lay(part, A1, B1, w, [(h0 + h2 - h1 - h3) / (2 * w), (h0 + h1 - h2 - h3) / (2 * w)], (x, z) => { const u = (x - A1) / w, v = (z - B1) / w; return 0.13 + (u > v ? h0 + (h1 - h0) * u + (h3 - h1) * v : h0 + (h2 - h0) * v + (h3 - h2) * u); }); }
       }
     }
   }
@@ -564,11 +611,12 @@ export class Place {
       if (!this.paved.hit(x, z, 0.3)) for (let k = -3; k <= 3; k++) this.bay[side][(Math.round(s) + k) % L] = 1;
       if (r() < 0.76) { P.near(x, z, 1, s, q); car(x, z, -q.h + (side < 0 ? PI : 0)); }
     }
-    // Latarnie co 34 m, na zmianę po obu stronach.
-    for (let i = 0, s = 12; s < L - 10; s += 34, i++) for (const k of [0, 2, -2, 4, -4, 6, -6, 8]) { const side = i % 2 ? 1 : -1, a = s + k; if (this.#soft(a) && !LIT.has(P.street(a).name)) break; if (this.#isOpen(a, side, 1)) continue; const [x, z] = this.#side(a, side * (P.half(a) + (this.bay[side][Math.round(a)] ? BAY : 0) + 0.7)); if (this.solid.hit(x, z, 0.25)) continue; P.near(x, z, 1, a, q); if (!this.#free('streetLamp', x, z, -q.h + (side < 0 ? PI : 0))) continue; thing('streetLamp', x, z, -q.h + (side < 0 ? PI : 0)); this.solid.add(x, z, 0.3); break; }
+    // Latarnie co 34 m, na zmianę po obu stronach. Obok latarni z mapy, z pętli i tam, gdzie trasa wraca tą samą ulicą, drugich już nie ma.
+    const lamps = solid(); for (const [x, , z] of things.streetLamp ?? []) lamps.add(x, z, 0); for (const h of this.herds) if (h.kind === 'streetLamp') for (let i = 0; i < h.n; i++) lamps.add(h.matrix[i * 16 + 12], h.matrix[i * 16 + 14], 0);
+    for (let i = 0, s = 12; s < L - 10; s += 34, i++) for (const k of [0, 2, -2, 4, -4, 6, -6, 8]) { const side = i % 2 ? 1 : -1, a = s + k; if (this.#soft(a) && !LIT.has(P.street(a).name)) break; if (this.#isOpen(a, side, 1)) continue; const [x, z] = this.#side(a, side * (P.half(a) + (this.bay[side][Math.round(a)] ? BAY : 0) + 0.7)); if (this.solid.hit(x, z, 0.25) || lamps.hit(x, z, 11)) continue; P.near(x, z, 1, a, q); if (!this.#free('streetLamp', x, z, -q.h + (side < 0 ? PI : 0))) continue; thing('streetLamp', x, z, -q.h + (side < 0 ? PI : 0)); this.solid.add(x, z, 0.3); lamps.add(x, z, 0); break; }
     for (const { p } of this.lots) this.#lot(p, car, r);
     for (const w of this.ways) if (w.code === 0 && w.wide >= 4.5) for (let i = 0; i < w.p.length - 1; i++) { const [x0, z0] = w.p[i], [x1, z1] = w.p[i + 1], len = Math.hypot(x1 - x0, z1 - z0), h = Math.atan2(z1 - z0, x1 - x0), nx = -Math.sin(h), nz = Math.cos(h); for (const side of [1, -1]) for (let d = 4; d < len - 3; d += 5.8 + r()) { const x = lerp(x0, x1, d / len) + nx * side * (w.wide / 2 + 0.7), z = lerp(z0, z1, d / len) + nz * side * (w.wide / 2 + 0.7); if (r() > 0.42 || (P.near(x, z, 1, null, q) && q.d < P.half(q.s) + 7)) continue; car(x, z, -h + (side < 0 ? PI : 0)); } }
-    for (const [lists, cast] of [[cars, true], [things, true]]) for (const kind in lists) this.herds.push(new Herd(this.group, kind, lists[kind], { mats: this.world.mats, cast, far: kind === 'streetLamp' ? 330 : cast && lists === cars ? 300 : 170 }));
+    for (const [lists, cast] of [[cars, true], [things, true]]) for (const kind in lists) this.herds.push(new Herd(this.group, kind, lists[kind], { mats: this.world.mats, cast, far: kind === 'streetLamp' ? 330 : lists === cars ? 300 : 170, distant: lists === cars ? distantCar(kind) : null }));
     this.cars = Object.values(cars).reduce((a, b) => a + b.length, 0);
   }
   /** Parking: rzędy aut prostopadle do najdłuższego boku, z przejazdem między nimi. */
@@ -623,7 +671,7 @@ export class Place {
     this.#ride(clamp(time - (this.clock ?? time), 0, 0.1), focus); this.clock = time;
     const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, this.low, c.z); const S = world.seaUniforms; S.sky.value.set(world.look.sky.mid); S.low.value.copy(world.scene.fog.color); S.sunColor.value.set(world.look.sun.color);
     if (!this.at || Math.hypot(focus.x - this.at[0], focus.z - this.at[1]) > 25) {
-      this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && t.d < (m.userData.view ?? Infinity); }
+      this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140, high = c.y - focus.y > 20; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && (t.d < (m.userData.view ?? Infinity) || (high && m.renderOrder < 0)); }
       this.queue = list.sort((a, b) => a.d - b.d);
       for (const m of this.fixed) { const s = m.geometry.boundingSphere, far = Math.hypot(s.center.x - focus.x, s.center.z - focus.z) - s.radius; m.visible = far < (m.userData.view ?? VIEW); }
       for (const t of this.tiles.values()) for (const m of t.meshes) if (m.renderOrder === 0 && !m.userData.view) m.castShadow = world.shadows && t.d < 150 + world.reach;
@@ -672,6 +720,11 @@ const TREES = { lipa: [14.6, 0x5c9438, 0x6ea341, 0x4c8232, 0x7aa84a], roundTree:
 const distant = kind => {
   const g = modelFor(kind, 1); g.computeBoundingBox(); const { min, max } = g.boundingBox, b = new Builder(3), H = max.y, w = Math.min(max.x - min.x, max.z - min.z) * 0.46, needle = kind === 'spruce', lo = needle ? H * 0.1 : kind === 'bush' ? 0 : H * 0.3, o = { tint: 1, soft: true, shade: [0.42, 1.12], gloss: -0.5 };
   if (needle) b.add(cone(w, H - lo, 6, true), 0xffffff, { ...o, at: [0, (H + lo) / 2, 0] }); else b.add(ball(1, 0), 0xffffff, { ...o, at: [0, (H + lo) / 2, 0], scale: [w, (H - lo) / 2, w] }); if (kind !== 'bush') b.add(cyl(H * 0.014, H * 0.022, lo * 1.5, 3, true), 0x5f4a38, { at: [0, lo * 0.75, 0] }); return b.build();
+};
+/** Auto z daleka: pudełko w kolorze lakieru, ciemne szyby i dach. */
+const distantCar = kind => {
+  const g = modelFor(kind, 2); g.computeBoundingBox(); const { min, max } = g.boundingBox, b = new Builder(3), L = max.x - min.x, H = max.y, W = max.z - min.z, mid = (min.x + max.x) / 2, [at, long] = { sedan: [-0.06, 0.5], van: [-0.1, 0.76], hatch: [-0.13, 0.62], kombi: [-0.14, 0.68], suv: [-0.12, 0.68] }[kind], belt = H * (kind === 'van' ? 0.52 : 0.6), low = H * 0.14, x = mid + at * L;
+  b.add(box(L * 0.97, belt - low, W * 0.92), 0xffffff, { tint: 1, gloss: 0.6, at: [mid, (belt + low) / 2, 0] }); b.add(box(L * 0.8, low, W * 0.84), 0x101214, { at: [mid, low / 2, 0] }); b.add(box(L * long, H - belt, W * 0.76), 0x1a252e, { gloss: 0.8, at: [x, (H + belt) / 2, 0] }); b.add(box(L * long * 0.86, 0.05, W * 0.74), 0xffffff, { tint: 1, gloss: 0.6, at: [x, H, 0] }); return b.build();
 };
 const sheet4 = (s, [x, y, z], [nx, ny, nz], c, i, k) => s.v(x, y, z, nx, ny, nz, c, 0.02, 0, 0, k);
 const fan = pts => (pts.length === 3 ? [[0, 1, 2]] : THREE.ShapeUtils.triangulateShape(pts.map(p => new THREE.Vector2(p[0], p[1])), []));

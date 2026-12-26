@@ -67,10 +67,12 @@ export function openPlace(id) {
   const soft = (src, sigma) => { const R = Math.ceil(sigma * 3), W = Array.from({ length: 2 * R + 1 }, (_, i) => Math.exp(-0.5 * ((i - R) / sigma) ** 2)), sum = W.reduce((a, b) => a + b, 0), m = src.length; return Float64Array.from(src, (_, i) => { let v = 0; for (let k = -R; k <= R; k++) v += src[(((i + k) % m) + m) % m] * W[k + R]; return v / sum; }); };
   const x = soft(px, 5), z = soft(pz, 5), at = new Float64Array(N + 1);
   // Bardzo ostre skręty rozluźniają się dalej, aż promień dojdzie do ok. 7 m, bo inaczej kolarz obracałby się w miejscu.
+  let check = Array.from({ length: N }, (_, i) => i); // po pierwszym przejściu wystarczy patrzeć tam, gdzie coś się przesunęło
   for (let pass = 0; pass < 160; pass++) {
     const w = i => ((i % N) + N) % N, tight = new Set();
-    for (let i = 0; i < N; i++) { const a = w(i - 3), b = w(i + 3), ax = x[i] - x[a], az = z[i] - z[a], bx = x[b] - x[i], bz = z[b] - z[i]; if (Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) > 3 / 7) for (let k = -9; k <= 9; k++) tight.add(w(i + k)); }
+    for (const i of check) { const a = w(i - 3), b = w(i + 3), ax = x[i] - x[a], az = z[i] - z[a], bx = x[b] - x[i], bz = z[b] - z[i]; if (Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) > 3 / 7) for (let k = -9; k <= 9; k++) tight.add(w(i + k)); }
     if (!tight.size) break; const move = [...tight].map(i => [i, (x[w(i - 2)] + x[w(i + 2)]) / 2, (z[w(i - 2)] + z[w(i + 2)]) / 2]); for (const [i, a, b] of move) { x[i] = lerp(x[i], a, 0.5); z[i] = lerp(z[i], b, 0.5); }
+    const next = new Set(); for (const i of tight) for (const k of [-3, 0, 3]) next.add(w(i + k)); check = [...next];
   }
   for (let i = 0; i < N; i++) { const j = (i + 1) % N; at[i + 1] = at[i] + Math.hypot(x[j] - x[i], z[j] - z[i]); }
   const length = Math.round(at[N]), k = length / at[N]; for (let i = 0; i <= N; i++) at[i] *= k;
