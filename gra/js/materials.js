@@ -69,7 +69,7 @@ const TONES = {
  * Faktury modeli liczone w metrach z atrybutu surf: (wzdłuż, w górę, rodzaj). Zmieniają kolor i załamują światło.
  * Dzięki nim ściana z kilku trójkątów ma dachówki, deski i cegły. Znikają, gdy są mniejsze niż piksel.
  */
-export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, warstwy: 11, okna: 12, biuro: 13, szklo: 14, witryna: 15, lisc: 20, cegla: 21, ciosy: 22, szyld: 23, plakat: 24, napis: 25, nazwa: 26 };
+export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, cegielka: 10.7, warstwy: 11, okna: 12, gladka: 12.3, biuro: 13, szklo: 14, witryna: 15, lisc: 20, cegla: 21, ciosy: 22, szyld: 23, plakat: 24, napis: 25, nazwa: 26 };
 const SURFACE = `
   varying vec3 vSurf; uniform float uGrain; float bump = 0.0, dot1 = 1.0;
   float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -96,7 +96,11 @@ const SURFACE = `
       bump = (1.0 - f.y) * 0.035 + smoothstep(0.0, 0.1, f.x) * 0.01; k = (0.68 + 0.52 * h) * (1.0 - 0.5 * smoothstep(0.76, 1.0, f.y + h * 0.1)) * (0.6 + 0.4 * smoothstep(0.0, 0.12, f.x) * smoothstep(1.0, 0.9, f.x));
     } else if (kind < 9.5) { float g = SPECK(vec2(0.22, 2.4)).g, f = SPECK(vec2(1.9, 0.5)).g; bump = g * 0.03; k = 0.55 + 0.66 * g + 0.26 * f; }
     else if (kind < 10.5) { float g = SPECK(vec2(0.2)).g; k = 0.34 + 1.1 * g; near = smoothstep(0.3, 0.06, dot1); }
-    else {
+    else if (kind < 10.9) {
+      // Cegły w wiązaniu, z jaśniejszą spoiną.
+      float row = floor(q.y / 0.083); vec2 c = vec2(q.x / 0.26 + row * 0.5, q.y / 0.083), f = fract(c), e = smoothstep(vec2(0.0), vec2(0.05, 0.16), f) * smoothstep(vec2(1.0), vec2(0.95, 0.84), f); near = smoothstep(0.06, 0.015, dot1);
+      bump = e.x * e.y * 0.008; k = mix(1.4, 0.7 + 0.54 * rnd(floor(c)), e.x * e.y) * (0.88 + 0.24 * SPECK(vec2(0.07)).g);
+    } else {
       // Skała osadowa: poziome warstwy, w dół spływają ciemne zacieki.
       float w = SPECK(vec2(0.012)).r, a = SPECK(vec2(0.02, 0.11)).g, c = SPECK(vec2(0.12)).g, d = SPECK(vec2(0.06, 0.006)).g; near = smoothstep(1.6, 0.2, dot1);
       float band = texture2DGradEXT(uNoise, vec2(q.y * 0.021 + w * 0.05, 0.37), vec2(gx.y * 0.021, 0.0), vec2(gy.y * 0.021, 0.0)).g; bump = band * 0.5 + a * 0.3 + c * 0.1;
@@ -107,8 +111,8 @@ const SURFACE = `
   uniform float uNight; vec3 lit = vec3(0.0); float glassy = 0.0;
   /** Fasada: surf liczy kolumny okien i piętra. Z bliska widać cegły, ramy, parapety i zasłony, z daleka zostaje ich średni kolor, a po zmroku część okien świeci. */
   void facade(inout vec3 c, vec2 q, float kind, vec2 gx, vec2 gy) {
-    bool home = kind < 12.5 || kind > 20.5, office = kind > 12.5 && kind < 13.5, shop = kind > 14.5 && kind < 15.5;
-    vec2 id = floor(q), f = q - id, aa = max(abs(gx) + abs(gy), vec2(0.0005)), size = home ? vec2(0.2, 0.31) : office ? vec2(0.4, 0.27) : vec2(0.475, 0.46), d = abs(f - 0.5);
+    bool plain = kind > 12.1 && kind < 12.5, home = kind < 12.5 || kind > 20.5, office = kind > 12.5 && kind < 13.5, shop = kind > 14.5 && kind < 15.5;
+    vec2 id = floor(q), f = q - id, aa = max(abs(gx) + abs(gy), vec2(0.0005)), size = plain ? vec2(0.2, 0.245) : home ? vec2(0.2, 0.31) : office ? vec2(0.4, 0.27) : vec2(0.475, 0.46), d = abs(f - 0.5);
     float a = rnd(id), b = rnd(id + 41.7), e2 = rnd(id + 7.7), faint = smoothstep(0.3, 0.8, max(aa.x, aa.y)), fine = smoothstep(0.09, 0.025, aa.x), under = 0.5 - size.y - f.y, dx = f.x - 0.5;
     vec2 e = clamp((size - d) / aa + 0.5, 0.0, 1.0), o = clamp((size + vec2(0.055, 0.035) - d) / aa + 0.5, 0.0, 1.0);
     float win = mix(e.x * e.y, 4.0 * size.x * size.y, faint);
@@ -118,13 +122,14 @@ const SURFACE = `
         vec2 grid = kind < 21.5 ? vec2(11.0, 38.0) : vec2(2.5, 6.0), k = q * grid; float row = floor(k.y); k.x += 0.5 * mod(row, 2.0);
         vec2 g = abs(fract(k) - 0.5), w = aa * grid, edge = clamp((g - 0.5 + (kind < 21.5 ? vec2(0.05, 0.11) : vec2(0.018, 0.03))) / w + 0.5, 0.0, 1.0); float near = smoothstep(0.9, 0.3, w.y), tone = rnd(vec2(floor(k.x), row));
         c *= mix(1.0, kind < 21.5 ? 0.76 + 0.42 * tone : 0.93 + 0.12 * tone, near); c = mix(c, kind < 21.5 ? c * 0.6 + 0.13 : c * 0.66, max(edge.x, edge.y) * near);
-      } else c *= 1.0 - 0.11 * fine * smoothstep(0.06, 0.0, abs(fract(f.y * 6.0) - 0.5));
+      } else if (plain) c *= 0.97 + 0.07 * fine * texture2DGradEXT(uNoise, q * vec2(2.1, 2.3), gx * 2.1, gy * 2.3).g; // tynk zacierany, bez pasów
+      else c *= 1.0 - 0.11 * fine * smoothstep(0.06, 0.0, abs(fract(f.y * 6.0) - 0.5));
       c *= 0.93 + 0.1 * texture2DGradEXT(uNoise, q * vec2(0.11, 0.05), gx * 0.11, gy * 0.05).r;
       float wide = clamp((size.x + 0.075 - d.x) / aa.x + 0.5, 0.0, 1.0) * (1.0 - faint);
       c *= 1.0 - 0.34 * wide * smoothstep(0.035, 0.045, under) * smoothstep(0.1, 0.05, under); // cień pod parapetem
       c = mix(c, vec3(0.78, 0.75, 0.68), (o.x * o.y - e.x * e.y) * (1.0 - faint) * 0.8);
       c = mix(c, vec3(0.84, 0.81, 0.74), wide * clamp((0.022 - abs(under - 0.022)) / aa.y + 0.5, 0.0, 1.0));
-      win *= 1.0 - fine * max(smoothstep(0.022, 0.012, d.x), smoothstep(0.016, 0.008, abs(f.y - 0.62)));
+      float bar = fine * max(smoothstep(0.022, 0.012, d.x), smoothstep(0.016, 0.008, abs(f.y - 0.62))); if (plain) c = mix(c, vec3(0.78, 0.77, 0.73), bar * e.x * e.y); win *= 1.0 - bar;
     } else if (office) {
       c *= 1.0 - 0.12 * fine * max(smoothstep(0.03, 0.0, abs(fract(f.y * 8.0) - 0.5)), smoothstep(0.03, 0.0, abs(fract(f.x * 5.0) - 0.5)));
       win *= 1.0 - fine * 0.8 * smoothstep(0.02, 0.01, d.x);
