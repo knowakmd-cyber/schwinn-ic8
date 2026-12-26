@@ -15,6 +15,8 @@ export const PLAN = [{ r: 15 }, { r: 25 }, { r: 35 }, { r: 35, fast: true }, { r
 const TYPICAL = [[0, 20], [15, 119], [25, 190], [35, 259], [45, 318], [55, 378], [65, 440], [75, 500], [85, 563], [100, 660]];
 const along = (v, from, to) => { let i = 1; while (i < TYPICAL.length - 1 && v > TYPICAL[i][from]) i++; const a = TYPICAL[i - 1], b = TYPICAL[i]; return a[to] + ((v - a[from]) / (b[from] - a[from])) * (b[to] - a[to]); };
 export const typical = r => along(r, 0, 1);
+/** Obroty pasujące do nachylenia: im stromiej, tym wolniej. */
+export const pace = grade => 86 - clamp(grade, 0, 0.06) * 170;
 
 /** Grupuje pomiary z tym samym oporem. */
 function groups(points) {
@@ -79,7 +81,7 @@ export class Resistance {
   /** Opór, przy którym teren czuć w nogach: ciężej i wolniej pod górę, lżej z góry. */
   terrain(ftp, grade) {
     const share = 0.72 + (grade > 0 ? Math.min(grade, 0.08) * 3.2 : Math.max(grade, -0.06) * 4);
-    return this.need(ftp * share, 86 - clamp(grade, 0, 0.06) * 170);
+    return this.need(ftp * share, pace(grade));
   }
   /** Średnia różnica między konsolą a odczytem w zmierzonych punktach. */
   get error() { return mean(this.points.map(q => Math.abs(this.read(q.p, q.c) - q.r))); }

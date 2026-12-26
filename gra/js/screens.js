@@ -496,7 +496,7 @@ export function summary(app, out, { recovered = false } = {}) {
     app.demo ? h('p.note', 'Jechał komputer. Ta jazda zapisuje się tylko u użytkownika Demo.') : null,
     app.demo ? null : savedLine(app),
     coachNote(app, out),
-    h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(ride.kj / 4.184 / 0.24), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
+    h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(P.kcalOf(ride, p.kg)), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
     wins.length ? h('div.wins', wins) : null,
     out.shots?.length ? shotsBox(out.shots) : null,

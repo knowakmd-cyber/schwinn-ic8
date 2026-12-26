@@ -438,7 +438,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   }
   const ride = {
     id: now.getTime(), day, mode: result.mode, route: result.routeKey, name: result.title ?? result.routeName, biome: result.biome,
-    sec: samples.length, km: result.meters / 1000, up: result.climbed, kj: Math.round(result.kj), avg: Math.round(avg), np: Math.round(np), max: result.maxPower,
+    sec: samples.length, km: result.meters / 1000, up: result.climbed, kj: Math.round(result.kj), kcal: Math.round(burned(result.kj, samples.length, p.kg)), avg: Math.round(avg), np: Math.round(np), max: result.maxPower,
     hr: hr && Math.round(hr), eff: hr ? np / hr : null, intensity, load, flow: result.flowBest, place: result.place, medals, newRoute, complete: result.complete,
   };
   if (result.body) ride.body = result.body; // Body Battery tuż przed jazdą
@@ -690,8 +690,13 @@ export function restore(b, over = false) {
 }
 export async function putRows(rows) { for (const [id, list] of rows) await run('readwrite', s => s.put(list, id)).catch(() => {}); }
 
+/** Spalone kilokalorie według wzoru ACSM na jazdę na rowerze stacjonarnym: 10,8 ml tlenu na wat i 7 ml na kilogram ciała w każdej minucie, po 5 kcal z litra. */
+export const burned = (kj, sec, kg) => ((kj / 0.06) * 10.8 + (sec / 60) * 7 * kg) * 0.005;
+/** Kalorie jazdy. Starsze jazdy nie mają ich w zapisie, więc liczą się z dzisiejszą wagą. */
+export const kcalOf = (ride, kg) => ride.kcal ?? Math.round(burned(ride.kj, ride.sec, kg));
+
 /** Plik TCX: przyjmują go m.in. Strava i Garmin Connect. */
-export function toTcx(ride, rows) {
+export function toTcx(ride, rows, kg) {
   const start = ride.id - ride.sec * 1000;
   const iso = t => new Date(start + t * 1000).toISOString();
   const points = rows.map(([t, s, p, c, h, v, y]) =>
@@ -700,5 +705,5 @@ export function toTcx(ride, rows) {
     `<Cadence>${Math.min(c, 254)}</Cadence><Extensions><ns3:TPX><ns3:Speed>${v}</ns3:Speed><ns3:Watts>${p}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">` +
     `<Activities><Activity Sport="Biking"><Id>${iso(0)}</Id><Lap StartTime="${iso(0)}"><TotalTimeSeconds>${ride.sec}</TotalTimeSeconds><DistanceMeters>${Math.round(ride.km * 1000)}</DistanceMeters>` +
-    `<Calories>${Math.round(ride.kj / 4.184 / 0.24)}</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${points}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+    `<Calories>${kcalOf(ride, kg)}</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${points}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
 }

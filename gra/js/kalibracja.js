@@ -96,7 +96,7 @@ export function resistance(app) {
       h('ol.steps', h('li', 'Ustawiasz na konsoli opór, o który prosi gra. Skala jest ta sama: od 0 do 100.'), h('li', 'Kręcisz równo przez kilkanaście sekund.'), h('li', 'Powtarzasz to pięć lub sześć razy. Całość trwa około trzech minut.')),
       h('p.note', 'Najpierw przejedź kilka minut na rozgrzewkę. Jeśli kolejny opór jest za ciężki, pomiń go.'),
       h('div.actions', on ? h('button.btn.main', { onclick: ask }, 'Zaczynamy') : h('button.btn.main', { onclick: () => { app.afterLink = () => app.show('resistance'); app.connect(); } }, 'Połącz rower')));
-    side.replaceChildren(h('div.sec', h('h2', 'Co to zmieni'), h('p', 'Podczas jazdy zobaczysz swój opór, a zamiast „Dokręć opór” gra powie na przykład „Dokręć opór do ok. 42”. Podpowie też opór pasujący do nachylenia drogi.')));
+    side.replaceChildren(h('div.sec', h('h2', 'Co to zmieni'), h('p', 'Podczas jazdy zobaczysz swój opór, a pod nim cel, do którego warto dążyć. Zamiast „Dokręć opór” gra powie na przykład „Dokręć opór do ok. 42”. Podpowie też opór pasujący do nachylenia drogi.')));
   }
 
   const el = sheet(app, 'Kalibracja oporu', null, h('div.cols', main, side));

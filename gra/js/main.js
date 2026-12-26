@@ -471,7 +471,7 @@ const app = {
     this.backdrop();
   },
   exportRide(r) {
-    P.loadSamples(r.id).catch(() => null).then(rows => rows ?? cloud.rows(r.id, P.current())).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
+    P.loadSamples(r.id).catch(() => null).then(rows => rows ?? cloud.rows(r.id, P.current())).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows, this.p.kg), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
   },
   async exportBackup() {
     if (this.p) this.save();

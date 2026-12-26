@@ -378,6 +378,7 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .7rem; }
 .pair b { font: 700 2.9rem/.95 var(--head); font-variant-numeric: tabular-nums; display: block; }
 .pair span { font-size: max(1rem, 12px); color: #c9d4cf; }
+.effort .pair b.dobrze { color: #74e09a; } .cel { color: var(--yellow); font-weight: 600; font-size: max(1.05rem, 12px); line-height: 1; margin-top: .2rem; white-space: nowrap; } .cel strong { font: 700 2.1rem/1 var(--head); font-variant-numeric: tabular-nums; } .cel.brak { visibility: hidden; } /* teraz i cel */
 .pair.three { grid-template-columns: repeat(3, auto); justify-content: space-between; gap: .6rem; } .pair.three b { font-size: 2.7rem; }
 .trip { grid-area: trip; padding: .9rem 1.2rem 1rem; }
 .trip .speed b { font: 700 4.4rem/.85 var(--head); font-variant-numeric: tabular-nums; }
@@ -414,7 +415,6 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 .hill .grade { padding: 1rem 0 0 1.2rem; }
 .hill .grade b { font: 700 3.5rem/.9 var(--head); font-variant-numeric: tabular-nums; display: block; }
 .hill .grade span { font-size: 1.05rem; color: #c9d4cf; display: block; line-height: 1.25; }
-.hill .grade .advice { color: #fff; font-weight: 600; }
 .profile { position: relative; margin: .6rem 1.1rem .5rem 0; }
 .profile canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .profile .done { position: absolute; inset: 0; background: rgba(16, 27, 24, .58); transform-origin: left; }
@@ -503,7 +503,7 @@ html.jazda { font-size: clamp(12px, min(1.38vw, 2.08vh, 8.9px + 1.04vh), 30px); 
 @media (orientation: landscape) and (max-height: 500px) {
   html.jazda { font-size: clamp(11.5px, min(1.6vw, 3.3vh), 16px); }
   #hud { --miejsca: 3; --komunikaty: 1; gap: .6rem; grid-template-columns: 14.6rem minmax(0, 1fr) 14.6rem; padding-top: max(.8rem, env(safe-area-inset-top)); padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
-  .effort { padding: .7rem 1rem .6rem; } .effort .watts b { font-size: 4.6rem; } .zone { margin: .5rem 0 .2rem; } .zone i { height: .5rem; } .pair { margin-top: .3rem; } .pair b, .pair.three b { font-size: 2.2rem; }
+  .effort { padding: .7rem 1rem .6rem; } .effort .watts b { font-size: 4.6rem; } .zone { margin: .5rem 0 .2rem; } .zone i { height: .5rem; } .pair { margin-top: .3rem; } .pair b, .pair.three b { font-size: 2.2rem; } .cel { margin-top: .1rem; } .cel strong { font-size: 1.7rem; }
   .trip { padding: .7rem 1rem .6rem; } .trip .speed b { font-size: 3.4rem; } .trip .pair { grid-template-columns: 5.4rem 1fr; margin-top: .4rem; } .trip .pair b { font-size: 1.9rem; }
   .board-live { padding: .35rem 0; } .board-live li { padding: .2rem .8rem; gap: .4rem; grid-template-columns: 1.3rem 1fr auto; } .pack { padding: .6rem 1rem .65rem; } .pack .head b { font-size: 2.4rem; } .pack .meter { margin: .4rem 0 .2rem; height: .55rem; }
   .goal { padding: .6rem 1rem .65rem; } .goal .head h2 { font-size: 1.6rem; } .goal .head b { font-size: 1.9rem; } .gauge { margin: .5rem 0 .4rem; height: .9rem; } .goal .bar { margin: .45rem 0 .4rem; height: .55rem; } .goal .say { font-size: 1.4rem; }
@@ -515,12 +515,12 @@ html.jazda { font-size: clamp(12px, min(1.38vw, 2.08vh, 8.9px + 1.04vh), 30px); 
   .rozdroze .trip, .rozdroze .board-live { display: none; } .wybor { grid-column: 2 / -1; grid-row: 1 / 4; } /* na czas wyboru drogi */
   .bigcount { font-size: 9rem; } .bigcount small { font-size: 2rem; }
 }
-@media (orientation: landscape) and (max-height: 345px) { .pack { padding: .4rem 1rem .45rem; } .pack .meter { display: none; } .tools .boost { gap: .35rem; padding: 0 .7rem; font-size: 1.25rem; } .tools { gap: .4rem; } }
+@media (orientation: landscape) and (max-height: 345px) { .zonename { display: none; } .effort { padding-bottom: .5rem; } .pack { padding: .4rem 1rem .45rem; } .pack .meter { display: none; } .tools .boost { gap: .35rem; padding: 0 .7rem; font-size: 1.25rem; } .tools { gap: .4rem; } }
 /* Telefon w pionie: dwie równe kolumny. */
 @media (orientation: portrait) and (max-width: 599px) {
   #hud { --miejsca: 3; --komunikaty: 1; gap: .6rem; padding-left: max(.9rem, env(safe-area-inset-left)); padding-right: max(.9rem, env(safe-area-inset-right)); padding-top: max(.9rem, env(safe-area-inset-top)); padding-bottom: max(.9rem, env(safe-area-inset-bottom));
     grid-template: "effort trip" auto "goal goal" auto ". side" auto ". ." 1fr "demo tools" auto "points tools" auto "hill hill" auto / minmax(0, 1fr) minmax(0, 1fr); }
-  .effort, .trip { align-self: stretch; padding: .8rem 1rem .8rem; } .effort .watts b { font-size: 5rem; } .zone { margin: .6rem 0 .3rem; } .pair { margin-top: .4rem; } .pair.three b { font-size: 2.3rem; } .trip .pair { grid-template-columns: 5.6rem 1fr; }
+  .effort, .trip { align-self: stretch; padding: .8rem 1rem .8rem; } .effort .watts b { font-size: 5rem; } .zone { margin: .6rem 0 .3rem; } .pair { margin-top: .4rem; } .pair.three b { font-size: 2.3rem; } .cel strong { font-size: 1.75rem; } .trip .pair { grid-template-columns: 5.6rem 1fr; }
   .goal { padding: .7rem 1rem .75rem; } .goal .head h2 { font-size: 1.75rem; } .goal .head b { font-size: 2rem; } .gauge { margin: .5rem 0 .45rem; } .goal .bar { margin: .5rem 0 .45rem; } .goal .say { font-size: 1.5rem; }
   .trip { display: grid; align-content: space-between; } .board-live li { padding: .22rem .8rem; gap: .4rem; grid-template-columns: 1.3rem 1fr auto; } .pack { grid-column: 1 / -1; width: 100%; padding: .6rem 1rem .65rem; } .pack .head > div { display: flex; flex-wrap: wrap; gap: 0 .8rem; align-items: baseline; justify-content: space-between; } .pack .head b { font-size: 2.4rem; } .pack .meter { margin: .4rem 0 .25rem; height: .55rem; } .pack p { display: inline; margin-right: .8rem; } .points { justify-self: start; width: 13.6rem; padding: .6rem .9rem; gap: .1rem .7rem; } .points .mult { font-size: 2.6rem; min-width: 2.6rem; } .points .coins { font-size: 1.6rem; } .points > span { display: none; }
   .tools { gap: .5rem; } .hill { height: 7rem; grid-template-columns: 8.6rem 1fr; } .hill .grade { padding: .8rem 0 0 1rem; } .hill .grade b { font-size: 2.8rem; } .profile { margin-right: .9rem; }
