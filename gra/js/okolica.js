@@ -102,7 +102,7 @@ export class Place {
     }
     ink = read(D.parts); while (ink.more) { const q = { g: ink.num() / 10 - 110, low: ink.num() / 10, top: ink.num() / 10, rise: ink.num() / 10, type: ink.num(), p: ink.line() }; home(...q.p[0]).parts.push(q); }
     ink = read(D.sheds); while (ink.more) { const q = { g: ink.num() / 10 - 110, tall: ink.num() / 10, p: ink.line() }; home(...q.p[0]).sheds.push(q); }
-    ink = read(D.bars); while (ink.more) { const kind = ink.num(), tall = ink.num() / 10, p = ink.line(); for (let i = 0; i < p.length - 1; i++) for (const [a, b] of this.#gate(p[i], p[i + 1])) home(...a).bars.push({ kind, tall, a, b }); }
+    ink = read(D.bars); while (ink.more) { const kind = ink.num(), high = ink.num() / 10, tall = high > 10 ? high / 100 : high, p = ink.line(); for (let i = 0; i < p.length - 1; i++) for (const [a, b] of this.#gate(p[i], p[i + 1])) home(...a).bars.push({ kind, tall, a, b }); }
     ink = read(D.bridges); while (ink.more) { const q = { up: ink.num() / 10, wide: ink.num() / 10, p: ink.line() }; home(...q.p[0]).bridges.push(q); }
 
     // Wszystko, co leży płasko, od trawnika po linie na jezdni. Każdy kawałek trafia do kafli, które przecina.
