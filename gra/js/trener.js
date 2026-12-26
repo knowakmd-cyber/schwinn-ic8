@@ -519,7 +519,7 @@ export class RideCoach {
     const now = ride.steps?.[ride.stepIndex], hard = now && isKey(now) && now.pct > 0.75;
     if (hard && ride.onTarget !== undefined) { this.seen += dt; if (ride.onTarget) this.hits += dt; else if (me.power < ride.target.watts) this.weak += dt; if (this.seen > 6) this.good = this.hits / this.seen; }
     this.slow = me.cadence > 20 && me.cadence < 60 && me.power > ride.rider.ftp * 0.6 ? this.slow + dt : 0;
-    this.wall = me.grade > 0.08 && me.v < 1.5 && me.power > 25 ? (this.wall ?? 0) + dt : 0;
+    this.wall = me.grade > 0.08 && me.v < 1.5 && me.power > 8 ? (this.wall ?? 0) + dt : 0;
     if (this.first) {
       if (!this.first.length || t < this.first[0][0]) return null;
       const [from, text] = this.first.shift();

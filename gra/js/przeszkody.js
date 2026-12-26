@@ -37,7 +37,7 @@ export class CourseView {
   constructor(scene, material) {
     this.sets = Object.fromEntries(KINDS.map(k => {
       const m = new THREE.InstancedMesh(model(k === 'dukat' ? 'coin' : k), material, MOST);
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3).fill(1), 3); m.frustumCulled = false; m.count = 0; m.castShadow = !LYING.has(k) || k === 'skocznia'; m.receiveShadow = LYING.has(k); scene.add(m);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3).fill(1), 3); m.frustumCulled = false; m.count = 0; m.castShadow = !LYING.has(k) || k === 'skocznia'; m.receiveShadow = LYING.has(k); scene.add(m);
       return [k, m];
     }));
   }
@@ -54,6 +54,6 @@ export class CourseView {
       P.set(p.x - Math.sin(p.heading) * lane, p.y + y, p.z + Math.cos(p.heading) * lane);
       Q.setFromEuler(E.set(roll * (q.side ?? 0), turn, good ? 0 : Math.atan(p.grade) + (lying ? 0 : roll * 0.4))); this.sets[q.type].setMatrixAt(n[q.type]++, M.compose(P, Q, S.setScalar(Math.max(k, 0.01))));
     }
-    for (const k of KINDS) { const m = this.sets[k]; m.count = n[k]; m.visible = n[k] > 0; m.instanceMatrix.needsUpdate = true; }
+    for (const k of KINDS) { const m = this.sets[k]; m.count = n[k]; m.visible = n[k] > 0; if (m.visible) m.instanceMatrix.needsUpdate = true; }
   }
 }

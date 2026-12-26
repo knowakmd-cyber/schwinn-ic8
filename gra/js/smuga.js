@@ -9,7 +9,7 @@ const N = 34, STEP = 0.32, LONG = 10, BACK = 0.42; // próbki co STEP metrów, d
 export class Trail {
   constructor(scene) {
     const g = new THREE.BufferGeometry(), idx = [], n = N + 1, side = [];
-    this.at = new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3); this.age = new THREE.BufferAttribute(new Float32Array(n * 4), 1);
+    this.at = new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3); this.age = new THREE.BufferAttribute(new Float32Array(n * 4), 1); this.at.setUsage(THREE.DynamicDrawUsage); this.age.setUsage(THREE.DynamicDrawUsage);
     // Cztery rzędy punktów: lewy i prawy brzeg wstęgi, dół i góra zasłony.
     for (let i = 0; i < n; i++) side.push(-1, 1, 0, 1);
     for (let i = 0; i < N; i++) for (const a of [i * 4, i * 4 + 2]) idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);

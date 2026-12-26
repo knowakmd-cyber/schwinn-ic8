@@ -226,7 +226,7 @@ export class Ride {
       mass: rider.mass - (feather ? 9 : 0), cda: rider.cda, eff: rider.eff, draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: rolling(route.crrAt(me.s), rider),
     });
     // Kto kręci, ten jedzie: na ściance rower zwalnia do tempa spaceru, ale nie staje.
-    if (me.power > 25) me.v = Math.max(me.v, Math.min(CRAWL, before + dt));
+    if (me.power > 8) me.v = Math.max(me.v, Math.min(CRAWL, before + dt));
     if (this.group) me.v = this.group.hold(me, dt); else if (this.course) me.v = this.course.hold(me, dt);
     me.rough = route.sectorAt(me.s)?.surface ?? null;
     if (this.phase === 'meta') me.v = Math.min(me.v, 9);

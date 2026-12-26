@@ -2,7 +2,7 @@
 // To tylko widok. Nic tutaj nie zmienia prędkości, wyniku ani punktów.
 
 import * as THREE from 'three';
-import { clamp, hash, lerp, rng, smooth } from './util.js';
+import { clamp, hash, lerp, put, rng, smooth } from './util.js';
 import { COATS } from './look.js';
 import { CITY_BIRDS, CITY_MEET } from './miasta.js';
 import { modelFor } from './props.js';
@@ -81,8 +81,9 @@ export class Zoo {
   #mesh(kind, level, max) {
     const geo = modelFor(kind, level), own = new THREE.BufferGeometry().setIndex(geo.index); // siatka wspólna, ruch osobny
     for (const k in geo.attributes) own.setAttribute(k, geo.attributes[k]);
-    own.setAttribute('iMove', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
+    own.setAttribute('iMove', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage));
     const m = new THREE.InstancedMesh(own, this.mat, max);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
     m.frustumCulled = false; m.count = 0; m.visible = false; m.castShadow = level < 2; m.userData.max = max;
     this.world.scene.add(m);
@@ -100,7 +101,7 @@ export class Zoo {
     this.#heaven(dt, me);
     for (const set of this.mesh.values()) for (const m of set) {
       m.visible = m.count > 0;
-      if (m.visible) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = m.geometry.attributes.iMove.needsUpdate = true;
+      if (m.visible) m.instanceMatrix.needsUpdate = m.geometry.attributes.iMove.needsUpdate = true;
     }
   }
 
@@ -111,7 +112,7 @@ export class Zoo {
     const m = set[d > 75 ? 2 : d > 24 || this.few ? 1 : 0], i = m.count;
     if (i >= m.userData.max) return;
     M.compose(P.set(x, y, z), Q.setFromEuler(E.set(roll, -heading, pitch)), S.setScalar(scale)); m.setMatrixAt(i, M);
-    C.set(color); m.instanceColor.setXYZ(i, C.r, C.g, C.b); m.geometry.attributes.iMove.setXYZW(i, gait, amp, head, wing); m.count++;
+    C.set(color); put(m.instanceColor, i, C.r, C.g, C.b); m.geometry.attributes.iMove.setXYZW(i, gait, amp, head, wing); m.count++;
   }
   /** Zwierzę stojące na ziemi: s i w to miejsce wzdłuż drogi i w bok, face to kierunek względem drogi. */
   #stand(kind, a, move, lift = 0) {

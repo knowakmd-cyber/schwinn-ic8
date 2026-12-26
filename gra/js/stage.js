@@ -39,6 +39,7 @@ export class Stage {
     this.hare = new THREE.Mesh(hareGeometry(), this.world.mats.prop);
     this.hare.castShadow = true; this.hare.visible = false; this.hare.scale.setScalar(1.25);
     this.coins = new THREE.InstancedMesh(model('coin'), this.world.mats.prop, 24);
+    this.coins.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.coins.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(72).fill(1), 3);
     this.coins.frustumCulled = false; this.coins.count = 0;
     scene.add(this.hare, this.coins);
@@ -208,7 +209,7 @@ export class Stage {
       M.compose(P.set(p.x - Math.sin(p.heading) * w, p.y + 0.95 + Math.sin(this.time * 3 + c.s) * 0.08, p.z + Math.cos(p.heading) * w), Q.setFromAxisAngle(UP, this.time * 3.4 + c.s), S.setScalar(k));
       this.coins.setMatrixAt(n++, M);
     }
-    this.coins.count = n; this.coins.visible = n > 0; this.coins.instanceMatrix.needsUpdate = true;
+    this.coins.count = n; this.coins.visible = n > 0; if (n) this.coins.instanceMatrix.needsUpdate = true;
   }
 
   #moveCamera(me, pose, dt) {

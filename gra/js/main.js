@@ -1,7 +1,7 @@
 // Spina wszystko: pętlę obrazu, rower, ekrany, jazdę i zapis postępu.
 
 import { Bike } from '../../bike.js';
-import { Strap } from './opaska.js';
+import { Strap, radioTrouble } from './opaska.js';
 import { Stage } from './stage.js';
 import { Hud } from './hud.js';
 import { Ride } from './ride.js';
@@ -217,7 +217,7 @@ const app = {
     } else {
       // W jeździe po zamknięciu tego okna wraca pauza, a poza nią odkładamy to, co miało się zacząć po połączeniu.
       const chose = error.name !== 'NotFoundError', leave = () => { this.pauseBox = this.afterLink = null; if (this.ride) this.pause(); }, again = o => () => { this.pauseBox = null; this.connect(o); };
-      const shut = S.dialog(chose ? 'Nie udało się połączyć' : 'Nie widać roweru?', h('div.stack', chose ? h('p', error.message) : null, h('ol',
+      const shut = S.dialog(chose ? 'Nie udało się połączyć' : 'Nie widać roweru?', h('div.stack', chose ? h('p', radioTrouble(error)) : null, h('ol',
         h('li', 'Pokręć korbą, żeby obudzić konsolę roweru.'), h('li', 'Zamknij inne aplikacje połączone z rowerem, na przykład Zwift. Rower zwykle rozmawia tylko z jedną naraz.'),
         h('li', 'Włącz Bluetooth i pozwól Chrome na dostęp do urządzeń w pobliżu.'))),
       [['Spróbuj ponownie', again(), 'main'], ['Pokaż wszystkie urządzenia', again({ showAll: true })], ['Zamknij', leave]], leave);

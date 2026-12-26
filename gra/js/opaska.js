@@ -7,6 +7,13 @@ const HEART_RATE = 0x180d, MEASUREMENT = 0x2a37, BATTERY = 0x180f, BATTERY_LEVEL
 const PAUSES = [1, 2, 4, 8, 15, 30]; // sekundy między próbami powrotu, ostatnia przerwa się powtarza
 const PATIENCE = 20 * 60, SILENCE = 6; // po tylu sekundach: koniec prób, znikająca liczba
 
+/** Powód nieudanego połączenia po polsku. Własne komunikaty gry zostają, a przeglądarka opisuje swoje po angielsku. */
+export function radioTrouble(e) {
+  if (e?.constructor === Error) return e.message;
+  if (e?.name === 'SecurityError' || e?.name === 'NotAllowedError') return 'Chrome nie ma zgody na Bluetooth.';
+  return 'Urządzenie jest na liście, ale nie odpowiedziało. Często pomaga druga próba.';
+}
+
 /** Zdarzenia: 'change' (stan albo bateria) i 'rate' (nowe tętno). */
 export class Strap extends EventTarget {
   static get supported() { return Boolean(globalThis.navigator?.bluetooth); }

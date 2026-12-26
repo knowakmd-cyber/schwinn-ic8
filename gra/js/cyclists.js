@@ -2,7 +2,7 @@
 // a nogi i ręce ustawia prosta kinematyka odwrotna na podstawie położenia korby.
 
 import * as THREE from 'three';
-import { clamp } from './util.js';
+import { clamp, put } from './util.js';
 import { Builder, ball, box, cone, cyl, loft, repaint, tube } from './props.js';
 import { blobTexture } from './materials.js';
 import { ear, face, glasses } from './twarz.js';
@@ -120,7 +120,7 @@ export class Peloton {
     if (blobs) {
       const g = new THREE.PlaneGeometry(2.1, 0.8).rotateX(-Math.PI / 2);
       this.blob = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), max);
-      this.blob.frustumCulled = false; this.blob.count = 0; this.blob.renderOrder = 1;
+      this.blob.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.blob.frustumCulled = false; this.blob.count = 0; this.blob.renderOrder = 1;
       scene.add(this.blob);
     }
   }
@@ -134,6 +134,7 @@ export class Peloton {
       own.boundingSphere = geo.boundingSphere;
       if (DRESSED.includes(name)) { own.setAttribute('iSkin', new THREE.InstancedBufferAttribute(new Float32Array(size * 4), 4)); own.setAttribute('iAcc', new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3)); }
       const m = set[name] = new THREE.InstancedMesh(own, material, size);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // ruch jest nowy w każdej klatce, kolory prawie nigdy
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.max * PER[name] * 3).fill(1), 3);
       m.frustumCulled = false; m.castShadow = shadow; m.count = 0;
       scene.add(m);
@@ -146,7 +147,7 @@ export class Peloton {
     if (this.own?.key === key) return this.own.set;
     if (this.own) for (const m of Object.values(this.own.set)) { this.scene.remove(m); m.geometry.dispose(); m.dispose(); }
     const set = {}, shapes = bikeShapes(gear, this.fine ? 3 : 2), cast = this.sets[0].torso;
-    for (const name of BIKE) { const m = set[name] = new THREE.InstancedMesh(shapes[name], this.material, 1); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1), 3); m.frustumCulled = false; m.castShadow = cast.castShadow; m.receiveShadow = cast.receiveShadow; this.scene.add(m); }
+    for (const name of BIKE) { const m = set[name] = new THREE.InstancedMesh(shapes[name], this.material, 1); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1), 3); m.frustumCulled = false; m.castShadow = cast.castShadow; m.receiveShadow = cast.receiveShadow; this.scene.add(m); }
     this.own = { key, set };
     return set;
   }
@@ -154,7 +155,7 @@ export class Peloton {
   /** Kolory części: główny, skóra z liczbą pomocniczą i dodatki. */
   #dress(name, i, main, w = 0) {
     const m = this.mesh[name], { iSkin, iAcc } = m.geometry.attributes, k = PER[name];
-    for (let j = i * k; j < (i + 1) * k; j++) { m.instanceColor.setXYZ(j, main.r, main.g, main.b); if (iSkin) { iSkin.setXYZW(j, skin.r, skin.g, skin.b, w); iAcc.setXYZ(j, acc.r, acc.g, acc.b); } }
+    for (let j = i * k; j < (i + 1) * k; j++) { put(m.instanceColor, j, main.r, main.g, main.b); if (iSkin) { put(iSkin, j, skin.r, skin.g, skin.b, w); put(iAcc, j, acc.r, acc.g, acc.b); } }
   }
 
   /**
@@ -180,7 +181,7 @@ export class Peloton {
       for (const [name, w] of [['rear', REAR], ['front', FRONT]]) { local.makeRotationZ(-r.wheel); local.setPosition(w[0], w[1], 0); this.#set(name, bi); }
       // Lewa korba (z < 0) jest w dół, gdy prawa w górę.
       local.makeRotationZ(-phase); local.setPosition(BB[0], BB[1], 0); this.#set('crank', bi);
-      col.set(r.bike ?? 0x30343a); for (const name of BIKE) if (name !== 'crank') this.mesh[name].instanceColor.setXYZ(bi, col.r, col.g, col.b);
+      col.set(r.bike ?? 0x30343a); for (const name of BIKE) if (name !== 'crank') put(this.mesh[name].instanceColor, bi, col.r, col.g, col.b);
       this.mesh = M;
 
       const bob = Math.sin(phase * 2) * (0.006 + stand * 0.02), sway = Math.sin(phase) * (0.012 + stand * 0.03);
@@ -188,7 +189,7 @@ export class Peloton {
       const sx = hx + Math.sin(tilt) * 0.52, sy = hy + Math.cos(tilt) * 0.52;
       local.makeRotationZ(-tilt); local.setPosition(hx, hy, sway); local.scale(pos.set(fat, 1, fat)); this.#set('torso', i);
       local.makeRotationFromEuler(eul.set(0, -(r.look ?? 0), -0.12)); local.setPosition(sx + 0.115, sy + 0.115, sway * 0.7); this.#set('head', i);
-      if (body.tail) { local.multiply(M4.makeRotationFromEuler(eul.set(sway * 6, 0, -0.35 - Math.sin(phase * 2) * 0.07))); this.#set('tail', tails[k]); col.set(body.hair ?? BODY.hair); M.tail.instanceColor.setXYZ(tails[k]++, col.r, col.g, col.b); }
+      if (body.tail) { local.multiply(M4.makeRotationFromEuler(eul.set(sway * 6, 0, -0.35 - Math.sin(phase * 2) * 0.07))); this.#set('tail', tails[k]); col.set(body.hair ?? BODY.hair); put(M.tail.instanceColor, tails[k]++, col.r, col.g, col.b); }
 
       for (let k = 0; k < 2; k++) {
         const side = k ? -1 : 1, a = phase + (k ? Math.PI : 0), z = side * 0.095;
@@ -209,8 +210,8 @@ export class Peloton {
       acc.set(body.hair ?? BODY.hair); col.set(r.helmet ?? r.color ?? 0xffffff); this.#dress('head', i, col, body.beard ?? 0);
       if (this.blob) { qA.setFromEuler(eul.set(0, -r.heading, 0)); qB.setFromEuler(eul.set(0, 0, r.pitch)); qA.multiply(qB); out.compose(pos.set(r.x, r.y - (r.up ?? 0) + 0.02, r.z), qA, one); this.blob.setMatrixAt(j, out); }
     }
-    this.sets.forEach((set, k) => { for (const name in set) { const m = set[name], { iSkin, iAcc } = m.geometry.attributes; m.count = name === 'tail' ? tails[k] : (BIKE.includes(name) ? bikes[k] : counts[k]) * PER[name]; m.visible = m.count > 0 && !(this.bare && !BIKE.includes(name)); if (k) m.castShadow = tight; m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; if (iSkin) iSkin.needsUpdate = iAcc.needsUpdate = true; } });
-    if (this.own) for (const m of Object.values(this.own.set)) { m.visible = Boolean(own); m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true; }
+    this.sets.forEach((set, k) => { for (const name in set) { const m = set[name]; m.count = name === 'tail' ? tails[k] : (BIKE.includes(name) ? bikes[k] : counts[k]) * PER[name]; m.visible = m.count > 0 && !(this.bare && !BIKE.includes(name)); if (k) m.castShadow = tight; m.instanceMatrix.needsUpdate = true; } });
+    if (this.own) for (const m of Object.values(this.own.set)) { m.visible = Boolean(own); m.instanceMatrix.needsUpdate = true; }
     if (this.blob) { this.blob.count = n; this.blob.instanceMatrix.needsUpdate = true; }
   }
 }

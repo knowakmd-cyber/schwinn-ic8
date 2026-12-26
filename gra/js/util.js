@@ -95,3 +95,11 @@ export function shiftWeek(key, weeks) {
   const [y, m, d] = key.split('-').map(Number);
   return dayKey(new Date(y, m - 1, d + weeks * 7, 12));
 }
+
+/** Wpisuje do bufora i-ty wektor. Karta graficzna dostaje bufor od nowa tylko wtedy, gdy coś się naprawdę zmieniło. */
+export function put(attr, i, x, y, z, w) {
+  const a = attr.array, n = attr.itemSize, o = i * n, f = Math.fround;
+  if (a[o] === f(x) && a[o + 1] === f(y) && a[o + 2] === f(z) && (n < 4 || a[o + 3] === f(w))) return;
+  a[o] = x; a[o + 1] = y; a[o + 2] = z; if (n > 3) a[o + 3] = w;
+  attr.needsUpdate = true;
+}
