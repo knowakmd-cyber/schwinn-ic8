@@ -30,6 +30,18 @@ const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
 const PI4 = Math.PI / 4;
 const KERB = 0.09;              // o tyle chodnik jest wyżej niż jezdnia
 
+/** Najmniejsza kula wokół n egzemplarzy. Dzięki niej karta nie rysuje tego, co jest za plecami albo za rogiem kadru. */
+function around(m, n) {
+  const a = m.instanceMatrix.array, g = m.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, big = 0;
+  for (let i = 0, o = 0; i < n; i++, o += 16) {
+    const x = a[o + 12], y = a[o + 13], z = a[o + 14]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+    big = Math.max(big, a[o] ** 2 + a[o + 1] ** 2 + a[o + 2] ** 2, a[o + 4] ** 2 + a[o + 5] ** 2 + a[o + 6] ** 2, a[o + 8] ** 2 + a[o + 9] ** 2 + a[o + 10] ** 2);
+  }
+  // Zapas jest na gałęzie i ręce, które rusza cieniowanie, oraz na prostszy model z daleka.
+  if (n) m.boundingSphere.set(tmpP.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + (g.boundingSphere.center.length() + g.boundingSphere.radius) * Math.sqrt(big) * 1.15 + 1);
+}
+
 const c1 = new THREE.Color(), c2 = new THREE.Color(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), SLOPE = { x: 0, z: 0 }, FOOT = {}, DECK = {}, SITE = {};
 
@@ -861,7 +873,7 @@ export class World {
     const m = ch.inst[kind];
     m.count = n; m.visible = n > 0;
     m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
-    m.boundingSphere.set(tmpP.set(CH / 2, ch.midY + 8, 0), SMALL.has(kind) ? 110 : 330);
+    around(m, n);
   }
 
   /** Miejsce d metrów od osi drogi, którego x wypada dokładnie na siatce. Krawężnik mierzymy tam, gdzie rzecz naprawdę stanie, a nie tam, gdzie ją wylosowano: na ukośnej ulicy to kilka metrów różnicy. */

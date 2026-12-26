@@ -1,7 +1,7 @@
 // Gra działa też bez internetu. Pliki gry zawsze najpierw z sieci, żeby poprawki docierały od razu,
 // a gdy sieć zwleka albo odpowiada błędem, z zapisanej kopii;
 // biblioteka 3D i czcionki mają stałe adresy, więc wystarczy pobrać je raz.
-const CACHE = 'szprycha-27';
+const CACHE = 'szprycha-28';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'ikona.svg', '../bike.js',
   ...['main', 'audio', 'budowle', 'chmura', 'magazyn', 'zapis', 'cyclists', 'czesci', 'demo', 'domy', 'duchy', 'etapy', 'gory', 'gotowosc', 'grupa', 'halina', 'hud', 'kalibracja', 'look', 'materials', 'miasta', 'opor', 'physics', 'plan', 'pocztowki', 'postacie', 'poswiata', 'profile', 'props', 'przeszkody', 'opaska', 'przygody', 'rivals', 'ride', 'route', 'rower', 'rozjazdy', 'salon', 'screens', 'sily', 'smuga', 'stage', 'tor', 'training', 'trener', 'trening', 'trenerka', 'twarz', 'ui', 'util', 'world', 'zabytki', 'zdjecia', 'zegarek', 'zwierzeta', 'auta', 'ulice', 'fasady', 'kolizje'].map(f => `js/${f}.js`)];
 const CDN = ['https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js', 'https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js'];

@@ -561,9 +561,11 @@ function download(name, text, type) {
 }
 
 // ---------- pętla ----------
-let last = 0, windAt = 0;
+let last = 0, windAt = 0, odd = false;
 function frame(now) {
   requestAnimationFrame(frame);
+  // Menu, którego nikt nie dotyka, rysuje co drugą klatkę, żeby tablet nie grzał się przed jazdą.
+  const rest = !app.ride && Date.now() - app.movedAt > 20e3; if (rest && (odd = !odd)) return;
   const ms = now - last; last = now;
   if (document.hidden) return;
   if (app.covered) return app.stage.salon?.tick(clamp(ms / 1000, 0.001, 0.1));
@@ -580,7 +582,7 @@ function frame(now) {
     if (!app.held) app.lens?.tick(Math.min(dt, 0.1) * pace);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
-  if (ride || !halina()?.spare) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
+  if (ride || !(rest || halina()?.spare)) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
   stage.render(dt);
 }
 

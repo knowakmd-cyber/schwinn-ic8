@@ -35,6 +35,9 @@ const KEY_SHARE = 0.7;
 /** Dopuszczalna odchyłka w zadaniu „Równe tempo”, w watach. */
 const slack = watts => Math.max(10, watts * 0.08);
 
+/** Najwolniejsza jazda pod górę, około 3 km/h. Tyle samo zakłada oblicznik czasu w physics.js. */
+const CRAWL = 0.8;
+
 export class Ride {
   /**
    * mode: 'wolna' | 'wyscig' | 'trening' | 'test'
@@ -218,9 +221,12 @@ export class Ride {
     me.grade = grade;
     const wind = this.boost?.type === 'wiatr', feather = this.boost?.type === 'piorko';
     me.draft = this.#draftFor(me);
+    const before = me.v;
     me.v = stepSpeed(me.v, me.power, grade, dt, {
       mass: rider.mass - (feather ? 9 : 0), cda: rider.cda, eff: rider.eff, draft: clamp(me.draft + (wind ? 0.35 : 0), 0, 0.6), crr: rolling(route.crrAt(me.s), rider),
     });
+    // Kto kręci, ten jedzie: na ściance rower zwalnia do tempa spaceru, ale nie staje.
+    if (me.power > 25) me.v = Math.max(me.v, Math.min(CRAWL, before + dt));
     if (this.group) me.v = this.group.hold(me, dt); else if (this.course) me.v = this.course.hold(me, dt);
     me.rough = route.sectorAt(me.s)?.surface ?? null;
     if (this.phase === 'meta') me.v = Math.min(me.v, 9);

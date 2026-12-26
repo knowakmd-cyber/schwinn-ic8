@@ -147,7 +147,7 @@ export function gallery(who) {
   const box = h('div.sec', h('p', 'Wczytuję zdjęcia…'));
   const draw = list => box.replaceChildren(
     h('p', list.length ? `Zdjęcia robi fotograf przy trasie, a w czasie jazdy możesz też robić je przyciskiem z aparatem. Album mieści ${LIMIT} zdjęć, potem znikają najstarsze z tych od fotografa.` : 'Album jest pusty. Fotograf czeka przy zabytkach, na szczytach i na mecie, a w czasie jazdy zdjęcie zrobisz też przyciskiem z aparatem.'),
-    list.length ? photoGrid(list, (l, i) => viewer(l, i, () => draw(list))) : null);
+    ...(list.length ? [photoGrid(list, (l, i) => viewer(l, i, () => draw(list)))] : []));
   photos.list(who).then(draw, () => box.replaceChildren(h('p', 'Nie udało się wczytać zdjęć z pamięci tej przeglądarki.')));
   return box;
 }

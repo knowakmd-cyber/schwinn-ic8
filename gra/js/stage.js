@@ -163,7 +163,10 @@ export class Stage {
     Object.assign(me, kit);
     const mine = this.#pose(me, dt);
     const near = ride.riders.filter(r => r.me || Math.abs(r.s - me.s) < 420).sort((a, b) => Math.abs(a.s - me.s) - Math.abs(b.s - me.s)).slice(0, this.peloton.max);
-    this.peloton.update(near.map(r => (r.me ? mine : this.#pose(r, dt))), this.camera.position);
+    // Kto jest za plecami kamery, tego nie rysujemy, chyba że zaraz robi zdjęcie fotograf stojący gdzie indziej.
+    const eye = this.camera.position, to = this.camera.getWorldDirection(Q3), poses = near.map(r => (r.me ? mine : this.#pose(r, dt))), seen = this.wish?.how ? poses : poses.filter(a => a === mine || (a.x - eye.x) * to.x + (a.z - eye.z) * to.z > -6);
+    this.whole = seen.length === poses.length;
+    this.peloton.update(seen, eye);
     this.mine = mine; this.#shine(mine, me.v);
     const g = ride.ghostRider;
     this.ghostPack.update(g && Math.abs(g.s - me.s) < 420 && ride.phase !== 'meta' ? [this.#pose(g, dt)] : []);
@@ -242,6 +245,8 @@ export class Stage {
   }
   nextCamera() { this.view = (this.view + 1) % VIEWS.length; return CAMERAS[this.view]; }
 
+  whole = true; // czy w tej klatce są wszyscy kolarze
+
   /** Tło menu: kolarz jedzie sam, a kamera powoli go okrąża. */
   idle(rider, kit, dt) {
     this.time += dt; this.ftp = 200;
@@ -249,11 +254,11 @@ export class Stage {
     rider.v = 7; rider.s += rider.v * dt; rider.crank += dt * 8.4; rider.cadence = 80; rider.power = 150;
     if (rider.s > this.route.length - 60) { rider.s = 60; this.fresh = true; }
     const pose = this.#pose(rider, dt);
-    this.peloton.update([pose]); this.ghostPack.update([]); this.#shine(pose, rider.v);
+    this.peloton.update([pose]); this.whole = true; this.ghostPack.update([]); this.#shine(pose, rider.v);
     this.hare.visible = false; this.coins.visible = false; this.course?.hide();
-    const a = this.time * 0.05 + 2.5, R = 7.2, cam = this.camera;
-    const h = pose.heading;
-    cam.position.set(pose.x + Math.cos(h + a) * R, pose.y + 2 + Math.sin(this.time * 0.11) * 0.6, pose.z + Math.sin(h + a) * R);
+    // Kamera pływa po lewej stronie jezdni od tyłu do przodu i z powrotem. Trzyma się drogi, więc nie wchodzi w latarnie, drzewa ani domy.
+    const a = 1.52 - 1.27 * Math.cos(this.time * 0.045 + 0.87), cam = this.camera, s = rider.s - Math.cos(a) * 7.2, b = this.route.at(s), w = Math.max(rider.axis - 1.3 - 4.2 * Math.sin(a), -3.3);
+    cam.position.set(b.x - Math.sin(b.heading) * w, pose.y + 1.9 + Math.sin(this.time * 0.11) * 0.5, b.z + Math.cos(b.heading) * w);
     const g = this.world.ground(cam.position.x, cam.position.z, rider.s, GROUND);
     cam.position.y = Math.max(cam.position.y, g.y + 1.1);
     // Kolarz stoi w prawej części kadru, bo po lewej jest menu, a na dole tablica tygodnia.
@@ -311,7 +316,8 @@ export class Stage {
   }
 
   render(dt) {
-    const { wish } = this; this.wish = null;
+    // Zdjęcie czeka klatkę, jeśli kogoś w tej nie narysowano.
+    const late = this.wish?.how && !this.whole, wish = late ? null : this.wish; if (!late) this.wish = null;
     if (wish?.how) this.#shoot(wish);
     if (this.confetti.visible) { const u = this.confetti.material.uniforms.t; u.value += dt; if (u.value > 4.5) this.confetti.visible = false; }
     this.world.work(this.detail > 1 ? 3 : 2);

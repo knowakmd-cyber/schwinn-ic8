@@ -519,6 +519,7 @@ export class RideCoach {
     const now = ride.steps?.[ride.stepIndex], hard = now && isKey(now) && now.pct > 0.75;
     if (hard && ride.onTarget !== undefined) { this.seen += dt; if (ride.onTarget) this.hits += dt; else if (me.power < ride.target.watts) this.weak += dt; if (this.seen > 6) this.good = this.hits / this.seen; }
     this.slow = me.cadence > 20 && me.cadence < 60 && me.power > ride.rider.ftp * 0.6 ? this.slow + dt : 0;
+    this.wall = me.grade > 0.08 && me.v < 1.5 && me.power > 25 ? (this.wall ?? 0) + dt : 0;
     if (this.first) {
       if (!this.first.length || t < this.first[0][0]) return null;
       const [from, text] = this.first.shift();
@@ -541,6 +542,7 @@ export class RideCoach {
     // Zapowiedź następnego kroku jest ważniejsza niż pogawędka.
     if (now && ride.mode === 'trening' && (ride.stepLeft < 16 || now.sec - ride.stepLeft < 5)) return null;
     if (this.tip && ride.mode === 'trening' && this.#once('rada')) return this.#say(this.tip, 'spokoj', 70);
+    if (this.wall > 5 && this.#once('scianka')) return this.#say('To najbardziej stromy kawałek. Kręć spokojnie swoim rytmem, rower się nie zatrzyma.', 'troska');
     if (this.slow > 25) { this.slow = -60; return this.#say('Nogi kręcą ciężko i wolno. Zmniejsz opór i celuj w 80 obrotów, kolana Ci podziękują.', 'troska'); }
     if (ride.mode !== 'trening') {
       const goal = this.said.has('start') || ride.group ? null : this.tasks.find(x => !x.weekly && x.share < 1 && fits(p, x.m, ride.route));
