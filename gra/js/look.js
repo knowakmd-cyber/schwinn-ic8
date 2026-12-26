@@ -4,7 +4,7 @@
 // soil: faktura ziemi. farm: szachownica pól w kolorach crops. wood: kolor dalekich lasów. wet: połysk drogi.
 // props: [rodzaj, sztuk na 100 m drogi, od metrów, do metrów, skala od, skala do, kępy 0..1]
 
-import { CASTING, CITIES, CITY_AURAS, CITY_LAMPS, CITY_LOOK, CITY_SCENES, CLUTTER, VEHICLE_KINDS } from './miasta.js';
+import { CASTING, CITIES, CITY_AURAS, CITY_LAMPS, CITY_LOOK, CITY_SCENES, CLUTTER, NIGHT_TOWN, VEHICLE_KINDS } from './miasta.js';
 
 /** Tynki domów i odcienie głazów. */
 const WALLS = [0xf7efe0, 0xf3dfb4, 0xe9d3c0, 0xdfe6ea, 0xf6e3a8, 0xe4e8d2], STONE = [0x9c9b97, 0x8d9092, 0xaaa69e];
@@ -76,8 +76,8 @@ export const LOOK = {
     ground: { a: 0x272a46, b: 0x30335a, field: 0x22253f, fieldB: 0x2d2b52, rock: 0x3b3a5e, dirt: 0x3a3c5c, hill: 0.8, wall: 0 },
     soil: 'piach', wet: 1.3, shade: 0x05060f, lamps: { streetLamp: [0xffb46a, 12, 2], neon: [0xc03bff, 9, 3.2] },
     road: 0x565a78, ridge: [0x2b2058, 0x45286f, 0x6c2f80], night: true,
-    tint: { roundTree: [0x2f7f74, 0x3a5fa8] },
-    props: [['tower', 11, 19, 150, 0.75, 1.7, 0], ['block', 9, 15, 50, 0.8, 1.3, 0], ['neon', 5, 8, 11, 0.9, 1.3, 0], ['streetLamp', 5, 5.6, 5.7, 1, 1, 0], ['roundTree', 5, 7.5, 13, 0.45, 0.65, 0], ['golab', 9, 5.1, 9, 1, 1.25, 0.6], ['kot', 0.8, 5.6, 10, 0.95, 1.1, 0]],
+    tint: { roundTree: [0x2f7f74, 0x3a5fa8], ...NIGHT_TOWN.look.tint, tower: NIGHT_TOWN.look.tint.wieza, block: NIGHT_TOWN.look.tint.arkada },
+    props: [['tower', 8, 22, 150, 0.5, 1.05, 0], ['block', 7, 17, 50, 0.6, 0.95, 0], ['neon', 5, 8, 11, 0.9, 1.3, 0], ['streetLamp', 5, 5.6, 5.7, 1, 1, 0], ['roundTree', 5, 7.5, 13, 0.45, 0.65, 0], ['golab', 9, 5.1, 9, 1, 1.25, 0.6], ['kot', 0.8, 5.6, 10, 0.95, 1.1, 0]],
     dust: { kind: 'swietliki', color: 0xffc8f2, n: 60 },
   },
   sady: {
@@ -138,8 +138,8 @@ export const SCENES = {
     pustka: { name: 'biała pustka', p: { snowSpruce: 0.14, borZima: 0.5, rock: 5, lantern: 0.5, hut: 0.3 } },
   },
   miasto: {
-    centrum: { name: 'wieżowce', p: { tower: [15, 17, 120, 0.9, 1.9, 0], block: 0.5 } },
-    neony: { name: 'ulica neonów', p: { neon: [17, 8, 11, 0.9, 1.5, 0], block: [12, 15, 44, 0.8, 1.3, 0], tower: 0.6 } },
+    centrum: { name: 'wieżowce', p: { tower: [11, 21, 120, 0.6, 1.2, 0], block: 0.5 } },
+    neony: { name: 'ulica neonów', p: { neon: [17, 8, 11, 0.9, 1.5, 0], block: [9, 17, 44, 0.6, 0.95, 0], tower: 0.6 } },
     park: { name: 'nocny park', p: { roundTree: [44, 6.8, 80, 0.6, 1.2, 0.15], streetLamp: 1.3, tower: 0.3, block: 0, neon: 0.2 } },
     aleja: { name: 'aleja drzew', row: 'roundTree', p: { roundTree: [15, 7.4, 7.8, 0.7, 0.85, 0] } },
   },
@@ -169,9 +169,11 @@ const AURA_NAMES = { dzien: 'pogodny dzień', poranek: 'mglisty poranek', zachod
 export const auraName = (biome, aura) => (aura === 'dzien' && biome === 'zima' ? 'zmierzch z zorzą' : biome === 'miasto' ? (aura === 'deszcz' ? 'noc w deszczu' : 'pogodna noc') : biome === 'jesien' && aura === 'dzien' ? 'złote popołudnie' : AURA_NAMES[aura]);
 
 const mix = (a, b, t) => [16, 8, 0].reduce((sum, k) => sum | (Math.round(((a >> k) & 255) * (1 - t) + ((b >> k) & 255) * t) << k), 0);
-/** Wygląd krainy o danej porze i pogodzie. */
-export function lookFor(biome, aura = 'dzien') {
-  const L = LOOK[biome], { sky, sun, ambient } = L;
+/** Okolice krainy. Nocne Miasto z ulicami ma w nich własną zabudowę. */
+export const scenesFor = (biome, look) => (look.streets ? Object.fromEntries(Object.entries(SCENES[biome]).map(([id, q]) => [id, { ...q, ...NIGHT_TOWN.scenes[id] }])) : SCENES[biome]);
+/** Wygląd krainy o danej porze i pogodzie. streets: czy trasa mieści się w siatce ulic (ważne tylko w nocnym Mieście). */
+export function lookFor(biome, aura = 'dzien', streets = false) {
+  const L = streets && biome === 'miasto' ? { ...LOOK[biome], ...NIGHT_TOWN.look } : LOOK[biome], { sky, sun, ambient } = L;
   if (aura === 'poranek') return { ...L,
     sky: { ...sky, top: mix(sky.top, 0x7fa6d2, 0.55), mid: mix(sky.mid, 0xf6dcc6, 0.7), low: 0xfff0dc, clouds: 0.3 }, sun: { color: 0xffd9a6, power: sun.power * 0.92, az: 0.7, alt: 0.3 },
     ambient: { sky: mix(ambient.sky, 0xf3e2dc, 0.5), ground: ambient.ground, power: ambient.power * 1.05 }, fog: [18, 430], haze: 0.34, wet: 0.45 };

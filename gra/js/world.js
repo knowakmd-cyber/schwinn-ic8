@@ -3,9 +3,9 @@
 
 import * as THREE from 'three';
 import { clamp, fbm, hash, lerp, noise2, rng, smooth } from './util.js';
-import { COATS, FAUNA, FOLK, LEAFY, SCENES, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps } from './look.js';
+import { COATS, FAUNA, FOLK, LEAFY, SMALL, SHADOW, SPOT, GRASSY, ALIGNED, lookFor, sceneProps, scenesFor } from './look.js';
 import { SIGHTS, riverBend } from './plan.js';
-import { LANDMARKS, TALL } from './miasta.js';
+import { LANDMARKS, MOUNTAIN, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
 import { Colliders, define, shape } from './kolizje.js';
 import { Place, placeLook } from './okolica.js';
@@ -336,12 +336,12 @@ export class World {
   setRoute(route) {
     this.route = route;
     this.place?.close(route.place); this.place = null;
-    const look = this.look = route.place ? placeLook(lookFor(route.biome, route.aura), route.place) : lookFor(route.biome, route.aura), scenes = SCENES[route.biome], fog = look.fog ?? [90, FOG_FAR];
+    const look = this.look = route.place ? placeLook(lookFor(route.biome, route.aura), route.place) : lookFor(route.biome, route.aura, this.#streets(route)), scenes = this.scenes = scenesFor(route.biome, look), skin = route.biome + (look.streets ? '#' : ''), fog = look.fog ?? [90, FOG_FAR];
     // Ozdoby dla każdej okolicy. W kawałku jest miejsce na najgęstszą z nich.
     this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
     this.kinds = new Map();
     // Miasto: odcinki ulicy z własną zabudową, a po ile domów każdego rodzaju zmieści się w kawałku.
-    this.homes = new Map(); this.blocks = []; this.town = null; this.stock = new Map(Object.entries(STOCK[route.biome] ?? {}));
+    this.homes = new Map(); this.blocks = []; this.town = null; this.stock = new Map(Object.entries((look.city && STOCK[route.biome]) || {}));
     if (look.city) {
       let s = route.start; const plan = q => ({ id: q, rows: scenes[q]?.rows ?? look.rows, field: scenes[q]?.field });
       for (const q of [...route.scenes, { s0: route.end, s1: route.end }]) { if (q.s0 > s) this.blocks.push({ s0: s, s1: q.s0, ...plan('') }); if (q.s1 > q.s0) this.blocks.push({ s0: q.s0, s1: q.s1, ...plan(q.id) }); s = Math.max(s, q.s1); }
@@ -354,7 +354,7 @@ export class World {
     for (const ch of this.old.values()) this.#release(ch);
     this.chunks.clear(); this.old.clear(); this.jobs.length = 0; this.#junction(null);
     // Pula z innej krainy ma inne ozdoby, więc zaczynamy od nowa.
-    const own = route.biome + (look.lamps ? '*' : '');
+    const own = skin + (look.lamps ? '*' : '');
     if (this.poolBiome !== own) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = own; }
 
     const S = this.skyUniforms, { sky, sun, ambient, ground } = look;
@@ -366,17 +366,17 @@ export class World {
     shared.uSunDir.value.set(flat * Math.cos(sun.az), Math.sin(sun.alt), flat * Math.sin(sun.az)).normalize();
     this.sun.color.set(sun.color); this.sun.intensity = sun.power;
     this.ambient.color.set(ambient.sky); this.ambient.groundColor.set(ambient.ground); this.ambient.intensity = ambient.power;
-    if (!this.asphalt.has(route.biome)) this.asphalt.set(route.biome, roadTexture(look));
+    if (!this.asphalt.has(skin)) this.asphalt.set(skin, roadTexture(look));
     if (!this.soil.has(look.soil)) this.soil.set(look.soil, groundTexture(look.soil));
     const { surface } = route.sectors[0] ?? {};
-    if (surface && !this.pave.has(route.biome)) this.pave.set(route.biome, paveTexture(surface, look));
-    shared.uPave.value = this.pave.get(route.biome) ?? this.asphalt.get(route.biome);
+    if (surface && !this.pave.has(skin)) this.pave.set(skin, paveTexture(surface, look));
+    shared.uPave.value = this.pave.get(skin) ?? this.asphalt.get(skin);
     if (look.slab && !this.slabs.has(route.biome)) this.slabs.set(route.biome, walkTexture(look));
     if (look.slab) this.mats.walk.map = this.slabs.get(route.biome);
     shared.uNight.value = look.night ? 1 : look.dusk ?? 0;
-    if (look.city) { if (!this.signs.has(route.biome)) this.signs.set(route.biome, signsTexture(route.biome)); paintStreets(route.biome, shared.uStreet.value); }
+    if ((look.city || route.biome === 'miasto') && !this.signs.has(route.biome)) this.signs.set(route.biome, signsTexture(route.biome)); if (look.city) paintStreets(route.biome, shared.uStreet.value);
     shared.uSigns.value = this.signs.get(route.biome) ?? this.noise;
-    this.mats.road.map = this.mats.street.map = this.mats.lane.map = this.asphalt.get(route.biome); this.mats.ground.map = this.soil.get(look.soil);
+    this.mats.road.map = this.mats.street.map = this.mats.lane.map = this.asphalt.get(skin); this.mats.ground.map = this.soil.get(look.soil);
     shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45; shared.uCold.value = route.biome === 'zima' ? 1 : 0;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
     this.mats.shade.uniforms.uInk.value.set(look.shade ?? 0x16240f); this.mats.shade.uniforms.uDark.value = look.night ? 0.35 : 0.5;
@@ -411,6 +411,8 @@ export class World {
     model('radar');
   }
 
+  /** Nocne Miasto dostaje siatkę ulic, gdy droga się nie rozwidla i nie wspina w góry. */
+  #streets(route) { return route.biome === 'miasto' && !route.forks.length && !route.climb && !MOUNTAIN.includes(route.spec.kind); }
   /** Plan ulic omija mosty, zabytki, bramy z kibicami, kamienie z kilometrami i radary. */
   #plan(route) {
     const busy = (s, pad, side) => route.rivers.some(q => Math.abs(q.s - s) < q.span + pad)
@@ -477,7 +479,7 @@ export class World {
     for (const m of this.fixed) { this.scene.remove(m); m.geometry.dispose(); }
     this.fixed.length = 0;
     if (!route.rivers.length) return;
-    const [shallow, deep] = { kanion: [0x5fae9a, 0x2f7f78], zima: [0xcfe2f2, 0x7fa3c9], miasto: [0x3a2f7a, 0x0c0f2e], tatry: [0x63c2c0, 0x1f6f86], jesien: [0x7f9a7a, 0x2f5a5c], ...(look.night && look.city ? { [route.biome]: [0x2c3563, 0x0b1230] } : { wroclaw: [0x6fa39a, 0x33656a], paryz: [0x8fa68a, 0x4a6b62], nowyjork: [0x5f93a8, 0x2a5570], tokio: [0x6aa3b0, 0x2f6577] }) }[route.biome] ?? [0x5fb9b4, 0x23708c];
+    const [shallow, deep] = { kanion: [0x5fae9a, 0x2f7f78], zima: [0xcfe2f2, 0x7fa3c9], miasto: [0x3a2f7a, 0x0c0f2e], tatry: [0x63c2c0, 0x1f6f86], jesien: [0x7f9a7a, 0x2f5a5c], ...(look.night && look.city && !look.streets ? { [route.biome]: [0x2c3563, 0x0b1230] } : { wroclaw: [0x6fa39a, 0x33656a], paryz: [0x8fa68a, 0x4a6b62], nowyjork: [0x5f93a8, 0x2a5570], tokio: [0x6aa3b0, 0x2f6577] }) }[route.biome] ?? [0x5fb9b4, 0x23708c];
     if (!this.riverMat) { this.riverMat = this.sea.material.clone(); Object.assign(this.riverMat.uniforms, { ...S, shallow: { value: new THREE.Color() }, deep: { value: new THREE.Color() } }); }
     if (look.sea) { this.riverMat.uniforms.shallow.value.set(look.sea.shallow); this.riverMat.uniforms.deep.value.set(look.sea.deep); }
     else { this.riverMat.uniforms.shallow.value.set(shallow); this.riverMat.uniforms.deep.value.set(deep); }
@@ -586,7 +588,7 @@ export class World {
     const plot = this.sceneAt(g.s);
     const lawn = look.city ? 130 : 46;
     if (plot && g.d > 5 && g.d < lawn) {
-      const { field: tone } = SCENES[route.biome][plot.id];
+      const { field: tone } = this.scenes[plot.id];
       if (tone) c.lerp(c2.set(tone), (look.city ? 0.95 : 0.62) * smooth(5, 9, g.d) * smooth(lawn - 4, lawn - 15, g.d) * Math.min(1, (g.s - plot.s0) / 30, (plot.s1 - g.s) / 30));
     }
     if (g.d > 8 && g.d < 36) for (const q of this.yards) if (g.side === q.side && g.s > q.s0 && g.s < q.s1) c.lerp(c2.set(0x82ab52), smooth(11, 13.5, g.d) * smooth(36, 31, g.d) * smooth(q.size + 1, q.size + 7, Math.hypot(x - q.x, z - q.z)) * Math.min(1, (g.s - q.s0) / 6));
@@ -658,7 +660,7 @@ export class World {
     ch.group.position.set(ch.ox, 0, ch.oz);
     this.chunks.set(index, ch);
     const scene = this.sceneAt(this.route.sAtX(x0 + CH / 2));
-    ch.props = this.mix.get(scene?.id ?? ''); ch.row = scene && SCENES[this.route.biome][scene.id].row; ch.scene = scene?.id;
+    ch.props = this.mix.get(scene?.id ?? ''); ch.row = scene && this.scenes[scene.id].row; ch.scene = scene?.id;
     // Praca podzielona na etapy, każdy mieści się w ułamku klatki.
     const half = Math.ceil((ROWS + 3) / 2);
     this.jobs.push(
@@ -770,7 +772,7 @@ export class World {
         const o = this.town.near(s); if (o?.reach[side] && Math.abs(o.s - s) < (order ? w / 2 + (o.back?.w ?? 14) / 2 : w * 0.6)) continue; // tędy biegnie boczna ulica
         const bx = x + nx * 6, bz = z + nz * 6;
         if (route.rivers.some(o => Math.abs(o.s - s) < o.span + w / 2 + 6)) continue;
-        if (route.sights.some(o => { const { size } = SIGHTS[o.type]; return o.side ? Math.hypot(bx - o.x, bz - o.z) < size + w * 0.5 + 3 : size && Math.abs(o.s - s) < size + w / 2; })) continue;
+        if (route.sights.some(o => { const { size } = SIGHTS[o.type]; return o.side ? Math.hypot(bx - o.x, bz - o.z) < size + w * 0.5 + 3 : Math.abs(o.s - s) < (size ?? SIGHTS[o.type].any ?? -99) + w / 2; })) continue;
         if (q.at < 30 && this.yards.some(o => o.side === side && s > o.s0 && s < o.s1)) {
           if (!mine) continue;
           // Skwer: po dwa drzewa na każdej działce, w głębi, żeby nie zasłaniały widoku.
@@ -910,7 +912,7 @@ export class World {
     this.#roadside(ch);
   }
   /** Zabytki stojące na ziemi. Mosty, wiadukty i galerie omijamy osobno, bo droga idzie pod nimi albo środkiem. */
-  #massive(q) { return (q.side || this.look.city) && !this.route.rivers.some(o => o.style === q.type); }
+  #massive(q) { return (q.side || (this.look.city && !SIGHTS[q.type].any)) && !this.route.rivers.some(o => o.style === q.type); }
 
   #scatter(ch, part) {
     const { route, look } = this, g = {}, p = {}, { solid } = ch;
@@ -1067,7 +1069,7 @@ export class World {
       const m = place(new THREE.InstancedMesh(geo, this.mats.prop, 1), KERB); m.setMatrixAt(0, tmpM.identity()); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
       m.computeBoundingSphere(); m.castShadow = true; list.push(m);
       // Plac z tych samych płyt co chodnik. W parku zostaje trawa.
-      if (!SCENES[route.biome][this.sceneAt(q.s)?.id]?.field && SIGHTS[q.type].size > 10) {
+      if (!this.scenes[this.sceneAt(q.s)?.id]?.field && SIGHTS[q.type].size > 10) {
         const size = SIGHTS[q.type].size + 6, g = new THREE.CircleGeometry(size, 40).rotateX(-Math.PI / 2), { uv, position } = g.attributes; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.06 + position.getX(i) / 8, position.getZ(i) / 12);
         const f = place(new THREE.Mesh(g, this.mats.walk), KERB * 0.6); f.receiveShadow = true; f.userData.own = true; list.push(f);
       }

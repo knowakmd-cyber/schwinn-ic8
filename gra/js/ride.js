@@ -3,7 +3,7 @@
 
 import { clamp, hash, rng, noise2 } from './util.js';
 import { stepSpeed, steadySpeed, estimateTime, rolling, BIKE_KG } from './physics.js';
-import { styleFactor, RIVALS } from './rivals.js';
+import { RIVALS, bunch, raidPlan, styleFactor } from './rivals.js';
 import { LANDMARKS } from './miasta.js';
 import { isKey, stepName } from './training.js';
 import { Group } from './grupa.js';
@@ -23,6 +23,8 @@ export const BOOSTS = {
 };
 
 const DRAFT_NEAR = 0.9, DRAFT_FAR = 9;
+/** Atak w wyścigu: ile razy mocniej od Ciebie rusza rywal, najwyżej ile razy FTP i o ile m/s szybciej zaczyna. */
+const RAID = [1.15, 1.3, 1.6];
 /**
  * Granice, w których krok się liczy, jako ułamek celu. Lekki krok ma szersze, krótki ma większy zapas w górę, a sprint nie ma górnej.
  * W krokach na szybkie nogi (spin) celem są obroty, a nie moc.
@@ -86,7 +88,7 @@ export class Ride {
 
     this.final = gates === 'final';
     if (gates) this.gates = this.segments.filter(g => g.type !== 'bruk').map(seg => ({ seg, order: [] }));
-    if (mode === 'wyscig') this.#placeRace(rivals);
+    if (mode === 'wyscig') { this.#placeRace(rivals); this.raids = raidPlan(route.key, route.length); }
     else if (group) { this.group = new Group(this, group); this.riders.push(...this.group.list); }
     else if (course) this.course = new Course(this, course); // na torze jedzie się samemu
     else if (mode === 'wolna') this.#placeCompanions();
@@ -262,12 +264,13 @@ export class Ride {
   #moveOthers(dt) {
     const { route, me } = this;
     const list = this.riders;
+    if (this.mode === 'wyscig') this.pack = this.#middle();
     for (const r of list) {
       if (r === me) continue;
       const grade = route.gradeAt(r.s);
       const left = route.length - r.s, progress = clamp(r.s / route.length, 0, 1);
       let p = r.power * (1 + 0.05 * noise2(this.time / 24 + r.phase, 0.5, 77));
-      if (this.mode === 'wyscig') p *= styleFactor(r.type, grade, progress, left);
+      if (this.mode === 'wyscig') p *= styleFactor(r.type, grade, progress, left) * bunch(r.s - this.pack, progress);
       else p *= grade > 0.025 ? 1.05 : grade < -0.02 ? 0.7 : 1;
       if (r.attack) p = r.attack.watts;
       if (r.done) p *= 0.45;
@@ -316,6 +319,12 @@ export class Ride {
       g.crank += (85 / 60) * Math.PI * 2 * dt;
       g.lane = -2.1;
     }
+  }
+
+  /** Gdzie jest główna grupa: w środku stawki, a gdy uciekasz, to przy Tobie. Kiedy zostajesz, trochę czeka. */
+  #middle() {
+    const S = this.riders.map(r => r.s).sort((a, b) => a - b), n = S.length;
+    return Math.max(this.me.s, 0.65 * (S[(n - 1) >> 1] + S[n >> 1]) / 2 + 0.35 * this.me.s);
   }
 
   #freshFace() {
@@ -483,6 +492,7 @@ export class Ride {
       this.#emit('odcinek', seg);
     }
     // Zadania losowe tylko w swobodnej jeździe, a grupa ma własne zasady.
+    if (this.raids) this.#raid();
     if (this.mode !== 'wolna' || this.group) return;
     const next = route.events[this.nextEvent];
     if (next && me.s > next.s0) {
@@ -508,6 +518,23 @@ export class Ride {
     this.#earn(MEDAL_XP[result.medal], MEDAL_COINS[result.medal] + (result.coins ?? 0));
     if (result.medal >= 2) this.#give();
     this.#emit('medal', { ...result, xp: MEDAL_XP[result.medal] });
+  }
+
+  /** Atak w wyścigu. Rusza ktoś z najbliższych, najchętniej ten, kto lubi taki teren, a Ty możesz usiąść mu na kole. */
+  #raid() {
+    const { me, raids, route } = this; if (!raids.length || me.s < raids[0]) return;
+    if (me.s > raids[0] + 600) { raids.shift(); return; } // nikogo nie było obok
+    if (this.active || (this.segment && this.segment.seg.type !== 'podjazd')) return;
+    const near = this.riders.filter(r => !r.me && r.s > me.s - 18 && r.s < me.s + 6); if (!near.length) return;
+    const keen = route.gradeAt(me.s + 40) > 0.025 ? ['gorski'] : ['harpagan', 'sprinter'], list = near.filter(r => keen.includes(r.type));
+    const rider = this.random.pick(list.length ? list : near); raids.shift(); rider.v = Math.max(rider.v, me.v + RAID[2]); this.#breakaway(rider, 30, RAID);
+  }
+  /** Rywal rusza mocniej, niż jedziesz, i trzeba utrzymać jego koło. left: ile sekund to trwa, z czego pierwsze cztery są na reakcję. */
+  #breakaway(rider, left, [more, most] = [1.12, 1.22]) {
+    const { me, rider: own } = this;
+    rider.attack = { watts: clamp(Math.max(own.ftp * this.random.range(0.96, 1.05), me.power * more), 0, own.ftp * most) * (rider.mass / own.base) ** 0.72 };
+    this.active = { type: 'kontra', name: 'Trzymaj koło', left, sec: left - 4, rider, ok: 0, wait: 4 };
+    this.#emit('zadanie', this.active);
   }
 
   /** Prędkość na końcu odcinka przy stałej mocy: miara dla radaru. */
@@ -540,8 +567,7 @@ export class Ride {
       const others = this.riders.filter(r => !r.me);
       const near = others.filter(r => r.s < me.s - 8).sort((a, b) => b.s - a.s)[0] ?? others.sort((a, b) => b.s - a.s)[0];
       Object.assign(near, { s: me.s - 14, v: me.v + 1.5, lane: -1, laneTo: -0.9, passed: true });
-      near.attack = { watts: clamp(Math.max(rider.ftp * this.random.range(0.96, 1.05), me.power * 1.12), 0, rider.ftp * 1.22) * (near.mass / rider.base) ** 0.72 };
-      this.active = { type: 'kontra', name: 'Trzymaj koło', left: 42, sec: 38, rider: near, ok: 0, wait: 4 };
+      return this.#breakaway(near, 42);
     }
     this.#emit('zadanie', this.active);
   }

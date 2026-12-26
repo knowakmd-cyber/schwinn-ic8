@@ -112,5 +112,74 @@ const sklepik = lod => b => {
   }
 };
 
-const KINDS = { secesja, pruska, kawiarnia, loft, deli, hotel, mieszkania, sklepik };
+// ---------- nocne Miasto ----------
+// Miasto przyszłości nie udaje żadnego prawdziwego. Ściany są ciemne, a neon bierze kolor z egzemplarza (tint), więc każdy dom świeci inaczej.
+const NIGHT = 0x3c4068, STEEL = 0x232742, GLOW = { tint: 1, glow: 1.15 };
+/** Świecąca kreska między dwoma narożnikami bryły. */
+const strip = (b, w, h, d, at, more) => b.add(box(w, h, d), 0xffffff, { at, ...GLOW, ...more });
+
+/** Dom z arkadami: sklepy na dole, świetliste gzymsy, żebra i dwa pionowe szyldy. */
+const arkada = lod => b => {
+  const W = 11.9, D = 14, G = 4.8, F = 3.4, n = 5, H = G + n * F; base(b, W, D, D / 2, STEEL);
+  walls(b, W, G, D, { z: D / 2 + 1.2, cols: 4, floors: 1, grain: 'witryna' }); walls(b, W, H - G, D + 0.6, { y: G, z: D / 2 + 0.3, cols: 5, floors: n, grain: 'biuro', color: NIGHT, gloss: 0.2 });
+  b.add(box(W, 0.7, 1.7), STEEL, { at: [0, G, 0.75], shade: [0.7, 1.1] }).add(box(W, 1.1, D + 0.4), STEEL, { at: [0, H + 0.3, D / 2 + 0.2], shade: [0.8, 1.2] });
+  strip(b, W - 0.1, 0.16, 0.12, [0, G - 0.18, -0.12]); strip(b, W - 0.1, 0.18, 0.12, [0, H + 0.72, -0.06]);
+  if (!lod) return;
+  for (const x of [-W / 2 + 0.35, -W / 6, W / 6, W / 2 - 0.35]) b.add(box(0.5, G, 0.5), STEEL, { at: [x, G / 2, 0.25], shade: [0.7, 1.15] });
+  for (let i = 1; i < n; i += 2) strip(b, W - 2.6, 0.09, 0.1, [-0.4, G + i * F, -0.04], { glow: 0.8 });
+  b.add(box(8.6, 1.16, 0.3), 0x0e1022, { at: [-0.9, G + 1.2, -0.12] }); label(b, FULL, 8.4, 1.02, { at: [-0.9, G + 1.2, -0.29], ry: PI, grain: 'szyld', slot: 4, glow: 0.1 });
+  vertical(b, W / 2 - 0.45, G + 9.4, 11, 1.3, 0x14122c, lod, 1); vertical(b, -W / 2 + 0.45, G + 6, 5.4, 0.9, 0x14122c, lod, 2);
+  if (lod < 2) return;
+  for (let k = 0; k <= 5; k++) b.add(box(0.14, H - G - 1.2, 0.22), STEEL, { at: [(k / 5 - 0.5) * (W - 0.3), (G + H) / 2 + 0.5, -0.05], gloss: 0.4 });
+  for (const [x, z, h] of [[-3.4, 9, 2.2], [2.6, 6, 1.5]]) b.add(box(2.6, h, 2.2), 0x4a4f78, { at: [x, H + 0.8 + h / 2, z] }); b.add(cyl(0.05, 0.08, 4.6, 5), 0x6a6f98, { at: [4.2, H + 3, 8] }).add(ball(0.16, 0), 0xff4a5a, { at: [4.2, H + 5.4, 8], glow: 1.6 });
+  for (const s of [-1, 1]) { strip(b, 0.07, 1.9, 0.07, [s * 1.1, 1.05, 0.98], { glow: 1 }); b.add(box(0.8, 0.62, 0.34), 0x8a8fb4, { at: [s * 3.4 - 0.6, G + 2 * F + 0.7, -0.2] }); }
+};
+
+/** Smukła wieża: szkło, świecące krawędzie, wielki ekran i ścięty szczyt. */
+const wieza = lod => b => {
+  const W = 11.9, D = 14, G = 5.4, H = 58, T = 66; base(b, W, D, D / 2, STEEL);
+  walls(b, W, G, D, { z: D / 2, cols: 3, floors: 1, grain: 'witryna' }); walls(b, W, H - G, D, { y: G, z: D / 2, cols: 5, floors: 15, grain: 'szklo', color: 0x4a5288, gloss: 0.4 });
+  frustum(b, H, [W, D], T, [W * 0.42, D * 0.5], STEEL, { z: D / 2, gloss: 0.3 }); b.add(box(W + 0.3, 0.7, D + 0.3), STEEL, { at: [0, G, D / 2] });
+  for (const x of [-1, 1]) for (const z of lod ? [0.02, D - 0.02] : [0.02]) strip(b, 0.2, H - G - 0.4, 0.2, [x * (W / 2 - 0.02), (G + H) / 2, z]);
+  strip(b, W + 0.1, 0.24, D + 0.1, [0, H, D / 2]);
+  if (!lod) return;
+  for (const y of [24, 41]) { b.add(box(W + 0.5, 1.5, D + 0.5), STEEL, { at: [0, y, D / 2], shade: [0.8, 1.2] }); strip(b, W + 0.6, 0.14, D + 0.6, [0, y - 0.82, D / 2], { glow: 0.9 }); }
+  b.add(box(6.4, 12.6, 0.5), 0x0e1022, { at: [0, 14.6, -0.22] }); label(b, [0, 0.12, 1, 0.76], 6, 12, { at: [0, 14.6, -0.5], ry: PI, grain: 'plakat', slot: 1, glow: 0.42 }); vertical(b, W / 2 - 0.4, 33, 13, 1.5, 0x14122c, lod, 0);
+  b.add(cyl(0.08, 0.3, 11, 6), 0x7a80aa, { at: [0, T + 5, D / 2] }).add(ball(0.34, 1), 0xff4a5a, { at: [0, T + 10.8, D / 2], glow: 1.7 });
+  if (lod > 1) { for (const x of [-3.9, 3.9]) b.add(box(0.36, G, 0.4), 0x5a608c, { at: [x, G / 2, -0.08], gloss: 0.5 }); b.add(box(4.6, 0.22, 1.9), STEEL, { at: [0, 3.7, -0.9] }); strip(b, 4.6, 0.08, 0.08, [0, 3.62, -1.84]); }
+};
+
+/** Niski bazar z neonowym rowerem na dachu. Przez lukę nad nim widać panoramę. */
+const bazar = lod => b => {
+  const W = 11.9, D = 12, G = 4.4, H = 7.8; base(b, W, D, D / 2, STEEL); shop(b, W, G, lod, { wall: NIGHT, tint: 0, sign: 0x0e1022, frame: 0x1a1d34, gate: 0x1a1d34, d: D, first: 4, awning: 0x5a2a8a, stripes: true });
+  walls(b, W, H - G, D, { y: G, z: D / 2, cols: 5, floors: 1, grain: 'biuro', color: NIGHT }); b.add(box(W + 0.2, 0.5, D + 0.2), STEEL, { at: [0, H, D / 2] }); strip(b, W + 0.24, 0.12, 0.1, [0, H - 0.3, -0.14]);
+  // Rower z rurek: dwa koła, rama, kierownica i siodełko
+  const y = H + 2.6, z = 1.4, P = (x, h) => [x, y + h, z], o = { tint: 1, glow: 1.25 };
+  for (const x of [-2.25, 2.25]) b.add(new THREE.TorusGeometry(1.5, 0.1, lod > 1 ? 6 : 4, lod > 1 ? 30 : 14), lod ? 0x9af6ff : 0xffffff, { at: P(x, 0), glow: 1.2, tint: lod ? 0 : 1 });
+  for (const [a, c] of [[[-2.25, 0], [-0.25, -0.1]], [[-0.25, -0.1], [-0.95, 2]], [[-2.25, 0], [-0.95, 2]], [[-0.25, -0.1], [1.55, 1.75]], [[-0.8, 1.7], [1.55, 1.75]], [[2.25, 0], [1.4, 2.4]]]) tube(b, P(...a), P(...c), 0.1, 0.1, 0xffffff, { sides: lod > 1 ? 6 : 4, ...o });
+  if (!lod) return;
+  tube(b, P(1.4, 2.4), P(2.2, 2.45), 0.09, 0.09, 0xffffff, { sides: 4, ...o }); b.add(box(0.95, 0.14, 0.2), 0xffffff, { at: P(-1, 2.1), ...o });
+  for (const x of [-2.25, 0, 2.25]) b.add(box(0.12, 1.4, 0.12), 0x4a4f78, { at: [x, H + 0.6, z + 0.2] }); b.add(box(7, 0.14, 0.3), 0x4a4f78, { at: [0, H + 1, z + 0.2] });
+  if (lod > 1) { for (const x of [-2.25, 2.25]) for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; tube(b, P(x, 0), P(x + Math.cos(a) * 1.45, Math.sin(a) * 1.45), 0.02, 0.02, 0x9af6ff, { sides: 3, glow: 0.7 }); } b.add(box(3, 1.4, 2.4), 0x4a4f78, { at: [3, H + 0.9, 8] }); }
+};
+
+/** Megawieża na drugi plan: trzy zwężane części, świetliste pierścienie i hologram nad szczytem. */
+const iglica = lod => b => {
+  const steps = [[22, 22, 0, 44], [16.5, 17, 44, 92], [10.5, 11, 92, 126]]; base(b, 22, 22, 12, STEEL); walls(b, 22, 6.4, 22, { z: 12, cols: 7, floors: 1, grain: 'witryna' }); b.add(box(22.6, 0.9, 22.6), STEEL, { at: [0, 6.4, 12] }); strip(b, 22.7, 0.2, 22.7, [0, 5.86, 12]);
+  steps.forEach(([w, d, y0, y1], i) => {
+    const y = y0 || 6.8; walls(b, w, y1 - y, d, { y, z: 12, cols: Math.round(w / 2.4), floors: Math.round((y1 - y) / 3.8), grain: i % 2 ? 'szklo' : 'biuro', color: i % 2 ? 0x4a5288 : NIGHT, gloss: 0.25 });
+    b.add(box(w + 0.8, 1.4, d + 0.8), STEEL, { at: [0, y1, 12], shade: [0.8, 1.2] }); strip(b, w + 0.9, 0.3, d + 0.9, [0, y1 + 0.5, 12]);
+    for (const x of [-1, 1]) strip(b, 0.3, y1 - y - 1, 0.3, [x * (w / 2 - 0.1), (y + y1) / 2, 12 - d / 2 + 0.05], { glow: 0.85 });
+  });
+  b.add(cyl(0.12, 0.5, 18, 6), 0x7a80aa, { at: [0, 135, 12] }).add(ball(0.6, 0), 0xff4a5a, { at: [0, 144.4, 12], glow: 1.8 });
+  if (!lod) return;
+  for (const [y, r] of [[131, 5.6], [134.5, 3.9]]) b.add(new THREE.TorusGeometry(r, 0.22, 4, lod > 1 ? 30 : 18), 0xffffff, { at: [0, y, 12], rot: [PI / 2, 0, 0], ...GLOW });
+  b.add(box(12.6, 19, 0.6), 0x0e1022, { at: [0, 27, 0.8] }); label(b, [0, 0.2, 1, 0.62], 12, 18.4, { at: [0, 27, 0.48], ry: PI, grain: 'plakat', slot: 3, glow: 0.4 });
+  if (lod > 1) { b.add(box(6, 5, 0.5), 0x5a608c, { at: [0, 2.6, 0.9], gloss: 0.5 }).add(plane(4.8, 4.2), 0xffffff, { at: [0, 2.3, 0.62], rot: [0, PI, 0], grain: 'witryna', cells: [3, 1] }); for (const s of [-1, 1]) { b.add(box(7.4, 1, 0.3), 0x0e1022, { at: [s * 6.6, 5, 0.86] }); label(b, FULL, 6.8, 0.85, { at: [s * 6.6, 5, 0.69], ry: PI, grain: 'szyld', slot: s > 0 ? 4 : 5, glow: 0.08 }); } }
+};
+/** Ta sama bryła ze środkiem w zerze, dla krajobrazu bez ulic. */
+const centred = (make, d) => lod => b => { make(lod)(b); for (let i = 2; i < b.p.length; i += 3) b.p[i] -= d; };
+const tower = centred(wieza, 7), block = centred(arkada, 7);
+
+const KINDS = { secesja, pruska, kawiarnia, loft, deli, hotel, mieszkania, sklepik, arkada, wieza, bazar, iglica, tower, block };
 addModels(Object.fromEntries(Object.entries(KINDS).flatMap(([name, make]) => [[`${name}^`, make(2)], [name, make(1)], [`${name}~`, make(0)]])));

@@ -134,6 +134,11 @@ const SURFACE = `
       c *= 1.0 - 0.12 * fine * max(smoothstep(0.03, 0.0, abs(fract(f.y * 8.0) - 0.5)), smoothstep(0.03, 0.0, abs(fract(f.x * 5.0) - 0.5)));
       win *= 1.0 - fine * 0.8 * smoothstep(0.02, 0.01, d.x);
     }
+    if (home && e2 > 0.86) { // skrzynka z kwiatami
+      float bed = step(d.x, size.x + 0.02) * smoothstep(0.075, 0.06, abs(under + 0.02)) * (1.0 - faint), leaf = rnd(floor(q * vec2(44.0, 60.0)));
+      c = mix(c, mix(vec3(0.07, 0.2, 0.04), a < 0.5 ? vec3(0.62, 0.05, 0.07) : vec3(0.75, 0.25, 0.42), step(0.62, leaf) * fine) * (0.7 + 0.5 * leaf), bed); win *= 1.0 - bed;
+    }
+    if (win <= 0.0) return; // sam mur: szyby, zasłony i światła nie trzeba liczyć
     vec3 glass = mix(vec3(0.03, 0.042, 0.055), uSkyTint * (0.34 + 0.22 * a), (home || office ? 0.2 : 0.45) + 0.32 * f.y);
     if (home) {
       vec3 cloth = mix(vec3(0.46, 0.42, 0.34), vec3(0.5, 0.47, 0.43), a);
@@ -152,10 +157,6 @@ const SURFACE = `
       ceil2 = smoothstep(0.3, 0.2, abs(fract(f.x * 3.0) - 0.5)) * smoothstep(0.025, 0.012, abs(f.y - 0.88)) * inside;
       room = mix(vec3(0.11, 0.09, 0.07), vec3(0.46, 0.37, 0.25), f.y) * warm; room = mix(room, thing * 0.78, item); room = mix(room, vec3(0.13, 0.08, 0.05), shelf) + ceil2 * vec3(0.8, 0.7, 0.5);
       float streak = smoothstep(0.1, 0.0, abs(fract(f.x * 0.5 + f.y * 0.35 + a) - 0.5) - 0.12); glass = room + uSkyTint * (0.05 + 0.075 * f.y + 0.05 * streak);
-    }
-    if (home && e2 > 0.86) { // skrzynka z kwiatami
-      float bed = step(d.x, size.x + 0.02) * smoothstep(0.075, 0.06, abs(under + 0.02)) * (1.0 - faint), leaf = rnd(floor(q * vec2(44.0, 60.0)));
-      c = mix(c, mix(vec3(0.07, 0.2, 0.04), a < 0.5 ? vec3(0.62, 0.05, 0.07) : vec3(0.75, 0.25, 0.42), step(0.62, leaf) * fine) * (0.7 + 0.5 * leaf), bed); win *= 1.0 - bed;
     }
     c = mix(c, glass, win); glassy = win * (home || office ? 0.5 : shop ? 0.7 : 1.0);
     if (uNight > 0.0) {

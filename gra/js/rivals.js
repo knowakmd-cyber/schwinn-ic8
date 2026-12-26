@@ -1,6 +1,6 @@
 // Wirtualni rywale: postacie, sposób jazdy i skład ligi.
 
-import { clamp, hash, rng } from './util.js';
+import { clamp, hash, rng, smooth } from './util.js';
 
 export const DIVISIONS = ['Liga Podwórkowa', 'Liga Gminna', 'Liga Powiatowa', 'Liga Wojewódzka', 'Liga Krajowa', 'Liga Światowa'];
 export const POINTS = [25, 20, 16, 13, 11, 9, 7, 5, 3, 1];
@@ -76,6 +76,18 @@ export function lineup({ rivals, seed, ftp, mass, base = mass, scale, minutes })
       power: ftp * effort * scale * SPREAD[Math.min(i, SPREAD.length - 1)] * (total / base) ** 0.72,
     };
   });
+}
+
+/**
+ * Peleton trzyma się razem: kto odjechał, trochę odpuszcza, a kto został, dokłada sił. Im bliżej mety, tym słabiej, więc o miejscach decydują nogi.
+ * gap: metry przed główną grupą, progress: 0..1 trasy.
+ */
+export const bunch = (gap, progress) => 1 + (gap > 0 ? -0.1 : 0.1) * smooth(8, 75, Math.abs(gap)) * (1 - smooth(0.65, 0.9, progress));
+
+/** Gdzie w wyścigu ktoś zaatakuje: co około 1,7 km, ale nie na początku i nie w końcówce. */
+export function raidPlan(key, length) {
+  const r = rng(hash(`ataki/${key}`)), n = clamp(Math.round((length - 1200) / 1700), 1, 6);
+  return Array.from({ length: n }, (_, i) => length * (0.2 + 0.62 * ((i + 0.3 + r() * 0.4) / n)));
 }
 
 /** Mnożnik mocy wynikający ze stylu jazdy. progress: 0..1 trasy, left: metry do mety. */

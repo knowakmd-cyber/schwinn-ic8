@@ -99,6 +99,25 @@ export const CITY_LOOK = {
   },
 };
 
+/** Nocne Miasto z wyobraźni też dostaje prawdziwe ulice. To sam wygląd: trasy liczą się jak dawniej, a drogi z rozjazdami i w górach zostają przy widoku bez ulic. */
+const GLOWS = [0xff2f8e, 0x19e3ff, 0xffc21f, 0x7dff6a, 0xb26bff, 0xff7a3a];
+export const NIGHT_TOWN = {
+  look: {
+    city: true, streets: true, slab: [0.9, 0.9, 0x7478a4, 0x686c98, 0x8286b0],
+    ground: { a: 0x4a4e78, b: 0x43476f, field: 0x2f6a5c, fieldB: 0x3c5a78, rock: 0x4a4970, dirt: 0x484b72, hill: 0.7, wall: 0 },
+    soil: 'trawa', road: 0x5c6080, lamps: { streetLamp: [0xffb98a, 13, 2], neon: [0xc03bff, 9, 3.2], automat: [0x6fe6ff, 5, 1.6] },
+    tint: { arkada: GLOWS, wieza: GLOWS, bazar: GLOWS, iglica: GLOWS, neonowiec: [0x6a6f9c, 0x585d8c, 0x7a7298], sklepik: [0x8a86b0, 0x74789f, 0x9a8aae], szklany: [0x6a78b0, 0x5a6aa6, 0x7c74ae], ekran: [0x4c5080, 0x565a8c], neon: GLOWS, roundTree: [0x2f8a78, 0x3a6fb0, 0x7a4fb0], bush: [0x2f7a68, 0x4a5fa0], grass: [0x3f8a70, 0x4a9a86] },
+    rows: [{ at: 10.8, w: 12, set: { arkada: 4, wieza: 2.2, neonowiec: 1.4, sklepik: 1, bazar: 1.2 }, skip: 0.02 }, { at: 38, w: 24, set: { iglica: 1.6, szklany: 1.2 }, skip: 0.35 }],
+    props: [['streetLamp', 4, 5.4, 5.5, 1, 1, 0], ['neon', 1.2, 8.8, 9.2, 0.8, 1, 0], ['automat', 1.6, 9.3, 9.5, 1, 1, 0], ['donica', 1.4, 5.3, 5.4, 1, 1, 0], ['slupki', 2, 4.95, 5, 1, 1, 0], ['kosz', 1.4, 5.2, 5.3, 1, 1, 0], ['roundTree', 4, 8, 8.4, 0.5, 0.64, 0], BIRDS, CAT],
+  },
+  scenes: {
+    centrum: { rows: [{ at: 12.4, w: 24, set: { iglica: 3, ekran: 1.6, szklany: 1.4 }, skip: 0 }, { at: 48, w: 24, set: { iglica: 2, szklany: 2 }, skip: 0.2 }], p: { roundTree: 0.6 } },
+    neony: { rows: [{ at: 10.6, w: 12, set: { arkada: 4, neonowiec: 3, bazar: 2.4, sklepik: 1.8, wieza: 0.8 }, skip: 0 }, { at: 38, w: 24, set: { iglica: 1, ekran: 1 }, skip: 0.3 }], p: { neon: [5, 8.6, 9, 0.9, 1.15, 0], automat: 1.6, roundTree: 0.2 } },
+    park: { field: 0x2f6a5c, rows: [{ at: 105, w: 24, set: { iglica: 2, szklany: 1 }, skip: 0.2 }], p: { roundTree: [46, 9.6, 110, 0.7, 1.3, 0.15], bush: [14, 9.4, 60, 0.6, 1.2, 0.35], grass: [150, 8.5, 17, 0.8, 1.4, 0], lawka: [3, 7.4, 7.6, 1, 1, 0], neon: 0, automat: 0, donica: 0 } },
+    aleja: { rows: [{ at: 11.6, w: 12, set: { arkada: 3, wieza: 3, bazar: 1.4 }, skip: 0.03 }, { at: 38, w: 24, set: { iglica: 1.4, szklany: 1 }, skip: 0.35 }], p: { roundTree: [12, 8.3, 8.5, 0.62, 0.76, 0], neon: 0, automat: 0.6 } },
+  },
+};
+
 const PARK = { roundTree: [52, 9.6, 120, 0.7, 1.35, 0.15], bush: [16, 9.4, 60, 0.6, 1.2, 0.35], grass: [230, 8.5, 17, 0.8, 1.4, 0], lawka: [3, 7.4, 7.6, 1, 1, 0], kiosk: 0, daisy: [30, 8.6, 17, 0.8, 1.2, 0.5] };
 const LAWN = 0x82ab52;
 export const CITY_SCENES = {
@@ -133,11 +152,11 @@ export const CITY_AURAS = {
   nowyjork: { dzien: 4, zachod: 2, noc: 4, mokro: 1 }, tokio: { dzien: 4, zachod: 1, noc: 5, mokro: 2 },
 };
 /** Rozsunięte budynki, które rzucają cień na ulicę. Wieżowce go nie rzucają, bo cała ulica byłaby ciemna. */
-export const CASTING = ['kamienica', 'kamienica2', 'kamienica3', 'paryska', 'paryska2', 'brownstone', 'czynszowka', 'domek', 'secesja', 'pruska', 'kawiarnia', 'loft', 'deli', 'sklepik', 'latarnia', 'stolik', 'slup', 'lawka', 'automat', 'krasnal', 'hydrant', 'lampiony', 'kosz', 'donica', 'kiosk', 'slupki', 'parkometr', 'sygnalizator', 'znak', 'przystanek'];
+export const CASTING = ['kamienica', 'kamienica2', 'kamienica3', 'paryska', 'paryska2', 'brownstone', 'czynszowka', 'domek', 'secesja', 'pruska', 'kawiarnia', 'loft', 'deli', 'sklepik', 'arkada', 'bazar', 'latarnia', 'stolik', 'slup', 'lawka', 'automat', 'krasnal', 'hydrant', 'lampiony', 'kosz', 'donica', 'kiosk', 'slupki', 'parkometr', 'sygnalizator', 'znak', 'przystanek'];
 /** Pojazdy stojące przy ulicach, wszystkie rodzaje. Bryły są w auta.js, a kto gdzie parkuje, mówi ulice.js. */
 export const VEHICLE_KINDS = ['hatch', 'kombi', 'sedan', 'suv', 'van', 'maluch', 'kei', 'pickup', 'taxi', 'taksi', 'autobus', 'dostawczak', 'tramwaj', 'skuter', 'rowery'];
 /** O ile wieżowce różnią się wysokością: od i do. */
-export const TALL = { wiezowiec: [0.72, 1.4], szklany: [0.62, 1.35], ekran: [0.85, 1.2], biurowiec: [0.62, 1.5], neonowiec: [0.8, 1.35], czynszowka: [0.9, 1.08], hotel: [0.7, 1.3], mieszkania: [0.62, 1.3], loft: [0.86, 1.1] };
+export const TALL = { wiezowiec: [0.72, 1.4], szklany: [0.62, 1.35], ekran: [0.85, 1.2], biurowiec: [0.62, 1.5], neonowiec: [0.8, 1.35], czynszowka: [0.9, 1.08], hotel: [0.7, 1.3], mieszkania: [0.62, 1.3], loft: [0.86, 1.1], arkada: [0.82, 1.3], wieza: [0.6, 1.35], iglica: [0.62, 1.25] };
 /** Światła po zmroku: kolor, średnica kręgu na ziemi i jak daleko w stronę jezdni pada. */
 export const CITY_LAMPS = { latarnia: [0xffb25e, 10, 0.4], streetLamp: [0xffbd7c, 13, 2], neon: [0xc03bff, 9, 3.2], lampiony: [0xff7d4e, 7.5, 0.6], automat: [0x9fd0ff, 5, 1.6] };
 /** Drobiazgi, których z daleka i tak nie widać. */

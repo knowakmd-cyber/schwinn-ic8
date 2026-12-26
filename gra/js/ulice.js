@@ -52,6 +52,15 @@ const TOWN = {
     cars: { kei: 5, taksi: 1.8, hatch: 2, dostawczak: 0.7, skuter: 1.2, rowery: 1.6 }, bus: [0x6fb04a, 0xf0f1ec],
     paint: [0xf4f4f2, 0xe9ebec, 0x2d3138, 0x9fb4c6, 0xe6b8c4, 0xb8d0a8, 0xe9dcae, 0x86c2c0],
   },
+  miasto: {
+    streets: {
+      zwykla: { road: [1, 0, 0, 3], look: [0.95, 0, 2, 1], park: 0.7 }, neonowa: { road: [4, 1, 0, 0], look: [0.84, 0, 0, 2], park: 0.45 }, alejka: { road: [0, 1, 0, 3], look: [1.12, 0, 0, 1], park: 0 },
+      aleja: { road: [3, 1, 0, 0], look: [0.92, 0, 2, 1], park: 0.7 }, boczna: { road: [0, 0, 0, 0], look: [0.95, 0, 1, 1] }, pasaz: { road: [0, 1, 0, 0], look: [1.15, 1, 0, 1] },
+    },
+    main: 'zwykla', scenes: { neony: 'neonowa', park: 'alejka', aleja: 'aleja' }, side: ['boczna', 'pasaz', 'boczna'], every: [84, 140], half: 4,
+    cars: { sedan: 3, suv: 2.2, hatch: 2, taksi: 1.6, van: 0.6, skuter: 1.6, rowery: 1.2 }, bus: [0x7a4dff, 0x19b8d8],
+    paint: [0x2b2f4a, 0x8a3df0, 0x19b8d8, 0xff4f9a, 0xe9ecff, 0x3f56c8, 0xffb52e, 0x1c1f30],
+  },
 };
 export const STOCK = Object.fromEntries(Object.entries(TOWN).map(([id, T]) => [id, { ...Object.fromEntries(Object.keys(T.cars).map(kind => [kind, kind === 'skuter' ? 34 : 24])), autobus: 3, ...(T.tram ? { tramwaj: 2 } : {}), sygnalizator: 8, znak: 8, przystanek: 3 }]));
 export const isVehicle = new Set([...new Set(Object.values(TOWN).flatMap(T => Object.keys(T.cars))), 'autobus', 'tramwaj']);
@@ -214,8 +223,9 @@ const WORDS = {
   paryz: { font: 'Georgia, serif', signs: ['BOULANGERIE', 'CAFÉ', 'FROMAGERIE', 'LIBRAIRIE', 'FLEURS', 'BISTROT', 'PÂTISSERIE', 'PHARMACIE', 'CHOCOLATIER', 'VÉLOS', 'BRASSERIE', 'TABAC', 'ÉPICERIE', 'COIFFEUR', 'CRÊPERIE', 'ANTIQUITÉS', 'GLACIER', 'PARFUMERIE', 'CAVE À VINS', 'OPTICIEN'], street: ['RUE DU VÉLO', 'RUE DES LILAS', 'RUE DU SOLEIL', 'RUE DE LA ROUE'], line: '24  OPÉRA', plate: 'AV-215-VL', name: ['#14407c', '#ffffff'], posters: ['CONCERT', 'LE TOUR', 'CINÉMA', 'ÉTÉ', 'THÉÂTRE', 'JAZZ', 'CIRQUE', 'EXPO'] },
   nowyjork: { font: 'Arial, sans-serif', signs: ['DELI', 'PIZZA', 'BAGELS', 'BOOKS', 'DINER', 'COFFEE', 'LAUNDROMAT', 'FLOWERS', 'BARBER SHOP', 'BIKE SHOP', 'HOT DOGS', 'DONUTS', 'RECORDS', 'HARDWARE', 'GROCERY', 'PHARMACY', 'JAZZ CLUB', 'TAILOR', 'SNEAKERS', 'ICE CREAM'], street: ['W 42 ST', 'PEDAL ST', 'E 9 ST', 'MAPLE ST'], line: 'M15  CROSSTOWN', plate: 'RDE 2026', name: ['#0f6b45', '#ffffff'], posters: ['LIVE', 'RACE DAY', 'MOVIE', 'SUMMER', 'MUSICAL', 'JAZZ', 'COMEDY', 'EXPO'] },
   tokio: { font: '"Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", Meiryo, sans-serif', signs: ['ラーメン', '居酒屋', 'カフェ', 'ホテル', '寿司', '歯科', '本屋', '書店', '薬局', '喫茶店', '花屋', '天ぷら', '自転車', '銭湯', 'カラオケ', 'ゲーム', 'パン屋', '焼き鳥', 'うどん', '抹茶'], street: ['桜通り', '自転車通り', '駅前通り', '寺町通り'], line: '01  駅前', plate: 'さ 12-34', name: ['#1c4fa0', '#ffffff'], posters: ['祭', '花火', '映画', '夏', '相撲', '音楽', '抹茶', '猫'] },
+  miasto: { font: 'Arial, sans-serif', signs: ['NEON', 'KOSMOS', 'ARKADA', 'LASER', 'ROWERY', 'HOLOBAR', 'KINO NOCNE', 'ORBITA', 'PIEROGI', 'KAWA 24H', 'ROBOTY', 'NOCNY BAR', 'SATURN', 'TRANZYT', 'FALA', 'GALAKTYKA', 'SYNTEZATORY', 'KOMETA', 'SOKI', 'ATOM'], street: ['ul. Neonowa', 'ul. Księżycowa', 'al. Gwiezdna', 'ul. Satelitów'], line: 'N7  CENTRUM', plate: 'NE 0N25', name: ['#3a1f7a', '#9af6ff'], posters: ['KONCERT', 'WYŚCIG', 'KINO', 'LASERY', 'ROBOTY', 'JAZZ', 'KOSMOS', 'NOC'] },
 };
-const BOARDS = { wroclaw: [['#2f4a3d', '#f3e3b8'], ['#6b2a2c', '#f7ecd4'], ['#20344f', '#f1e2b4'], ['#efe6d0', '#3a2a20'], ['#7a5a24', '#fff6de']], paryz: [['#6e2430', '#f4e2b0'], ['#1f4438', '#f4e2b0'], ['#1d2f4c', '#f7efdc'], ['#26221f', '#e9c877'], ['#efe6d2', '#5a2028']], nowyjork: [['#c8322a', '#ffffff'], ['#f2c12e', '#1c1c1c'], ['#1c5fa8', '#ffffff'], ['#1f1f22', '#ffcf3a'], ['#1f7a4c', '#ffffff']], tokio: [['#d5202c', '#ffffff'], ['#ffffff', '#c4161f'], ['#1a4fb0', '#ffffff'], ['#ffd21f', '#1c1c1c'], ['#17181c', '#ff9ad0'], ['#0f8a58', '#ffffff']] };
+const BOARDS = { wroclaw: [['#2f4a3d', '#f3e3b8'], ['#6b2a2c', '#f7ecd4'], ['#20344f', '#f1e2b4'], ['#efe6d0', '#3a2a20'], ['#7a5a24', '#fff6de']], paryz: [['#6e2430', '#f4e2b0'], ['#1f4438', '#f4e2b0'], ['#1d2f4c', '#f7efdc'], ['#26221f', '#e9c877'], ['#efe6d2', '#5a2028']], nowyjork: [['#c8322a', '#ffffff'], ['#f2c12e', '#1c1c1c'], ['#1c5fa8', '#ffffff'], ['#1f1f22', '#ffcf3a'], ['#1f7a4c', '#ffffff']], tokio: [['#d5202c', '#ffffff'], ['#ffffff', '#c4161f'], ['#1a4fb0', '#ffffff'], ['#ffd21f', '#1c1c1c'], ['#17181c', '#ff9ad0'], ['#0f8a58', '#ffffff']], miasto: [['#1a1238', '#ff7cc4'], ['#0c1c38', '#6ff0ff'], ['#2a1030', '#ffd84a'], ['#0e2a2c', '#9dffb8'], ['#ff2f8e', '#ffffff'], ['#3a1a80', '#e0c8ff'], ['#0fb6d6', '#0c1430']] };
 
 /** Wszystkie napisy miasta na jednym obrazku: 20 szyldów, tabliczki, nazwy ulic i 8 plakatów. */
 export function signsTexture(city) {

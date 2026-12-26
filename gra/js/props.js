@@ -370,7 +370,6 @@ const grove = (kind, leafy) => b => {
   }
 };
 
-const windowAt = (b, x, y, z, w, h, color, glow = 0, ry = 0) => b.add(plane(w, h), color, { at: [x, y, z], rot: [0, ry, 0], glow, gloss: glow ? 0 : 0.7 });
 
 const vine = fine => b => {
   for (const x of [-3.9, 0, 3.9]) b.add(cyl(0.045, 0.055, 1.75, fine ? 7 : 5), 0x8a6a48, { at: [x, 0.82, 0], grain: 'pion' });
@@ -489,8 +488,6 @@ const MODELS = {
     b.add(cyl(0.06, 0.1, 6.2, 8), 0x454a6a, { at: [0, 3.1, 0], soft: 'gladko', gloss: 0.4 }); tube(b, [0, 6.1, 0], [0, 6.5, -1.2], 0.05, 0.04, 0x454a6a, { sides: 6 }); tube(b, [0, 6.5, -1.2], [0, 6.45, -2.1], 0.04, 0.04, 0x454a6a, { sides: 6 });
     b.add(box(0.34, 0.1, 0.95), 0x454a6a, { at: [0, 6.46, -1.9] }).add(box(0.3, 0.05, 0.85), 0xffe2b0, { at: [0, 6.39, -1.9], glow: -1.6 });
   },
-  tower(b) { building(b, 9, 30, 8, [0x343a6b, 0x2c3160]); },
-  block(b) { building(b, 11, 11, 7, [0x4a3a78, 0x3b3168]); b.add(box(11.2, 0.35, 0.25), 0xff3f9a, { at: [0, 3.2, -3.6], glow: 1.3 }); for (const [x, c] of [[-3.6, 0xffd27a], [0, 0x9fe8ff], [3.6, 0xffd27a]]) b.add(plane(2.8, 2.2), c, { at: [x, 1.4, -3.54], rot: [0, Math.PI, 0], glow: 0.9, shade: [1.2, 0.6] }); },
   neon(b) {
     b.add(cyl(0.07, 0.07, 3.4, 6), 0x555a80, { at: [0, 1.7, 0] }).add(box(1.8, 1.6, 0.05), 0x1a1636, { at: [0, 4.1, 0.05] });
     b.add(box(1.9, 0.12, 0.12), 0xffffff, { at: [0, 4.9, 0], tint: 1, glow: 1.5 }).add(box(1.9, 0.12, 0.12), 0xffffff, { at: [0, 3.3, 0], tint: 1, glow: 1.5 });
@@ -522,18 +519,6 @@ Object.assign(MODELS, {
   'winorosl~'(b) { b.add(box(7.9, 1, 0.9), 0x7fae44, { at: [0, 1.05, 0], soft: true, shade: [0.5, 1.1], gloss: LEAF }); },
   'slonecznik~'(b) { for (const [x, z] of [[0, 0], [0.5, 0.3], [-0.4, 0.42]]) b.face([[x - 0.26, 1.15, z], [x + 0.26, 1.15, z], [x, 1.6, z - 0.1]], 0xffc51e, { normal: [0, 1, 0] }).face([[x - 0.12, 0, z], [x + 0.12, 0, z], [x, 1.3, z]], 0x5f8f38, { ks: [0.6, 0.6, 1], normal: [0, 1, 0] }); },
 });
-
-function building(b, w, h, d, [wall, side]) {
-  b.add(box(w, h, d), wall, { at: [0, h / 2, 0], shade: [1.25, 0.8] }).add(box(w * 0.7, 1.6, d * 0.7), side, { at: [0, h + 0.8, 0] }).add(box(w + 0.3, 0.3, d + 0.3), side, { at: [0, h, 0], shade: [1.4, 1.4] });
-  b.add(cyl(0.05, 0.08, 3.4, 4), 0x6a6f98, { at: [w * 0.2, h + 3, 0] }).add(ball(0.16, 0), 0xff4a5a, { at: [w * 0.2, h + 4.8, 0], glow: 1.6 });
-  const warm = [0xffd27a, 0xffe6b0, 0x9fe8ff, 0xff9fd6];
-  for (let y = 2.2; y < h - 1.4; y += 2.5) {
-    for (const [z, ry, span] of [[-d / 2 - 0.03, Math.PI, w], [d / 2 + 0.03, 0, w]]) {
-      for (let x = -span / 2 + 1; x < span / 2 - 0.6; x += 1.75) if (b.r() < 0.5) windowAt(b, x + 0.3, y, z, 1.1, 1.25, b.r.pick(warm), 0.75 + b.r() * 0.4, ry);
-    }
-    for (const s of [1, -1]) for (let z = -d / 2 + 1; z < d / 2 - 0.6; z += 1.75) if (b.r() < 0.45) windowAt(b, (s * w) / 2 + s * 0.03, y, z + 0.3, 1.1, 1.25, b.r.pick(warm), 0.75 + b.r() * 0.4, (s * Math.PI) / 2);
-  }
-}
 
 /** Dokłada modele z innego pliku (ludzie i zwierzęta). */
 export const addModels = more => Object.assign(MODELS, more);
