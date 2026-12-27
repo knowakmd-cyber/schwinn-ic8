@@ -451,19 +451,19 @@ const MODELS = {
     for (let i = 0; i < 3; i++) { const a = i * 2.0944, d = [Math.sin(a), Math.cos(a)], n = [Math.cos(a), -Math.sin(a)], P = (r, w, z) => [d[0] * r + n[0] * w, 26 + d[1] * r + n[1] * w, -1.8 + z], o = { sway: 56, both: true }; b.face([P(0.4, -0.35, 0), P(3.2, 0.95, 0.1), P(12.5, 0.08, 0)], 0xfafbfc, o).face([P(0.4, -0.35, 0), P(12.5, 0.08, 0), P(12.4, -0.16, 0)], 0xe8ecee, o).face([P(0.4, -0.35, 0), P(0.4, 0.4, 0.1), P(3.2, 0.95, 0.1)], 0xf4f6f7, o); }
   },
   radar(b) {
-    b.add(cyl(0.05, 0.06, 2.6, 8), 0x9aa0a6, { at: [0, 1.3, 0] }).add(box(0.14, 1.5, 1.5), 0xf6f6f2, { at: [0, 2.9, 0] }).add(box(0.15, 1.3, 1.3), 0x16201c, { at: [-0.01, 2.9, 0] }).add(box(0.5, 0.04, 0.8), 0x24406b, { at: [0.1, 3.85, 0], rot: [0, 0, 0.4], gloss: 0.8 });
+    b.add(cyl(0.05, 0.06, 3.2, 8), 0x9aa0a6, { at: [0, 1, 0] }).add(box(0.14, 1.5, 1.5), 0xf6f6f2, { at: [0, 2.9, 0] }).add(box(0.15, 1.3, 1.3), 0x16201c, { at: [-0.01, 2.9, 0] }).add(box(0.5, 0.04, 0.8), 0x24406b, { at: [0.1, 3.85, 0], rot: [0, 0, 0.4], gloss: 0.8 });
   },
   // Stalowa bariera przy zakrętach i stromych zboczach.
   rail(b) {
-    for (const x of [-1, 1]) b.add(box(0.1, 0.95, 0.12), 0x8d949a, { at: [x, 0.3, 0.12] });
+    for (const x of [-1, 1]) b.add(box(0.1, 1.68, 0.12), 0x8d949a, { at: [x, -0.065, 0.12] }); // nogi są wbite w pobocze, które jest niżej niż asfalt
     for (const [y, k] of [[0.72, 1.1], [0.6, 0.72], [0.48, 1.02]]) b.add(box(4.1, 0.13, k > 1 ? 0.09 : 0.05), 0xc4cbd1, { at: [0, y, 0], shade: [k * 0.85, k], gloss: 0.5 });
   },
   // Biały słupek z czerwonym pasem, jak przy polskich drogach.
-  post(b) { b.add(box(0.1, 0.95, 0.14), 0xf6f6f2, { at: [0, 0.47, 0], shade: [0.75, 1.05] }).add(box(0.105, 0.16, 0.145), 0xd7263d, { at: [0, 0.74, 0], glow: 0.25 }); },
+  post(b) { b.add(box(0.1, 1.6, 0.14), 0xf6f6f2, { at: [0, 0.3, 0], shade: [0.72, 1.05], span: [0, 1.1] }).add(box(0.105, 0.16, 0.145), 0xd7263d, { at: [0, 0.88, 0], glow: 0.25 }); },
   /** Tablica „ostry zakręt”: biało-czerwone strzałki. */
   bend(b) {
     b.add(box(2.4, 0.62, 0.06), 0xffffff, { at: [0, 1.15, 0] }).add(box(2.5, 0.72, 0.04), 0x5b6268, { at: [0, 1.15, 0] });
-    for (const x of [-0.9, 0.9]) b.add(cyl(0.035, 0.035, 0.95, 6), 0x9aa0a6, { at: [x, 0.36, 0] });
+    for (const x of [-0.9, 0.9]) b.add(cyl(0.035, 0.035, 1.75, 6), 0x9aa0a6, { at: [x, -0.04, 0] });
     // Strzałki po obu stronach celują w tę samą stronę modelu, więc obrócona tablica pokazuje zakręt w prawo.
     for (const f of [-1, 1]) for (const x of [-0.78, -0.02, 0.74]) for (const s of [1, -1]) for (const t of [[[x - 0.2, 1.15 + s * 0.3], [x + 0.12, 1.15 + s * 0.3], [x + 0.36, 1.15]], [[x - 0.2, 1.15 + s * 0.3], [x + 0.36, 1.15], [x + 0.04, 1.15]]]) b.face(t.map(([a, c]) => [a, c, f * 0.036]), 0xd7263d, { out: [0, 0, f], glow: 0.15 });
   },

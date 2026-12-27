@@ -28,6 +28,7 @@ const FOG_FAR = 860;
 const ROAD_STEPS = 64;
 const SEA_Y = -5;
 const ROAD = 3.4;              // połowa szerokości asfaltu
+const POST = ROAD + 1.55, RAIL = ROAD + 1, BEND = ROAD + 2.55, STONE = ROAD + 1.5; // jak daleko od osi stoją słupki, bariery, tablice i kamienie z kilometrami: na trawie, a nie na krawędzi asfaltu
 const STRIP = [[-4.7, -0.62], [-3.8, -0.05], [0, 0.03], [3.8, -0.05], [4.7, -0.62]]; // przekrój drogi: [w bok, w dół]
 const RS = STRIP.length, TOWN_RS = 7; // w mieście jezdnia sięga krawężnika, a ten przy zatokach parkingowych jest dalej
 const MOVING = { wiadukt: 'pociag', estakada: 'auta' };
@@ -142,34 +143,52 @@ export class World {
     this.walkIndex = new THREE.BufferAttribute(new Uint16Array(w), 1);
   }
 
-  /** Blask słońca na obiektywie. Gaśnie, gdy słońce schowa się za zboczem. */
+  /**
+   * Blask słońca. Promienie i poświata leżą tam, gdzie niebo, więc zasłania je wszystko, co stoi bliżej: drzewa, domy i góry.
+   * Drobne światło na obiektywie kładzie się na wierzchu, ale słabnie razem z kawałkiem tarczy, który widać.
+   */
   #makeGlare() {
-    this.glare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, power: { value: 0 }, fan: { value: 0 }, uTime: shared.uTime, noiseMap: shared.uNoise },
-      vertexShader: 'varying vec2 q; void main(){ q = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 q; uniform vec3 color; uniform float power, fan, uTime; uniform sampler2D noiseMap;
+    const plane = new THREE.PlaneGeometry(1, 1), color = { value: new THREE.Color() };
+    const make = (far, uniforms, fragmentShader, more) => {
+      const m = new THREE.Mesh(plane, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: far, uniforms, fragmentShader: `varying vec2 q; ${fragmentShader}`, vertexShader: `varying vec2 q; void main(){ q = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);${far ? ' gl_Position.z = gl_Position.w;' : ''} }`, ...more }));
+      m.frustumCulled = false; m.visible = false; this.scene.add(m); return m;
+    };
+    this.glare = make(true, { color, power: { value: 0 }, fan: { value: 0 }, uTime: shared.uTime, noiseMap: shared.uNoise }, `uniform vec3 color; uniform float power, fan, uTime; uniform sampler2D noiseMap;
         void main(){ float d = length(q), a = atan(q.y, q.x), k = max(1.0 - d, 0.0); float star = pow(abs(cos(a * 3.0 + 0.4)), 26.0) * 0.3 + pow(abs(cos(a * 5.0 + 1.3)), 40.0) * 0.16;
           // Wachlarz promieni: światło przeciska się między chmurami i powoli wędruje.
           float rays = fan > 0.0 ? smoothstep(0.4, 0.66, texture2D(noiseMap, vec2(a * 0.31831, uTime * 0.006)).g) * smoothstep(0.3, 0.65, texture2D(noiseMap, vec2(a * 0.31831 + 0.4, 0.3 - uTime * 0.004)).r + 0.1) * smoothstep(0.0, 0.16, d) * k * sqrt(k) : 0.0;
-          gl_FragColor = vec4(color * power * (k * k * k * 0.5 + pow(k, 14.0) * 0.8 + star * pow(k, 4.0) + rays * fan), 1.0); }`,
-    }));
-    this.glare.frustumCulled = false; this.glare.renderOrder = 60; this.sunUp = 1;
-    this.scene.add(this.glare);
+          gl_FragColor = vec4(color * power * (k * k * k * 0.5 + pow(k, 14.0) * 0.8 + star * pow(k, 4.0) + rays * fan), 1.0); }`, { blending: THREE.AdditiveBlending });
+    this.flare = make(false, { color, power: { value: 0 } }, 'uniform vec3 color; uniform float power; void main(){ float k = max(1.0 - length(q), 0.0); gl_FragColor = vec4(color * power * k * k * (0.16 + 0.3 * k * k), 1.0); }', { blending: THREE.AdditiveBlending });
+    this.glare.renderOrder = 60; this.flare.renderOrder = 61; this.sunUp = 1; this.turn = 0;
+    // Pięć punktów na tarczy słońca. Karta graficzna sama mówi, który z nich widać, więc liczy się każda gałąź.
+    this.probes = [[0, 0], [1.5, 0.5], [-0.5, 1.5], [-1.5, -0.5], [0.5, -1.5]].map(([x, y]) => {
+      const m = make(true, {}, 'void main(){ gl_FragColor = vec4(1.0); }', { colorWrite: false }), o = m.userData = { x, y, hit: 1, busy: 0, query: null, open: false }; m.scale.setScalar(0.8); m.renderOrder = 59;
+      m.onBeforeRender = r => { const gl = r.getContext(); if (o.busy || !gl.createQuery) return; this.gl = gl; o.query ??= gl.createQuery(); gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, o.query); o.open = true; };
+      m.onAfterRender = () => { if (o.open) { this.gl.endQuery(this.gl.ANY_SAMPLES_PASSED_CONSERVATIVE); o.open = false; o.busy = 1; } };
+      return m;
+    });
   }
-  #shine(camera, focus, time) {
-    const { look, glare } = this, S = shared.uSunDir.value, U = glare.material.uniforms;
-    glare.position.copy(camera.position).addScaledVector(S, 100); glare.quaternion.copy(camera.quaternion); glare.scale.setScalar(150);
-    camera.getWorldDirection(tmpP);
-    const ahead = tmpP.dot(S);
-    if (time > (this.glareAt ?? 0) || time < (this.glareAt ?? 0) - 1) {
-      // Co chwilę sprawdzamy, czy na drodze do słońca nie stoi zbocze.
-      this.glareAt = time + 0.12; this.sunUp = 1;
-      const hint = this.route.sAtX(focus.x), out = {};
-      for (const d of [25, 60, 110, 180, 270, 380]) { const x = camera.position.x + S.x * d, z = camera.position.z + S.z * d; if (this.ground(x, z, hint + S.x * d, out).y > camera.position.y + S.y * d) { this.sunUp = 0; break; } }
+  /** Jaka część tarczy słońca jest widoczna. Odpowiedź karty przychodzi po klatce albo dwóch, a w klatce pytamy o jeden punkt. */
+  #sunSeen() {
+    const { gl, probes } = this; let sum = 0;
+    for (const { userData: o } of probes) {
+      if (o.busy && gl.getQueryParameter(o.query, gl.QUERY_RESULT_AVAILABLE)) { o.hit = gl.getQueryParameter(o.query, gl.QUERY_RESULT) ? 1 : 0; o.busy = 0; }
+      else if (o.busy && ++o.busy > 90) { gl.deleteQuery(o.query); o.query = null; o.busy = 0; } // karta zgubiła pytanie
+      sum += o.hit;
     }
-    const { grey, fog, beam } = this.air, want = look.night || !this.detail ? 0 : this.sunUp * (0.95 - 0.55 * look.sky.clouds) * (this.weather ? 0.78 : 1) * (1 - smooth(0.4, 0.8, grey)) * (1 - 0.45 * fog) * smooth(0.45, 0.85, ahead);
-    U.power.value += (want - U.power.value) * 0.12; U.fan.value = beam * 0.75; U.color.value.set(look.sun.color).convertLinearToSRGB();
-    glare.visible = U.power.value > 0.01;
+    return sum / probes.length;
+  }
+  #shine(camera) {
+    const { look, glare, flare, probes } = this, S = shared.uSunDir.value, U = glare.material.uniforms, F = flare.material.uniforms;
+    for (const m of [glare, flare]) { m.position.copy(camera.position).addScaledVector(S, 100); m.quaternion.copy(camera.quaternion); } glare.scale.setScalar(150); flare.scale.setScalar(64);
+    camera.getWorldDirection(tmpP);
+    const ahead = tmpP.dot(S), { grey, fog, beam } = this.air, want = look.night || !this.detail ? 0 : (0.95 - 0.55 * look.sky.clouds) * (this.weather ? 0.78 : 1) * (1 - smooth(0.4, 0.8, grey)) * (1 - 0.45 * fog) * smooth(0.45, 0.85, ahead);
+    // Poza kadrem nie ma czego mierzyć, więc zostaje połowa.
+    tmpP.copy(glare.position).project(camera); const inside = want > 0.01 && Math.abs(tmpP.x) < 0.97 && Math.abs(tmpP.y) < 0.97, seen = this.#sunSeen(); this.sunUp += ((inside ? seen : 0.5) - this.sunUp) * 0.22;
+    this.turn = (this.turn + 1) % probes.length; axisX.set(1, 0, 0).applyQuaternion(camera.quaternion); axisY.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    probes.forEach((m, i) => { if (m.visible = inside && i === this.turn) { m.position.copy(glare.position).addScaledVector(axisX, m.userData.x).addScaledVector(axisY, m.userData.y); m.quaternion.copy(camera.quaternion); } });
+    U.power.value += (want * (0.4 + 0.6 * this.sunUp) - U.power.value) * 0.15; F.power.value += (want * this.sunUp - F.power.value) * 0.3; U.fan.value = beam * 0.75; U.color.value.set(look.sun.color).convertLinearToSRGB();
+    glare.visible = U.power.value > 0.01; flare.visible = F.power.value > 0.02;
   }
 
   // ---------- niebo, dalekie góry, morze ----------
@@ -628,7 +647,7 @@ export class World {
       g.setIndex(this.walkIndex); g.boundingSphere = new THREE.Sphere(); walk = new THREE.Mesh(g, this.mats.walk); walk.receiveShadow = true; walk.renderOrder = ORDER.road; group.add(walk);
     }
     const inst = {};
-    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ...this.stock, ['post', 14], ['rail', 60], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
+    const list = [...[...this.kinds].map(([kind, n]) => [kind, Math.ceil(n * CH / 100 * (GRASSY.has(kind) ? 1.75 : 1.15)) + 2]), ...this.homes, ...this.stock, ['post', 14], ['rail', 72], ['bend', 6], ...Object.entries(FANS).map(([kind, [max]]) => [kind, max])];
     for (const [kind, max] of list) {
       const m = new THREE.InstancedMesh(model(kind), GRASSY.has(kind) ? this.mats.grass : this.mats.prop, max);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
@@ -892,7 +911,7 @@ export class World {
     if (n >= m.userData.max) return false;
     const wobble = kind === 'rail' || kind === 'post' || kind === 'fence' ? 1 : 0.92 + r() * 0.16;
     tmpM.compose(tmpP.set(x - ch.ox, y, z - ch.oz), tmpQ.setFromEuler(tmpE.set(0, yaw, 0)), tmpS.set(scale, scale * wobble, scale));
-    m.setMatrixAt(n, SPOT[kind]?.[2] ? this.#lean(tmpM) : tmpM);
+    m.setMatrixAt(n, SPOT[kind]?.[2] || kind === 'fence' ? this.#lean(tmpM) : tmpM); // płot idzie po zboczu, a jego słupki zostają w pionie
     if (tint !== undefined) { c1.set(tint); const k = 0.9 + r() * 0.2; m.instanceColor.setXYZ(n, c1.r * k, c1.g * k, c1.b * k); }
     return true;
   }
@@ -914,7 +933,7 @@ export class World {
   #claim(ch) {
     const { route, look } = this, { solid } = ch, p = {}, near = (x, pad) => x > ch.ox - pad && x < ch.ox + CH + pad;
     solid.clear(); if (ch.inst.roundTree) ch.inst.roundTree.count = 0;
-    for (const m of this.markers) if (near(m.x, 8)) { const km = m.kind === 'km', off = km ? ROAD + (look.city ? 1.1 : 0.8) : 0; solid.add(km ? 'kamien' : 'brama', m.x - Math.sin(m.heading) * off, m.z + Math.cos(m.heading) * off, -m.heading); }
+    for (const m of this.markers) if (near(m.x, 8)) { const km = m.kind === 'km', off = km ? (look.city ? ROAD + 1.1 : STONE) : 0; solid.add(km ? 'kamien' : 'brama', m.x - Math.sin(m.heading) * off, m.z + Math.cos(m.heading) * off, -m.heading); }
     for (const q of route.events) if (q.type === 'radar') { route.at(q.s1, p); if (near(p.x, 8)) solid.add('radar', p.x - Math.sin(p.heading) * (ROAD + 1.4), p.z + Math.cos(p.heading) * (ROAD + 1.4), -p.heading); }
     for (const q of route.sights) if (this.#massive(q) && near(q.x, 90)) solid.add(q.type, q.x, q.z, -Math.atan2(q.sin, q.cos) + (q.side < 0 ? Math.PI : 0));
     this.#roadside(ch);
@@ -992,12 +1011,20 @@ export class World {
     const q = route.armOf(f), k = clamp(Math.round((s - q.s0) / 4), 0, q.n - 1); return (z - mid) * (z - q.z[k]) < 0;
   }
   #cheered(s) { return this.markers.some(m => CROWD[m.kind] && s > m.s + CROWD[m.kind][0] - 5 && s < m.s + CROWD[m.kind][1] + 5); }
-  /** Słupki co 24 m, a na zakrętach i nad skarpą stalowe bariery i tablice ze strzałkami. */
+  /** Słupki co 24 m, a na zakrętach, nad skarpą i przed mostem stalowe bariery. Na ostrych łukach także tablice ze strzałkami. */
   #roadside(ch) {
-    const { route, look } = this, r = rng(ch.index + 5), p = {}, g = {};
+    const { route, look } = this, r = rng(ch.index + 5), p = {}, g = {}, t = {};
     let posts = 0, rails = 0, signs = 0;
     if (look.city) { for (const kind of ['post', 'rail', 'bend']) this.#seal(ch, kind, 0); return; }
     const a = route.sAtX(ch.ox), b = route.sAtX(ch.ox + CH), beside = (s, d) => { route.at(s, p); return [p.x - Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d]; };
+    // Na moście i w galerii stoją już murki i filary.
+    const free = (s, pad) => !route.rivers.some(q => Math.abs(q.s - s) < Math.ceil(q.span) + pad) && !route.sights.some(q => q.type === 'galeria' && Math.abs(q.s - s) < q.len / 2 + 2.5);
+    const barrier = (s, side) => {
+      const [x, z] = beside(s, RAIL * side), yaw = -p.heading + (side < 0 ? Math.PI : 0); if (ch.solid.hit('rail', x, z, yaw, 1, 1, 1, 0)) return; ch.solid.add('rail', x, z, yaw); if (x < ch.ox || x >= ch.ox + CH || !this.#put(ch, 'rail', rails, x, p.y - 0.16, z, yaw, 1, undefined, r)) return;
+      // Po zewnętrznej stronie łuku kawałki są trochę dłuższe, żeby się stykały.
+      const m = ch.inst.rail, E = tmpM.elements, long = 1 - RAIL * side * (route.at(s + 2, t).heading - route.at(s - 2, t).heading) / 4; E[0] *= long; E[2] *= long; m.setMatrixAt(rails++, this.#lean(tmpM, { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }));
+    };
+    if (!look.night) for (const q of route.rivers) if (Math.abs(q.x - ch.ox - CH / 2) < CH / 2 + q.span + 20) for (const e of [-1, 1]) for (const side of [-1, 1]) for (let i = 0; i < 3; i++) barrier(q.s + e * (Math.ceil(q.span) + 4.5 + i * 4), side); // bariera prowadzi do czoła mostu
     for (let k = Math.floor(a / 24); k * 24 < b; k++) {
       if (route.forks.some(f => k * 24 > f.s - 30 && k * 24 < f.s + 66)) continue; // wylot drugiej drogi jest wolny
       const s0 = k * 24, mid = s0 + 12, bend = (route.at(mid + 14).heading - route.at(mid - 14).heading) / 28, outer = bend > 0 ? -1 : 1;
@@ -1005,16 +1032,13 @@ export class World {
       for (const side of [-1, 1]) {
         const [x, z] = beside(mid, 15 * side); this.ground(x, z, mid, g);
         const railed = !look.night && ((side === outer && Math.abs(bend) > 0.0115) || g.y < g.roadY - 3.4);
-        if (railed) for (let s = s0 + 2; s < s0 + 24; s += 4) {
-          const [rx, rz] = beside(s, (ROAD + 0.75) * side);
-          const yaw = -p.heading + (side < 0 ? Math.PI : 0); if (ch.solid.hit('rail', rx, rz, yaw, 1, 1, 1, 0)) continue; ch.solid.add('rail', rx, rz, yaw); if (rx < ch.ox || rx >= ch.ox + CH) continue;
-          if (this.#put(ch, 'rail', rails, rx, p.y - 0.16, rz, -p.heading + (side < 0 ? Math.PI : 0), 1, undefined, r)) { const m = ch.inst.rail; m.getMatrixAt(rails, tmpM); m.setMatrixAt(rails, this.#lean(tmpM, { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) })); rails++; }
-        } else {
-          const [px, pz] = beside(s0, (ROAD + 0.55) * side);
-          if (px >= ch.ox && px < ch.ox + CH && !ch.solid.hit('post', px, pz, -p.heading) && this.#put(ch, 'post', posts, px, p.y - 0.2, pz, -p.heading, 1, undefined, r)) { posts++; ch.solid.add('post', px, pz, -p.heading); }
+        if (railed) { for (let s = s0 + 2; s < s0 + 24; s += 4) if (free(s, 16.5)) barrier(s, side); }
+        else if (free(s0, 15.5)) {
+          const [px, pz] = beside(s0, POST * side);
+          if (px >= ch.ox && px < ch.ox + CH && !ch.solid.hit('post', px, pz, -p.heading) && this.#put(ch, 'post', posts, px, this.#surface(ch, px, pz), pz, -p.heading, 1, undefined, r)) { posts++; ch.solid.add('post', px, pz, -p.heading); }
         }
         if (side === outer && Math.abs(bend) > 0.0145) {
-          const [bx, bz] = beside(mid, (ROAD + 1.5) * side);
+          const [bx, bz] = beside(mid, BEND * side);
           if (bx >= ch.ox && bx < ch.ox + CH && this.#put(ch, 'bend', signs, bx, p.y - 0.25, bz, -p.heading + (bend > 0 ? -1 : 1) * 1.35, 1, undefined, r)) { signs++; ch.solid.add('bend', bx, bz, -p.heading + (bend > 0 ? -1 : 1) * 1.35); }
         }
       }
@@ -1119,7 +1143,7 @@ export class World {
       const b = new Builder(5), color = this.gates[m.kind][1], P = [[4.9, -0.3], [4.9, 4.6], [4.55, 5.65], [3.75, 6.3], [2.6, 6.5]], o = { sides: 12, gloss: 0.35, shade: [1, 1] };
       for (const s of [-1, 1]) {
         P.slice(1).forEach(([z, y], i) => tube(b, [0, P[i][1], P[i][0] * s], [0, y, z * s], 0.52, 0.52, i === 0 ? color : i % 2 ? 0xffffff : color, o));
-        b.add(box(1.5, 0.5, 1.5), 0x3b444a, { at: [0, 0, 4.9 * s] });
+        b.add(box(1.5, 1, 1.5), 0x3b444a, { at: [0, -0.25, 4.9 * s] });
         for (const x of [-1, 1]) tube(b, [0.2 * x, 5.4, 4.8 * s], [2.6 * x, 0, 6.2 * s], 0.015, 0.015, 0xe8e8e8, { sides: 4 });
       }
       tube(b, [0, 6.5, -2.65], [0, 6.5, 2.65], 0.52, 0.52, color, o); b.add(box(1, 1.42, 8.4), color, { at: [0, 6.1, 0], shade: [0.8, 1] });
@@ -1139,8 +1163,8 @@ export class World {
     this.stoneMats ??= new Map();
     if (!this.stoneMats.has(m.km)) this.stoneMats.set(m.km, new THREE.MeshLambertMaterial({ map: stoneTexture(m.km) }));
     const q = new THREE.Mesh(this.stoneGeo, this.stoneMats.get(m.km));
-    const off = ROAD + (this.look.city ? 1.1 : 0.8);
-    q.position.set(m.x - Math.sin(m.heading) * off - ch.ox, m.y + (this.look.city ? 0.52 : 0.25), m.z + Math.cos(m.heading) * off - ch.oz);
+    const off = this.look.city ? ROAD + 1.1 : STONE;
+    q.position.set(m.x - Math.sin(m.heading) * off - ch.ox, m.y + (this.look.city ? 0.52 : 0.15), m.z + Math.cos(m.heading) * off - ch.oz);
     q.rotation.y = -m.heading; q.scale.setScalar(1.25);
     return q;
   }
@@ -1229,7 +1253,7 @@ export class World {
     this.sun.position.copy(T).addScaledVector(S, 80);
     this.mats.shade.uniforms.uFocus.value.copy(T);
 
-    if (this.place) { this.place.update(camera, focus, time); this.#shine(camera, focus, time); return; }
+    if (this.place) { this.place.update(camera, focus, time); this.#shine(camera); return; }
     const at = Math.floor(focus.x / CH), last = Math.floor((this.route.at(this.route.end).x - 1) / CH);
     for (const [i, ch] of this.chunks) {
       if (i < at - BEHIND || i > at + this.ahead) { this.chunks.delete(i); this.jobs = this.jobs.filter(j => j.ch !== ch); this.#release(ch); }
@@ -1237,7 +1261,7 @@ export class World {
     for (let i = Math.max(1, at - BEHIND); i <= Math.min(last - 1, at + this.ahead); i++) if (!this.chunks.has(i)) { this.#start(i); break; }
     if (this.old.size) { let all = true; for (let i = Math.max(1, at - BEHIND, this.edge); i <= Math.min(last - 1, at + this.ahead); i++) if (!this.chunks.get(i)?.ready) { all = false; break; } if (all) this.#swap(); }
     else if (this.route.forks.length) { const s = this.route.sAtX(focus.x), f = this.route.forks.find(q => q.s > s - 330) ?? null; if (f !== this.forkOf) this.#junction(f); }
-    this.#shine(camera, focus, time);
+    this.#shine(camera);
     this.movers = this.movers.filter(m => m.parent);
     for (const m of this.movers) {
       const q = m.userData.ride, z = q.train ? ((time * 13 + q.from * 7) % 760) - 380 : ((time * 9) % 82) - 41;

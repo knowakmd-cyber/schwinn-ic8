@@ -310,7 +310,7 @@ const boat = fine => b => {
   sail([0.05, 1.45, 0], [-1.95, 1.38, 0], [0.12, 6.5, 0], 0.5, 0xfff6e4, fine ? 5 : 2); sail([2.5, 1.1, 0], [0.5, 1.3, 0], [0.28, 5.7, 0], 0.45, 0xf25c3b, fine ? 5 : 2);
 };
 const fence = b => {
-  for (const x of [-1.6, 0, 1.6]) { const t = (b.r() - 0.5) * 0.07; b.add(box(0.14, 1.12, 0.14), 0xa27c56, { at: [x, 0.5, 0], rot: [0, 0, t], shade: [0.7, 1.1], grain: 'pion' }); b.add(cone(0.11, 0.12, 4), 0xb58d62, { at: [x - Math.sin(t) * 0.56, 1.1, 0], rot: [0, 0.785, 0] }); }
+  for (const x of [-1.6, 0, 1.6]) { const t = (b.r() - 0.5) * 0.07; b.add(box(0.14, 2.1, 0.14), 0xa27c56, { at: [x + Math.sin(t) * 0.49, 0.01, 0], rot: [0, 0, t], shade: [0.7, 1.1], span: [-0.06, 1.06], grain: 'pion' }); b.add(cone(0.11, 0.12, 4), 0xb58d62, { at: [x - Math.sin(t) * 0.56, 1.1, 0], rot: [0, 0.785, 0] }); }
   for (const y of [0.42, 0.84]) b.add(box(4.2, 0.14, 0.06), 0xbd9469, { at: [0, y, 0.09], rot: [0, 0, (b.r() - 0.5) * 0.02], shade: [0.8, 1.1], grain: 'deski' });
 };
 

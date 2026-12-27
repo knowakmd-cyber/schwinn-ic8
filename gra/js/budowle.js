@@ -44,6 +44,21 @@ export function bridge(route, q, biome) {
     }
     quad(b, P(k, -W, y0), P(n, -W, y1), P(n, W, y1), P(k, W, y0), color, { out: [0, -1, 0], ks: [0.5, 0.5, 0.5] });
   }
+  // Czoło mostu: na każdym końcu słup zamyka murek albo poręcz, a pod nim widać przód pomostu.
+  const block = (k, w, long, wide, y0, y1, c, opt) => { const at = P(k, w, (y0 + y1) / 2); b.add(box(long, y1 - y0, wide), c, { at, rot: [0, -p.heading, 0], ...opt }); };
+  for (const e of [-1, 1]) for (const s of [-1, 1]) {
+    const k = half * e, low = stone ? -2.2 : -0.95; route.at(q.s + k, p); const out = [Math.cos(p.heading) * e, 0, Math.sin(p.heading) * e];
+    quad(b, P(k, 3.72 * s, 0.14), P(k, W * s, 0.14), P(k, W * s, low), P(k, 3.72 * s, low), color, { out, ks: [0.96, 0.96, 0.74], grain: face });
+    if (stone) {
+      block(k, 4.66 * s, 1, 0.96, low, 1.24, color, { shade: [0.74, 1.06], span: [-0.6, 1.24], grain: 'mur' });
+      block(k, 4.66 * s, 1.24, 1.2, 1.24, 1.4, 0xd2c8b6, { shade: [0.86, 1.04] }); block(k, 4.66 * s, 0.78, 0.74, 1.4, 1.54, 0xd2c8b6, { shade: [0.9, 1.06] });
+    } else if (style === 'czerwony') { const at = P(k, 4.62 * s, 0); tube(b, [at[0], at[1] + low, at[2]], [at[0], at[1] + 1.5, at[2]], 0.21, 0.19, 0xd8442f, { sides: 9 }); b.add(ball(0.24, 1), 0xe0b03a, { at: P(k, 4.62 * s, 1.68), soft: true, gloss: 0.6 }); }
+    else {
+      const thick = style === 'drewno' ? 0.36 : 0.5, top = style === 'drewno' ? 1.5 : 1.36, c = { drewno: 0x7a5136, beton: 0xdcdedd, neon: 0x565c92 }[style];
+      block(k, 4.62 * s, thick, thick, low, top, c, { shade: [0.74, 1.04], span: [-0.6, top], grain: face }); block(k, 4.62 * s, thick + 0.12, thick + 0.12, top, top + 0.12, { drewno: 0xf4f8ff, beton: 0xf2f3f3, neon: 0x35e0ff }[style], style === 'neon' ? { glow: 1.5 } : {});
+    }
+  }
+  if (stone) for (let i = 1; i < arches; i++) for (const s of [-1, 1]) { const k = -q.span + (i * 2 * q.span) / arches; block(k, 4.66 * s, 0.8, 0.8, 0.14, 1.12, color, { shade: [0.84, 1.04], grain: 'mur' }); block(k, 4.66 * s, 0.94, 0.94, 1.12, 1.24, 0xd2c8b6, { shade: [0.88, 1.04] }); }
   if (!stone) for (const k of [-q.half - 1.5, q.half + 1.5]) for (const w of [-3, 3]) tube(b, P(k, w, -q.depth - 2.4), P(k, w, -0.9), 0.62, 0.5, color, { sides: 9, shade: [0.6, 0.85] });
   SPANS[q.style]?.make(b, P, q);
   return b.build();
