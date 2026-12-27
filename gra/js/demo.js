@@ -112,6 +112,7 @@ export function sampleProfile(now = new Date()) {
   // Trochę mniej sił niż zwykle, żeby było widać, jak gra przycina trening.
   p.shape = { at: now.getTime(), source: 'reczne', battery: enough(now) - 8, rest: 54, usual: 52, hrv: { status: 'BALANCED' }, sleep: { sec: 23400, score: null } };
   p.rests = [51, 53, 52, 52].map((v, i) => ({ day: dayKey(new Date(now.getTime() - (4 - i) * 86400e3)), v }));
+  p.team = { trip: 'morze', since: now.getTime() - 19 * 86400e3, past: [] };
   p.opor = { points: [15, 25, 35, 45].map(v => ({ r: v, p: demoWatts(v, 80), c: 80 })), day: shiftWeek(week, -1) };
   return p;
 }

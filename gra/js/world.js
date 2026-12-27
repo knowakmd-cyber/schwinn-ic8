@@ -1129,7 +1129,7 @@ export class World {
     for (const [x, ry] of [[-0.52, -Math.PI / 2], [0.52, Math.PI / 2]]) { const t = new THREE.Mesh(this.gateGeo.banner, this.labels?.get(m.label) ?? this.gateMat[m.kind]); t.position.set(x, 6.1, 0); t.rotation.y = ry; g.add(t); }
     if (m.kind === 'meta' || m.kind === 'start') {
       const l = new THREE.Mesh(this.gateGeo.flat, this.mats.checker);
-      l.position.y = 0.06; l.rotation.z = Math.atan(m.grade); g.add(l);
+      l.position.y = 0.03; l.rotation.z = Math.atan(m.grade); g.add(l);
     }
     g.position.set(m.x - ch.ox, m.y, m.z - ch.oz); g.rotation.y = -m.heading;
     return g;

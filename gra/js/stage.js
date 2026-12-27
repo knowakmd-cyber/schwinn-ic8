@@ -162,15 +162,15 @@ export class Stage {
     return a;
   }
 
-  /** ride: bieżący przejazd. kit: kolory gracza. */
-  update(ride, kit, dt) {
+  /** ride: bieżący przejazd. kit: kolory gracza. shot: ujęcie z powtórki finiszu zamiast zwykłej kamery. */
+  update(ride, kit, dt, shot = null) {
     this.time += dt; this.ftp = ride.rider.ftp;
     const me = ride.me;
     Object.assign(me, kit);
     const mine = this.#pose(me, dt);
     const near = ride.riders.filter(r => r.me || Math.abs(r.s - me.s) < 420).sort((a, b) => Math.abs(a.s - me.s) - Math.abs(b.s - me.s)).slice(0, this.peloton.max);
     // Kto jest za plecami kamery, tego nie rysujemy, chyba że zaraz robi zdjęcie fotograf stojący gdzie indziej.
-    const eye = this.camera.position, to = this.camera.getWorldDirection(Q3), poses = near.map(r => (r.me ? mine : this.#pose(r, dt))), seen = this.wish?.how ? poses : poses.filter(a => a === mine || (a.x - eye.x) * to.x + (a.z - eye.z) * to.z > -6);
+    const eye = this.camera.position, to = this.camera.getWorldDirection(Q3), poses = near.map(r => (r.me ? mine : this.#pose(r, dt))), seen = shot || this.wish?.how ? poses : poses.filter(a => a === mine || (a.x - eye.x) * to.x + (a.z - eye.z) * to.z > -6);
     this.whole = seen.length === poses.length;
     this.peloton.update(seen, eye);
     this.mine = mine; this.#shine(mine, me.v);
@@ -178,7 +178,7 @@ export class Stage {
     this.ghostPack.update(g && Math.abs(g.s - me.s) < 420 && ride.phase !== 'meta' ? [this.#pose(g, dt)] : []);
     this.#hareAndCoins(ride, dt);
     if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time, this.world); else this.course?.hide();
-    this.#moveCamera(me, mine, dt); this.world.salvo = salvo(ride);
+    if (shot) this.#film(shot); else this.#moveCamera(me, mine, dt); this.world.salvo = salvo(ride);
     this.world.update(this.camera, mine, this.time, me.s);
     this.zoo.update(dt, me, ride.riders, this.camera);
     this.#radar(ride);
@@ -269,6 +269,12 @@ export class Stage {
       const k = smooth(170, 95, left) * smooth(4, 34, left) * share, p = this.camera.worldToLocal(P.set(q.x, q.y, q.z)), dist = Math.hypot(p.x, p.z);
       this.camera.rotateY(-clamp(Math.atan2(p.x, -p.z) * 0.36, -0.2, 0.2) * k); this.camera.rotateX(clamp(Math.atan(q.tall / dist) * 0.3, 0, 0.2) * k);
     }
+  }
+  /** Kamera powtórki. at: skąd patrzy, to: na co, oba jako [metr trasy, pas, metry nad drogą]. */
+  #film({ at, to, fov }) {
+    const cam = this.camera, spot = ([s, lane, up], v) => { const p = this.route.at(s), w = this.world.lane(s, lane); return v.set(p.x - Math.sin(p.heading) * w, p.y + up, p.z + Math.cos(p.heading) * w); };
+    spot(at, cam.position); cam.position.y = Math.max(cam.position.y, this.world.ground(cam.position.x, cam.position.z, at[0], GROUND).y + 0.5); cam.lookAt(spot(to, S));
+    const want = Math.max(fov, wide(cam.aspect)); if (cam.fov !== want) { cam.fov = want; cam.updateProjectionMatrix(); }
   }
   nextCamera() { this.look.reset(); this.view = (this.view + 1) % VIEWS.length; return CAMERAS[this.view]; }
 

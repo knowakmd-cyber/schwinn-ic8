@@ -15,6 +15,7 @@ import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
 import { nightRide, nightSpec } from './sezon.js';
 import { chaseTitle } from './pogon.js';
 import { tale } from './ciekawostki.js';
+import { Trek, claim, demoCrew, join, noteRide, teamState } from './druzyna.js';
 import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
@@ -25,6 +26,7 @@ import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
 import { halina, spare } from './halina.js';
+import { Recorder, Replay } from './powtorka.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
 import { Cloud, readLink } from './chmura.js';
 import { store } from './magazyn.js';
@@ -101,25 +103,34 @@ const app = {
     if (out) {
       this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
       this.show('summary', out, { recovered: true });
-    } else this.show('home');
+    } else { this.show('home'); this.teamNews(); }
     this.leagueNews(news);
   },
   leagueNews(news) {
     if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => this.show('league'), 'main'], ['Zamknij']]);
   },
+  /** Drużyna domowa: wszystkie osoby z tego urządzenia, a w demo dwoje zmyślonych domowników. */
+  crew() { return this.demo ? [{ id: 'demo', name: this.p.name, p: this.p, me: true }, ...demoCrew(this.p)] : P.people().map((x, i) => { const me = x.id === P.current(); return { id: x.id, p: me ? this.p : x.p, name: P.nameOf(x.p, i), me }; }); },
+  /** Nagroda za wyprawę, którą drużyna skończyła pod nieobecność tej osoby. */
+  teamNews() {
+    const crew = this.crew(), late = join(this.p, crew), got = claim(this.p, crew); if (late || got.length) this.save(); if (!got.length) return;
+    S.dialog('Drużyna dojechała do celu!', h('div.stack', got.map(q => h('p', `${q.trip.name}: ${num(q.trip.km)} km razem, w tym Twoje ${num(q.km)} km. Nagroda: ${count(q.coins, 'dukat', 'dukaty', 'dukatów')}${q.shirt ? ' i marynarska koszulka, która czeka w garażu' : ''}.`))), [['Super', () => this.show('home'), 'main']]);
+  },
   /** Zapisuje jazdę w profilu razem z oceną trenerki. */
   close(result) {
     const now = new Date(result.at ?? Date.now());
-    return P.finishRide(this.p, result, now, (ride, out, xp) => {
+    const done = P.finishRide(this.p, result, now, (ride, out, xp) => {
       // Błąd w ocenie nie może zabrać jazdy.
       try { debrief(this.p, ride, out, xp, now, this.others()); } catch (e) { console.error(e); out.coach = null; }
     });
+    try { const crew = this.crew(); done.team = noteRide(this.p, done.ride, crew); done.trips = claim(this.p, crew); } catch (e) { console.error(e); }
+    return done;
   },
   /** Pozostałe osoby z tego urządzenia. Demo nie ma z nimi nic wspólnego. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
   /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista profili. Plan treningu wraca tam, skąd go otwarto. */
   back() {
-    const { from } = this;
+    const { from } = this; if (this.film) return this.endReplay();
     if (from && this.p) { this.show(from.name, ...from.args); const body = $('screen').querySelector('.body'); if (body) body.scrollTop = from.top; } else this.show(this.p ? 'home' : 'people');
   },
 
@@ -406,8 +417,10 @@ const app = {
     this.stage.setRoute(route, opts.from);
     const ride = new Ride(opts);
     this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start', tip });
+    try { const team = teamState(this.crew()); this.trek = team && !team.done ? new Trek(team) : null; } catch (e) { console.error(e); this.trek = null; }
     this.extra = extra; this.held = false; this.dry = 0; this.shots = []; this.lens = null;
     if (p.settings.photos && cfg.mode !== 'test') { const lens = this.lens = new Photographer(ride, (how, info) => this.snap(how, info)); photos.list(this.album()).then(list => { for (const q of list) if (q.key) lens.known.add(q.key); }).catch(() => {}); }
+    this.tape = opts.course || opts.steps ? null : new Recorder(ride);
     ride.on('droga', s0 => this.stage.reroute(s0));
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); this.hintLook(); });
@@ -421,6 +434,11 @@ const app = {
     this.movedAt = Date.now(); this.awake();
     await pause(120);
     veil(false);
+  },
+  /** Drużyna domowa właśnie dojechała do następnego miasta. */
+  town({ name, goal, next, left }) {
+    audio.medal(goal ? 3 : 1); if (goal) this.stage.celebrate(this.ride.me.s + 9);
+    this.hud.toast(goal ? `Drużyna u celu: ${name}!` : `Drużyna dojechała: ${name}`, goal ? 'Dokończ jazdę, a cały dom dostanie nagrodę' : `Następny przystanek: ${next}, ${num(left)} km`, { art: icon('grupa'), sec: 5 });
   },
   /** Raz na urządzenie, w spokojnej chwili: że można się rozejrzeć. Kto sam to odkryje, nie dostanie podpowiedzi. */
   hintLook() {
@@ -468,7 +486,7 @@ const app = {
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
   leave() { if (!this.demo) P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
-  endRide() { this.unpause(); this.ride = this.guide = this.lens = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); audio.setRain(0); this.track(); },
+  endRide() { this.unpause(); this.ride = this.guide = this.lens = this.tape = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); audio.setRain(0); this.track(); },
 
   async finish(result) {
     const { ride } = this, quick = result.reason === 'przerwana';
@@ -476,12 +494,28 @@ const app = {
     if (!this.demo) P.keepPending({ ...result, ...this.extra });
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(result.fest ?? this.extra.fest ? 11000 : 5200); }
     if (this.ride !== ride) return;
-    const { samples } = result, out = this.close({ ...result, ...this.extra }); out.shots = this.shots;
+    const { samples } = result, out = this.close({ ...result, ...this.extra }); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
     if (!this.demo) { this.save(); P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
     this.endRide();
     this.show('summary', out);
     if (out.level.level > out.levelBefore) audio.medal(3);
     this.backdrop();
+  },
+  // ---------- powtórka finiszu ----------
+  /** Wraca na trasę, która właśnie się skończyła, i pokazuje końcówkę z kilku kamer. */
+  async replay(out) {
+    if (this.film || this.loading) return; this.loading = true; veil(true); await pause(60);
+    const { route, cast, kit } = out.film; this.stage.setRoute(route, Math.max(0, Math.min(route.length, cast.find(a => a.actor.me).rows[0][1]) - 40));
+    this.loading = false; this.film = new Replay(out.film); this.report = out; this.show('powtorka', out); this.movedAt = Date.now();
+    this.stage.update(this.film.ride, kit, 0.016, this.film.camera()); this.stage.warm(); await pause(120); veil(false);
+  },
+  endReplay() { const { report } = this; this.film = this.report = null; this.show('summary', report); this.backdrop(); },
+  /** Jedna klatka powtórki. Na kresce leci konfetti, a w ostatnim ujęciu widać różnicę do najbliższego rywala. */
+  playFilm(dt) {
+    const { film, stage } = this, go = film.step(dt), shot = film.camera(), who = $('screen').querySelector('.kto');
+    if (film.line()) { stage.celebrate(film.film.route.length + 1); film.no === 4 ? audio.shutter() : audio.medal(3); }
+    stage.update(film.ride, film.film.kit, go, shot); if (who) who.hidden = !who.textContent || film.no < 4 || film.t < 0.1;
+    return go;
   },
   exportRide(r) {
     P.loadSamples(r.id).catch(() => null).then(rows => rows ?? cloud.rows(r.id, P.current())).then(rows => rows ? download(`szprycha-${r.day}.tcx`, P.toTcx(r, rows, this.p.kg), 'application/vnd.garmin.tcx+xml') : S.dialog('Brak zapisu', h('p', 'Szczegóły tej jazdy nie zachowały się na tym urządzeniu.'), [['Zamknij']]));
@@ -577,7 +611,7 @@ let last = 0, windAt = 0, odd = false;
 function frame(now) {
   requestAnimationFrame(frame);
   // Menu, którego nikt nie dotyka, rysuje co drugą klatkę, żeby tablet nie grzał się przed jazdą.
-  const rest = !app.ride && Date.now() - app.movedAt > 20e3; if (rest && (odd = !odd)) return;
+  const rest = !app.ride && (!app.film || app.film.over) && Date.now() - app.movedAt > 20e3; if (rest && (odd = !odd)) return;
   const ms = now - last; last = now;
   if (document.hidden) return;
   if (app.covered) return app.stage.salon?.tick(clamp(ms / 1000, 0.001, 0.1));
@@ -585,16 +619,17 @@ function frame(now) {
   const dt = clamp(ms / 1000, 0.001, 0.5), { ride, stage } = app, pace = app.demo?.pace ?? 1;
   if (ride) {
     // Po przycięciu obrazu fizyka nadrabia w krótkich krokach.
-    if (!app.held) for (let left = dt * pace; left > 1e-4 && app.ride; left -= 0.05) ride.step(Math.min(left, 0.05));
+    if (!app.held) for (let left = dt * pace; left > 1e-4 && app.ride; left -= 0.05) { const q = Math.min(left, 0.05); ride.step(q); app.tape?.tick(q); }
     if (!app.ride) return;
     stage.look.step(dt);
     const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5) * pace);
     if (tip) app.hud.coach(tip);
+    const town = app.trek?.tick((ride.me.s - ride.from) / 1000); if (town) app.town(town);
     stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt * pace, 0.1));
     app.hud.update(dt, stage);
     if (!app.held) app.lens?.tick(Math.min(dt, 0.1) * pace);
     if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); const { air, weather } = stage.world; audio.setRain(app.held || weather?.cold ? 0 : air.rain); }
-  } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
+  } else if (app.film) { stage.tune(ms); return stage.render(app.playFilm(Math.min(dt, 0.1))); } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
   if (ride || !(rest || spare())) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
   stage.render(dt);
 }

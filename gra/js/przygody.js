@@ -14,6 +14,7 @@ import { LEVELS, boardOf, levelOpen } from './tor.js';
 import { NIGHTS, NIGHT_PRIZE, newYear, nightRide, nightSpec } from './sezon.js';
 import { EFFORTS, ROLES } from './pogon.js';
 import { talesOf } from './ciekawostki.js';
+import { TRIPS, setOff, teamState } from './druzyna.js';
 import { CITIES } from './miasta.js';
 import * as P from './profile.js';
 
@@ -21,14 +22,15 @@ const seed = () => Math.random().toString(36).slice(2, 7);
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 
 export function adventures(app) {
-  return sheet(app, 'Przygody', null, h('div.stack.przygody', nightCard(app), chases(app), sights(app), places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
+  return sheet(app, 'Przygody', null, h('div.stack.przygody', nightCard(app), teamCard(app), chases(app), sights(app), places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
 }
 
 /** Najkrótszy opis tego, co teraz czeka w przygodach, na ekran główny. */
-export function teaser(p, now = new Date()) {
+export function teaser(p, now = new Date(), crew = []) {
   const t = p.tour;
   if (t && !over(t) && legOpen(t, t.done.length, now)) return `Czeka etap ${t.done.length + 1} z ${LEGS.length}: ${LEGS[t.done.length].name.toLowerCase()}`;
-  return 'Ucieczka i pościg, wyścig wieloetapowy, tor z przeszkodami, słynne podjazdy i jazda w grupie';
+  const team = teamState(crew); if (team?.next) return `Drużyna domowa: ${team.next.name} za ${num(Math.ceil(team.next.left))} km`;
+  return 'Drużyna domowa, ucieczka i pościg, wyścig wieloetapowy, tor z przeszkodami, słynne podjazdy i jazda w grupie';
 }
 
 // ---------- sylwester ----------
@@ -39,6 +41,39 @@ function nightCard(app) {
     h('p', `Nocny Wrocław, fajerwerki nad dachami i odliczanie do północy tuż przed metą.${newYear(now) ? ' Tylko do 6 stycznia.' : ''}`),
     h('div.grupy', NIGHTS.map(q => { const r = getRoute(nightSpec(q.id)); return h('button.grupka.torek', { onclick: () => app.startRide({ mode: 'wolna', night: q.id }) }, icon('fajerwerk'), h('b', q.name), h('span.big', `ok. ${num(Math.round(estimateTime(r, p.ftp * 0.72, P.bodyOf(p)) / 60))} min`), h('small', `${num(q.km, 1)} km. ${q.note}`)); })),
     h('p.cardline', icon('moneta'), h('span', got ? 'Nagroda za ten sylwester jest już Twoja. Pojechać można jeszcze raz.' : `Za pierwszą ukończoną: ${NIGHT_PRIZE.coins} dukatów${p.trophies.includes('sylwester') ? '' : ' i granatowa koszulka w złote grochy'}.`)));
+}
+
+// ---------- drużyna domowa ----------
+/** Mapka wyprawy: droga przez miasta, przejechana część i miejsce, w którym jest teraz drużyna. */
+function voyage(trip, total = 0) {
+  const W = 320, H = 216, all = trip.points, mid = (all[0][1] + all.at(-1)[1]) / 2, k = Math.cos((mid * Math.PI) / 180), raw = ([lat, lon]) => [lon * k, -lat], pts = all.map(q => raw(q.slice(1)));
+  const box = [0, 1].map(i => [Math.min(...pts.map(q => q[i])), Math.max(...pts.map(q => q[i]))]), size = box.map(([a, b]) => Math.max(b - a, 0.01)), scale = Math.min((W - 110) / size[0], (H - 58) / size[1]);
+  const to = q => [W / 2 + (q[0] - (box[0][0] + box[0][1]) / 2) * scale, H / 2 + 5 + (q[1] - (box[1][0] + box[1][1]) / 2) * scale], xy = pts.map(to), at = trip.at, f = v => v.toFixed(1), line = list => list.map((q, i) => `${i ? 'L' : 'M'}${f(q[0])} ${f(q[1])}`).join('');
+  const last = Math.max(0, at.findLastIndex(v => v <= total)), n = Math.min(last + 1, at.length - 1), part = n > last ? (total - at[last]) / (at[n] - at[last]) : 0, here = [0, 1].map(i => xy[last][i] + (xy[n][i] - xy[last][i]) * part);
+  const sea = trip.sea?.map(q => to(raw(q))), hills = (trip.gory ?? []).map(([lat, lon, h]) => { const [x, y] = to(raw([lat, lon])), a = 15 * h; return `<path d="M${f(x - a)} ${f(y + 5)}L${f(x)} ${f(y - a)}L${f(x + a)} ${f(y + 5)}Z" fill="#9db9a4"/><path d="M${f(x - a * 0.27)} ${f(y - a * 0.66)}L${f(x)} ${f(y - a)}L${f(x + a * 0.27)} ${f(y - a * 0.66)}Z" fill="#fff"/>`; }).join('');
+  // Podpisy tylko tam, gdzie coś znaczą: start, cel i następny przystanek.
+  const names = [...new Set([0, n, at.length - 1])].map(i => { const [x, y] = xy[i], right = x < W * 0.6; return `<text x="${f(x + (right ? 11 : -11))}" y="${f(y + 4.5)}" text-anchor="${right ? 'start' : 'end'}">${all[i][0]}</text>`; }).join('');
+  const box2 = h('div.mapa'); box2.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapka: ${trip.name}">${sea ? `<path d="M${f(sea[0][0] - 400)} ${f(sea[0][1])}${line(sea).replace('M', 'L')}L${f(sea.at(-1)[0] + 400)} ${f(sea.at(-1)[1])}V-60H-400Z" fill="#a9cfe6"/>` : ''}${hills}
+    <path d="${line(xy)}" class="droga"/>${total > 0 ? `<path d="${line([...xy.slice(0, last + 1), here])}" class="za-nami"/>` : ''}
+    ${xy.map((q, i) => `<circle cx="${f(q[0])}" cy="${f(q[1])}" r="${i && i < xy.length - 1 ? 3.6 : 5.6}" class="${at[i] <= total ? 'byl' : ''}"/>`).join('')}${names}<circle cx="${f(here[0])}" cy="${f(here[1])}" r="7.5" class="my"/></svg>`;
+  return box2;
+}
+/** Wybór wyprawy. W trakcie innej pyta, bo jej kilometry przepadną. */
+function trips(app, state) {
+  const go = t => { setOff(app.p, t.id, app.crew()); app.save(); app.show('adventures'); };
+  return h('div.grupy', TRIPS.map(t => h('button.grupka.torek', { onclick: () => (state && !state.done && state.total > 0 ? dialog('Zmienić wyprawę?', h('p', `${state.trip.name}: ${num(state.total)} z ${num(state.trip.km)} km. Te kilometry nie przejdą na nową wyprawę.`), [['Zostań przy tej', null, 'main'], [`${t.name}`, () => go(t)]]) : go(t)) },
+    icon('grupa'), h('b', t.name), h('span.big', `${num(t.km)} km`), h('small', t.note), h('small.wynik', `Dla każdego ${count(t.coins, 'dukat', 'dukaty', 'dukatów')}${t.shirt ? ' i marynarska koszulka' : ''}`))));
+}
+function teamCard(app) {
+  const crew = app.crew(), s = teamState(crew), alone = crew.length < 2;
+  const head = [h('h2', 'Drużyna domowa'), h('p', `Wszyscy w domu zbierają kilometry na jedną wspólną wyprawę. Liczy się każda jazda.${alone ? ' Na razie jest tu jedna osoba, następne dodasz na ekranie wyboru profilu.' : ''}`)];
+  if (!s) return h('section.sec.druzyna', head, trips(app, null));
+  const most = Math.max(...s.members.map(m => m.km), 1), more = h('details', h('summary', 'Zmień wyprawę'), trips(app, s));
+  return h('section.sec.druzyna', head,
+    h('div.wyprawa', voyage(s.trip, s.total), h('div.stan', h('b', s.trip.name), h('span.big', `${num(Math.floor(s.total))} z ${num(s.trip.km)} km`), meter(s.share, 'xp'),
+      h('p', s.done ? 'Cel zdobyty! Każdy, kto dołożył kilometry, dostaje nagrodę po wejściu na swój profil.' : `${s.next.goal ? 'Cel' : 'Następny przystanek'}: ${s.next.name}, jeszcze ${num(Math.ceil(s.next.left))} km`),
+      h('ul', s.members.map(m => h(`li${m.me ? '.ja' : ''}`, h('span', m.name || 'Ty'), meter(m.km / most), h('em', `${num(m.km)} km`)))))),
+    s.done ? [h('h3.rola', 'Dokąd teraz?'), trips(app, s)] : more);
 }
 
 // ---------- ucieczka i pościg ----------

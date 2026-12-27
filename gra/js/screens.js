@@ -27,6 +27,7 @@ import { cloudState, savedLine } from './zapis.js';
 import { FIRST, MONTHS, MONTH_PRIZE, challenge, daysLeft, monthOf, monthsDone, newYear } from './sezon.js';
 export { adventures, climb, tour } from './przygody.js';
 export { resistance } from './kalibracja.js';
+export { powtorka } from './powtorka.js';
 export { watch } from './zegarek.js';
 export { cloud } from './zapis.js';
 export { before, sily } from './sily.js';
@@ -126,7 +127,7 @@ export function home(app) {
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Prawdziwy Biskupin, góry, morze albo Paryż i Tokio', '', () => app.show('route')),
-      board('', icon('grupa'), 'Przygody', teaser(p, now), '', () => app.show('adventures')),
+      board('', icon('grupa'), 'Przygody', teaser(p, now, app.crew()), '', () => app.show('adventures')),
       h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'), app.demo ? null : h('button.btn', { onclick: () => app.startDemo(), 'aria-label': 'Demo: rower jedzie sam' }, 'Demo'))),
     h('aside.aside',
       coachPlate(app),
@@ -506,6 +507,11 @@ export function summary(app, out, { recovered = false } = {}) {
     const c = out.chase, flee = c.role === 'ucieczka', prize = c.coins ? `Dukaty +${c.coins}${c.first ? ', podwójnie za pierwszy raz' : ''}` : '';
     win(pin(flee ? 'blyskawica' : 'tarcza', c.won ? (c.first ? 6 : 4) : 2), c.won ? (flee ? `Peleton został ${count(Math.max(1, c.gap), 'sekundę', 'sekundy', 'sekund')} z tyłu` : `Złapani wszyscy: ${c.of}`) : flee ? 'Peleton był szybszy' : `Złapani: ${c.caught} z ${c.of}`, c.won ? prize : `${flee ? `Największa przewaga: ${c.longest} s` : c.caught ? 'Reszta dojechała do mety przed Tobą' : 'Tym razem dojechali przed Tobą'}${prize ? `. ${prize}` : ''}`);
   }
+  if (out.team) {
+    const { trip, km, passed, next } = out.team;
+    win(pin('grupa', out.team.done ? 6 : passed.length ? 4 : 2), out.team.done ? `Drużyna u celu: ${trip.points.at(-1)[0]}!` : passed.length ? `Drużyna dojechała: ${passed.at(-1)}` : `Drużyna domowa: +${num(km, 1)} km`, next ? `${passed.length ? `Twoje ${num(km, 1)} km. ` : ''}${next.goal ? 'Cel' : 'Następny przystanek'}: ${next.name}, jeszcze ${num(Math.ceil(next.left))} km` : `Razem ${num(trip.km)} km. Nową wyprawę wybierzesz w Przygodach`);
+  }
+  for (const q of out.trips ?? []) win(pin('moneta', 5), `Nagroda za wyprawę: ${count(q.coins, 'dukat', 'dukaty', 'dukatów')}`, `${q.trip.name}, w tym Twoje ${num(q.km)} km${q.shirt ? '. W garażu czeka marynarska koszulka' : ''}`);
   if (result.beaten) win(pin('duch', result.beaten > 2 ? 5 : 3), `Pokonane duchy: ${result.beaten}`, 'Na sprintach i podjazdach tej trasy');
   if (result.saved >= 2) win(pin('klucz', 4), `Rower dał Ci ${num(result.saved)} s`, 'Tyle dłużej trwałaby ta trasa na rowerze startowym');
   if (out.wish) win(pin('klucz', out.wish.left ? 2 : 5), out.wish.left ? `Zbierasz na: ${P.fullName(out.wish.item)}` : `Stać Cię na: ${P.fullName(out.wish.item)}`, out.wish.left ? `Brakuje ${count(out.wish.left, 'dukata', 'dukatów', 'dukatów')}, czyli około ${count(out.wish.rides, 'jazdy', 'jazd', 'jazd')}` : 'Czeka w garażu');
@@ -524,6 +530,7 @@ export function summary(app, out, { recovered = false } = {}) {
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group && !result.chase && !result.course && !result.forks ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'Jechał komputer. Ta jazda zapisuje się tylko u użytkownika Demo.') : null,
     app.demo ? null : savedLine(app),
+    filmStrip(app, out),
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(P.kcalOf(ride, p.kg)), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
     h('div.xpbox', h('b', `Poziom ${next.level}`), h('div.meter.xp', bar), h('span.tab', `${num(next.into)} / ${num(next.need)}`), h('ul', out.xp.filter(x => x.value).map(x => h('li', `${x.label} +${num(x.value)}`)), result.coins ? h('li', `Dukaty +${num(result.coins)}`) : null)),
@@ -534,6 +541,11 @@ export function summary(app, out, { recovered = false } = {}) {
       result.order?.length ? h('div.sec', h('h2', 'Kolejność na mecie'), h('table', h('tbody', result.order.map((o, i) => h(`tr${o.id === 'ja' ? '.me' : ''}`, h('td', `${i + 1}.`), h('td', o.id === 'ja' ? p.name || 'Ty' : o.name), h('td.r', i ? `+${clock(o.time - result.order[0].time)}` : clock(o.time))))))) : null,
       parts ? h('div.sec', h('h2', 'Odcinek po odcinku'), h('p', partsLine(result)), parts) : null,
       trace ? h('div.sec', h('h2', 'Moc podczas jazdy'), trace) : null));
+}
+/** Zaproszenie do powtórki finiszu, z miniaturą zdjęcia z mety, jeśli fotograf je zrobił. */
+function filmStrip(app, out) {
+  if (!out.film) return null; const shot = out.shots?.findLast(q => q.auto && q.title.startsWith('Meta'));
+  return h('button.tasma', { onclick: () => app.replay(out) }, shot ? h('img', { src: shot.thumb, alt: '' }) : null, icon('kamera'), h('span', h('b', 'Powtórka finiszu'), h('small', 'Pięć ujęć, a na kresce zwolnione tempo')));
 }
 /** Zdjęcia z tej jazdy, od pierwszego. */
 function shotsBox(list) {

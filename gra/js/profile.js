@@ -73,6 +73,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     months: {}, nights: {}, // zdobyte wyzwania miesiąca i jazdy sylwestrowe: { okres: dzień }, opis w sezon.js
     tales: {}, // ile historii o zabytku opowiedziała już Halina, opis w ciekawostki.js
     chases: {}, // ucieczki i pościgi: { 'rola/poziom': { n, won, best } }, opis w pogon.js
+    team: null, trips: {}, // wyprawa drużyny domowej { trip, since, past } i odebrane nagrody, opis w druzyna.js
     wish: null, // część, na którą odkłada dukaty
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true, numbers, photos: true, strap: false },
@@ -166,6 +167,7 @@ export const SHOP = [
   { id: 'j-sprinter', slot: 'jersey', name: 'Sprintera', color: RANKS.sprint.color, price: 0, level: 1, trophy: 'sprint' },
   { id: 'j-goral', slot: 'jersey', name: 'Górala, w grochy', color: RANKS.gory.color, price: 0, level: 1, trophy: 'gory', design: 4 },
   { id: 'j-sylwester', slot: 'jersey', name: 'Sylwestrowa', color: 0x16265c, price: 0, level: 1, trophy: 'sylwester', design: 5, from: 'za jazdę sylwestrową' },
+  { id: 'j-morze', slot: 'jersey', name: 'Marynarska', color: 0x1d3f7a, price: 0, level: 1, trophy: 'morze', design: 0, from: 'za wyprawę drużyny nad morze' },
   { id: 'j-pory', slot: 'jersey', name: 'Czterech pór roku', color: 0x7a2352, price: 0, level: 1, months: 6 },
   { id: 'j-rok', slot: 'jersey', name: 'Całoroczna', color: 0xf5f3ea, price: 0, level: 1, months: 12, design: 5 },
   { id: 'r-czarny', slot: 'bike', name: 'Węgiel', color: 0x2a2d30, price: 0, level: 1 },
