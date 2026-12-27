@@ -182,7 +182,8 @@ tr.up td:first-child { box-shadow: inset .3rem 0 var(--green); } tr.down td:firs
 .postcard b { font: 700 1.35rem/1.05 var(--head); padding: 0 .3rem; }
 .postcard small { color: var(--ink-2); font-size: .98rem; padding: 0 .3rem; }
 .postcard.none { background: none; box-shadow: inset 0 0 0 .1rem var(--line); color: var(--ink-2); } .postcard.none svg { width: 3rem; height: 3rem; opacity: .3; }
-.dialog .postcard { box-shadow: none; padding: 0; } .dialog .postcard .pic { width: min(34rem, 80vw); }
+.historie { display: grid; gap: .5rem; max-width: 34rem; margin-top: .9rem; } .historie b { font: 700 1.25rem/1.1 var(--head); } .historie p { margin: 0; } .historie small { color: var(--ink-2); font-size: 1rem; }
+.dialog .postcard { box-shadow: none; padding: 0; } .dialog .postcard .pic { width: min(34rem, 80vw, max(15rem, 58vh)); }
 .fotki { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 1.2rem; margin-top: .7rem; max-width: 78rem; }
 .fotka { display: grid; gap: .1rem; align-content: start; text-align: left; background: #fff; padding: .6rem .6rem .8rem; border-radius: .2rem; box-shadow: 0 .1rem .5rem rgba(20, 33, 29, .22); } .fotka img { width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; display: block; margin-bottom: .45rem; background: var(--field); } .fotka b { font: 700 1.3rem/1.1 var(--head); padding: 0 .3rem; } .fotka small { color: var(--ink-2); font-size: .98rem; padding: 0 .3rem; }
 .dialog.foto { padding: 1.2rem; } .dialog.foto > div { max-width: min(76rem, 96vw); padding: .8rem .8rem 1.2rem; gap: .9rem; } .kadr { position: relative; display: grid; place-items: center; } .kadr img { max-width: 100%; max-height: 72dvh; width: auto; height: auto; display: block; }
@@ -401,6 +402,8 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 .pack { grid-area: side; padding: .85rem 1.2rem .95rem; }
 .pack .head { display: grid; grid-template-columns: auto 1fr; gap: .9rem; align-items: center; } .pack .head b { font: 700 3.1rem/.9 var(--head); color: var(--yellow); } .pack h2 { font-size: 1.35rem; } .pack span, .pack p { font-size: max(1rem, 12px); color: #c9d4cf; }
 .pack .meter { background: rgba(255, 255, 255, .2); height: .7rem; margin: .65rem 0 .35rem; } .pack .meter i { background: var(--yellow); }
+.przygody h3.rola { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; font: 700 1.3rem/1.1 var(--head); margin: 1.1rem 0 .5rem; } .przygody h3.rola svg { width: 1.5rem; height: 1.5rem; } .przygody h3.rola small { font: 400 1rem/1.3 var(--body, inherit); }
+.pogon .head b { white-space: nowrap; min-width: 2.2em; }
 .pack .say { color: #fff; font-weight: 600; font-size: 1.1rem; } .pack .say.uwaga { color: var(--yellow); }
 .goal { grid-area: goal; justify-self: center; width: min(31rem, 100%); padding: .85rem 1.3rem 1rem; }
 .wybor { grid-area: goal; justify-self: center; width: min(38.5rem, 100%); display: grid; gap: .5rem; } .drogi { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
