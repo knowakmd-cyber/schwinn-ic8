@@ -13,7 +13,7 @@
 /* Wszystko w rem, a rem zależy od ekranu: układ wygląda tak samo na tablecie i na laptopie. */
 html { font-size: clamp(12px, min(1.38vw, 2.08vh), 30px); }
 body { margin: 0; height: 100dvh; overflow: hidden; background: var(--ink); color: var(--ink); font: 500 1.05rem/1.4 var(--body); -webkit-tap-highlight-color: transparent; user-select: none; overscroll-behavior: none; }
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 ol, ul { list-style: none; }
 h1, h2, h3 { font-family: var(--head); font-weight: 700; line-height: 1.02; text-wrap: balance; }
@@ -67,6 +67,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .board.today h2 { font-size: 3rem; }
 .board.today small { color: #3a3208; font-size: 1.12rem; }
 .board.today .time { font-size: 2.3rem; }
+.post:has(> .board:nth-child(6)) { gap: .62rem; } .post:has(> .board:nth-child(6)) .board { padding-block: .6rem .65rem; } .post:has(> .board:nth-child(6)) .today { padding-block: 1rem 1.05rem; } /* szósta tabliczka w sezonie mieści się bez przewijania */
 .links { display: flex; gap: .7rem; margin-top: .3rem; position: relative; }
 .links .btn { flex: 1 1 auto; padding-inline: .5rem; background: var(--ink); color: #fff; }
 .aside { align-self: end; justify-self: end; width: 25rem; display: grid; gap: .8rem; }
@@ -85,6 +86,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .task .meter { grid-column: 1 / -1; }
 .task em { font-style: normal; color: var(--ink-2); font-weight: 500; }
 .task.done { color: var(--green); }
+.miesiac { display: grid; grid-template-columns: 1.7rem 1fr auto; gap: .15rem .8rem; align-items: center; width: 100%; text-align: left; margin-top: .9rem; padding-top: .8rem; border-top: .1rem solid var(--field); } .miesiac svg { width: 1.7rem; height: 1.7rem; color: var(--blue); } .miesiac b { display: block; font-size: 1.05rem; font-weight: 600; } .miesiac small { display: block; font-size: 1rem; line-height: 1.2; color: var(--ink-2); } .miesiac em { font-style: normal; font-size: 1.05rem; color: var(--ink-2); white-space: nowrap; } .miesiac .meter { grid-column: 1 / -1; margin-top: .3rem; } .miesiac.done b, .miesiac.done em { color: var(--green); }
 .meter { height: .5rem; background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--ink); transform-origin: left; }
 .meter.xp i { background: var(--yellow); } .meter.ok i { background: var(--green); }
@@ -277,7 +279,9 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .gora .znaczek { position: absolute; left: 0; top: .7rem; background: var(--yellow); color: var(--ink); font-weight: 600; font-size: .95rem; padding: .2rem .7rem; border-radius: 0 .25rem .25rem 0; } .gora .medal { position: absolute; right: .7rem; top: .6rem; width: 2.5rem; margin: 0; }
 svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; background: linear-gradient(#cfe3ee, #eef3f0); border-radius: .35rem .35rem 0 0; } .podjazd .kilometry { display: flex; background: var(--ink); border-radius: 0 0 .35rem .35rem; } .podjazd .kilometry span { flex: 1; text-align: center; color: #fff; font-size: .95rem; padding: .3rem 0; font-variant-numeric: tabular-nums; }
 .podjazd dl { display: flex; flex-wrap: wrap; gap: .6rem 2.2rem; margin: 1.2rem 0; } .podjazd dl > div { display: flex; flex-direction: column-reverse; } .podjazd dd { font: 700 2.1rem/1 var(--head); margin: 0; } .podjazd dt { color: var(--ink-2); } .podjazd .btns { display: flex; flex-wrap: wrap; gap: .8rem; margin: 1.2rem 0; } .podjazd p { margin: 0 0 .8rem; } .podjazd .zrodlo { font-size: .95rem; color: var(--ink-2); }
-.item .swatch.grochy { background: radial-gradient(circle, #d7263d 34%, transparent 38%) 0 0 / 1.3rem 1.3rem, radial-gradient(circle, #d7263d 34%, transparent 38%) .65rem .65rem / 1.3rem 1.3rem, var(--c); }
+.wyzwanie-teraz { display: grid; grid-template-columns: 6rem 1fr; gap: 1.2rem; align-items: start; } .wyzwanie-teraz > svg { width: 6rem; height: 6rem; } .wyzwanie-teraz .meter { margin: .8rem 0; } .row.wyzwanie { grid-template-columns: 2rem 1fr auto; } .row.wyzwanie svg { width: 1.8rem; height: 1.8rem; color: var(--blue); } .row.wyzwanie.done svg { color: var(--green); } .lupy { margin-top: .9rem; } .lupy .brak .swatch { opacity: .45; }
+.sylwester h2 { display: flex; align-items: center; gap: .7rem; } .sylwester h2 svg { width: 2rem; height: 2rem; color: var(--red); } .sylwester .cardline svg, .sylwester .grupka svg { color: var(--red); }
+.item .swatch.grochy { background: radial-gradient(circle, var(--k, #d7263d) 34%, transparent 38%) 0 0 / 1.3rem 1.3rem, radial-gradient(circle, var(--k, #d7263d) 34%, transparent 38%) .65rem .65rem / 1.3rem 1.3rem, var(--c); }
 .koszulka { width: 2.6rem; height: 2.6rem; flex: none; } .koszulki { display: flex; gap: .3rem; }
 .wyscig { display: grid; grid-template-columns: auto 1fr auto; gap: 1.3rem; align-items: center; width: 100%; text-align: left; background: var(--field); border-radius: .35rem; padding: 1.1rem 1.3rem; } .wyscig b { display: block; font: 700 1.6rem/1.1 var(--head); } .wyscig small { font-size: 1.05rem; color: var(--ink-2); } .wyscig .big { font: 700 1.9rem/1 var(--head); }
 .row.koszulkowy { grid-template-columns: auto 1fr; } .przyszly { opacity: .62; } .klasyfikacja td { vertical-align: middle; } .klasyfikacja .koszulka { width: 1.7rem; height: 1.7rem; margin: -.3rem 0 -.3rem .5rem; vertical-align: middle; } .final { background: var(--field); border-radius: .35rem; padding: 1.2rem 1.4rem; } .final .koszulka { width: 4.5rem; height: 4.5rem; } .win > .koszulka { width: 3.6rem; height: 3.6rem; }
