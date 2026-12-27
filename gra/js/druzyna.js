@@ -2,7 +2,7 @@
 // Kilometry liczą się z jazd zapisanych w profilach. Wyprawę pamięta profil każdej osoby, a obowiązuje najnowsza,
 // więc drużyna działa też po połączeniu urządzeń przez serwer i nie potrzebuje osobnego zapisu.
 
-import { dayKey, rng } from './util.js';
+import { dayKey } from './util.js';
 
 const WIND = 1.15; // o tyle dłuższa jest zwykle droga od linii prostej między miastami
 const flat = ([, a, b], [, c, d]) => { const r = Math.PI / 180, h = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
@@ -71,8 +71,3 @@ export class Trek {
   }
 }
 
-/** Zmyśleni domownicy z demo. Jeżdżą od początku wyprawy co kilka dni. */
-export function demoCrew(p, now = Date.now()) {
-  const since = p.team?.since ?? now;
-  return [['ania', 'Ania', 2.6], ['tomek', 'Tomek', 3.7]].map(([id, name, every]) => { const r = rng(id.length * 977 + every * 10), rides = []; for (let t = since + every * 40e6; t < now; t += every * 86.4e6 * r.range(0.8, 1.2)) rides.push({ id: Math.round(t), km: r.range(9, 17) }); return { id, name, p: { rides, team: null } }; });
-}

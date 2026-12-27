@@ -5,7 +5,7 @@ import { Strap, radioTrouble } from './opaska.js';
 import { Stage } from './stage.js';
 import { Hud } from './hud.js';
 import { Ride } from './ride.js';
-import { DemoRider, demoProfile } from './demo.js';
+import { DemoRider, demoCrew, demoProfile, withTimes } from './demo.js';
 import { audio } from './audio.js';
 import { Route, getRoute } from './route.js';
 import { climbById, climbSpec, reached } from './gory.js';
@@ -15,7 +15,8 @@ import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
 import { nightRide, nightSpec } from './sezon.js';
 import { chaseTitle } from './pogon.js';
 import { tale } from './ciekawostki.js';
-import { Trek, claim, demoCrew, join, noteRide, teamState } from './druzyna.js';
+import { Trek, claim, join, noteRide, teamState } from './druzyna.js';
+import { noteRank } from './ranking.js';
 import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
@@ -42,7 +43,7 @@ const OFF = { state: 'off', text: 'Połącz rower' };
 /** Zapis na serwerze. Dane z innych urządzeń wchodzą do gry tylko na spokojnych ekranach, nigdy w czasie jazdy. */
 const cloud = new Cloud({
   store, live: () => { const p = app.demo ? app.real : app.p; return p ? { id: P.current(), p } : null; },
-  free: () => !app.ride && !app.demo && !topWindow() && ['home', 'people', 'settings', 'welcome', 'cloud'].includes(app.screen), swap: x => app.swap(x),
+  free: () => !app.ride && !app.demo && !topWindow() && ['home', 'people', 'settings', 'welcome', 'cloud', 'ranking'].includes(app.screen), swap: x => app.swap(x),
 });
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
@@ -75,7 +76,7 @@ const app = {
     if (mine) { this.p = kind === 'gone' ? null : P.load(id); this.last = null; S.forget(); if (this.p) this.applySettings(); }
     else if (this.p) this.p.opor = P.brake() ?? this.p.opor; // kalibracja jest wspólna dla wszystkich osób
     if (this.screen === 'cloud') return;
-    if (!this.p) { this.from = null; this.back(); } else if (mine || this.screen === 'people') this.show(this.screen);
+    if (!this.p) { this.from = null; this.back(); } else if (mine || ['people', 'ranking'].includes(this.screen)) this.show(this.screen);
   },
   /** Link do zapisu na serwerze. Gra nigdy nie łączy się sama, bo adres w linku mógł podać ktoś obcy. */
   invite() {
@@ -111,6 +112,8 @@ const app = {
   },
   /** Drużyna domowa: wszystkie osoby z tego urządzenia, a w demo dwoje zmyślonych domowników. */
   crew() { return this.demo ? [{ id: 'demo', name: this.p.name, p: this.p, me: true }, ...demoCrew(this.p)] : P.people().map((x, i) => { const me = x.id === P.current(); return { id: x.id, p: me ? this.p : x.p, name: P.nameOf(x.p, i), me }; }); },
+  /** Osoby do rankingu. Z listy profili można go otworzyć, zanim ktokolwiek został wybrany. */
+  field() { return this.demo ? withTimes(this.crew(), this.p) : this.p ? this.crew() : P.people().map((x, i) => ({ id: x.id, p: x.p, name: P.nameOf(x.p, i), me: false })); },
   /** Nagroda za wyprawę, którą drużyna skończyła pod nieobecność tej osoby. */
   teamNews() {
     const crew = this.crew(), late = join(this.p, crew), got = claim(this.p, crew); if (late || got.length) this.save(); if (!got.length) return;
@@ -123,7 +126,7 @@ const app = {
       // Błąd w ocenie nie może zabrać jazdy.
       try { debrief(this.p, ride, out, xp, now, this.others()); } catch (e) { console.error(e); out.coach = null; }
     });
-    try { const crew = this.crew(); done.team = noteRide(this.p, done.ride, crew); done.trips = claim(this.p, crew); } catch (e) { console.error(e); }
+    try { const crew = this.crew(); done.team = noteRide(this.p, done.ride, crew); done.trips = claim(this.p, crew); done.rank = noteRank(this.demo ? withTimes(crew, this.p) : crew, done.ride, now); } catch (e) { console.error(e); }
     return done;
   },
   /** Pozostałe osoby z tego urządzenia. Demo nie ma z nimi nic wspólnego. */
@@ -162,7 +165,8 @@ const app = {
     if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
-    if (name !== 'workout' && name !== 'climb') this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
+    const deep = ['workout', 'climb'].includes(name) || (['route', 'adventures'].includes(name) && ['ranking', name].includes(this.screen)); // z rankingu na trasę i z powrotem do rankingu
+    if (!deep) this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
     this.screen = name; this.args = args; this.track();
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;

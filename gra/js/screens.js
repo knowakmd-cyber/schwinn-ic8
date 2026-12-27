@@ -26,6 +26,7 @@ import { LEGS, RANKS } from './etapy.js';
 import { cloudState, savedLine } from './zapis.js';
 import { FIRST, MONTHS, MONTH_PRIZE, challenge, daysLeft, monthOf, monthsDone, newYear } from './sezon.js';
 export { adventures, climb, tour } from './przygody.js';
+export { ranking } from './tabela.js';
 export { resistance } from './kalibracja.js';
 export { powtorka } from './powtorka.js';
 export { watch } from './zegarek.js';
@@ -55,7 +56,7 @@ export function dialog(title, body, buttons, cancel = null) {
 }
 
 // ---------- osoby ----------
-const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
+export const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
 /** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
 export function people(app, { cut = false } = {}) {
   const now = new Date(), all = P.people(), me = app.demo ? 'demo' : app.p && P.current(), demo = app.demo ? app.p : P.loadDemo() ?? P.newProfile({ jersey: 'j-fiolet' });
@@ -70,7 +71,7 @@ export function people(app, { cut = false } = {}) {
         h('div.cards', all.map((x, i) => h('button.person', { onclick: () => ask([x], `Usunąć profil: ${P.nameOf(x.p, i)}?`) }, face(x.p), h('span', h('h2', P.nameOf(x.p, i)), h('small', `Poziom ${P.levelOf(x.p.xp).level}, ${num(x.p.totals.km)} km, ${last(x.p)}`), h('small.usun', 'Dotknij, żeby usunąć'))))),
         all.length > 1 ? h('div.actions', h('button.btn.warn', { onclick: () => ask(all, 'Usunąć wszystkie profile?') }, 'Usuń wszystkie profile')) : null));
   }
-  return h('section.home.crew', top(all.length ? h('button.chip', { onclick: () => app.show('people', { cut: true }) }, 'Usuń profile') : null, me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
+  return h('section.home.crew', top(all.length > 1 && !app.demo ? h('button.chip', { onclick: () => app.show('ranking') }, icon('podium'), 'Ranking') : null, all.length ? h('button.chip', { onclick: () => app.show('people', { cut: true }) }, 'Usuń profile') : null, me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
     h('div.crewbox', h('h1', 'Kto dziś jedzie?'),
       h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p)), P.watch(false, id) ? h('small.watch', icon('zegar'), 'Zegarek Garmin') : null))),
         h(`button.person.demo${app.demo ? '.me' : ''}`, { onclick: () => app.startDemo() }, face(demo), h('span', h('h2', 'Demo'), h('small', 'Rower jedzie sam, a wszystko jest otwarte'), h('small', 'Do prób, nie zmienia niczyich statystyk'))),
@@ -128,7 +129,7 @@ export function home(app) {
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Prawdziwy Biskupin, góry, morze albo Paryż i Tokio', '', () => app.show('route')),
       board('', icon('grupa'), 'Przygody', teaser(p, now, app.crew()), '', () => app.show('adventures')),
-      h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'), app.demo ? null : h('button.btn', { onclick: () => app.startDemo(), 'aria-label': 'Demo: rower jedzie sam' }, 'Demo'))),
+      h('div.links', h('button.btn', { onclick: () => app.show('trainer') }, 'Trener'), h('button.btn', { onclick: () => app.show('training') }, 'Treningi'), h('button.btn', { onclick: () => app.show('progress') }, 'Postęp'), h('button.btn', { onclick: () => app.show('ranking') }, 'Ranking'), h('button.btn', { onclick: () => app.show('garage') }, 'Garaż'), app.demo ? null : h('button.btn', { onclick: () => app.startDemo(), 'aria-label': 'Demo: rower jedzie sam' }, 'Demo'))),
     h('aside.aside',
       coachPlate(app),
       shapePlate(app, body, fresh),
@@ -510,6 +511,11 @@ export function summary(app, out, { recovered = false } = {}) {
   if (out.team) {
     const { trip, km, passed, next } = out.team;
     win(pin('grupa', out.team.done ? 6 : passed.length ? 4 : 2), out.team.done ? `Drużyna u celu: ${trip.points.at(-1)[0]}!` : passed.length ? `Drużyna dojechała: ${passed.at(-1)}` : `Drużyna domowa: +${num(km, 1)} km`, next ? `${passed.length ? `Twoje ${num(km, 1)} km. ` : ''}${next.goal ? 'Cel' : 'Następny przystanek'}: ${next.name}, jeszcze ${num(Math.ceil(next.left))} km` : `Razem ${num(trip.km)} km. Nową wyprawę wybierzesz w Przygodach`);
+  }
+  if (out.rank) {
+    const { place, was, ahead, next, route: r } = out.rank;
+    win(pin('podium', place === 1 ? 6 : place === 2 ? 4 : 2), `Ranking tygodnia: ${place}. miejsce`, `${was && was > place ? `Awans z ${was}. miejsca. ` : ''}${ahead ? `Przed Tobą: ${ahead.name}, różnica ${num(ahead.gap)} pkt` : next.idle ? 'W tym tygodniu nikt inny jeszcze nie jechał' : next.gap ? `Za Tobą: ${next.name}, różnica ${num(next.gap)} pkt` : `Remis: ${next.name}`}`);
+    if (r) win(pin('zegar', r.place === 1 ? 5 : 2), r.place === 1 ? 'Najszybszy czas ze wszystkich osób' : `Na tej trasie: ${r.place}. czas z ${r.of}`, r.gap ? `${r.first.name}: ${clock(r.first.time)}, różnica ${clock(Math.abs(r.gap))}` : `Tyle samo co ${r.first.name}`);
   }
   for (const q of out.trips ?? []) win(pin('moneta', 5), `Nagroda za wyprawę: ${count(q.coins, 'dukat', 'dukaty', 'dukatów')}`, `${q.trip.name}, w tym Twoje ${num(q.km)} km${q.shirt ? '. W garażu czeka marynarska koszulka' : ''}`);
   if (result.beaten) win(pin('duch', result.beaten > 2 ? 5 : 3), `Pokonane duchy: ${result.beaten}`, 'Na sprintach i podjazdach tej trasy');

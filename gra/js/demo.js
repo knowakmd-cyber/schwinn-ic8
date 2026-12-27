@@ -2,7 +2,11 @@
 // ale reaguje na trasę i zadania, żeby demo pokazywało prawdziwą rozgrywkę.
 
 import { clamp, dayKey, noise2, rng, shiftWeek, weekKey } from './util.js';
-import { awardBadges, newProfile } from './profile.js';
+import { awardBadges, bodyOf, newProfile } from './profile.js';
+import { getRoute, specFromKey } from './route.js';
+import { PLACES, placeSpec } from './miejsca.js';
+import { climbSpec } from './gory.js';
+import { estimateTime } from './physics.js';
 import { enough } from './gotowosc.js';
 import { typical } from './opor.js';
 import { coach } from './trener.js';
@@ -72,6 +76,34 @@ export function demoProfile(now = new Date()) {
   const p = Object.assign(sampleProfile(now), { demo: true, name: 'Demo', xp: 30500, coins: 20000 }); // poziom 14 otwiera wszystkie krainy i cały garaż
   p.owned.push('j-fiolet'); p.kit.jersey = 'j-fiolet'; // własny kolor, żeby od razu było widać, kto jedzie
   return p;
+}
+
+/** Zmyśleni domownicy z demo. Jeżdżą co kilka dni od początku jego historii, każde na swój sposób, więc jest z kim się porównać. */
+const HOUSE = [
+  { id: 'ania', name: 'Ania', every: 2.6, kg: 60, ftp: 162, jersey: 'j-zolta', snap: 0.95, hills: 14, look: { hair: 2, tail: true } },
+  { id: 'tomek', name: 'Tomek', every: 3.7, kg: 88, ftp: 224, jersey: 'j-zielen', snap: 1.25, hills: 8, look: { hair: 0, beard: 1 } },
+];
+export function demoCrew(p, now = Date.now()) {
+  const start = Math.min(Date.parse(`${p.created}T12:00`), p.team?.since ?? now);
+  return HOUSE.map(q => {
+    const r = rng(q.id.length * 977 + q.every * 10), x = newProfile({ name: q.name, kg: q.kg, jersey: q.jersey }); Object.assign(x, { ftp: q.ftp, ftpSource: 'test', created: p.created }); Object.assign(x.look, q.look);
+    for (let t = start + q.every * 40e6; t < now; t += q.every * 86.4e6 * r.range(0.8, 1.2)) {
+      const km = r.range(9, 17), sec = Math.round((km / r.range(23, 28)) * 3600), intensity = r.range(0.7, 0.9), watts = (lo, hi) => Math.round(q.ftp * r.range(lo, hi));
+      x.rides.push({ id: Math.round(t), day: dayKey(new Date(t)), mode: 'wolna', name: 'Przejażdżka', sec, km, up: Math.round(km * q.hills * r.range(0.7, 1.3)), intensity, load: (sec / 36) * intensity ** 2, medals: { sprint: r.int(0, 3) }, complete: true, p5: Math.round(watts(2.1, 2.6) * q.snap), p60: Math.round(watts(1.2, 1.45) * q.snap), p300: watts(0.98, 1.1), p1200: watts(0.8, 0.95) });
+    }
+    return { id: q.id, name: q.name, p: x };
+  });
+}
+/** Czasy domowników do rankingu: prawdziwe ulice, dwa podjazdy i ostatnie trasy użytkownika demo. */
+const paces = new Map();
+export function withTimes(crew, p) {
+  const mine = Object.entries(p.routes).filter(([, r]) => r.best).sort((a, b) => (a[1].last < b[1].last ? 1 : -1)).slice(0, 4).map(([key]) => specFromKey(key));
+  for (const x of crew.filter(q => !q.me)) {
+    const time = (spec, part) => { const r = getRoute(spec), key = `${x.id}/${r.key}`; if (!paces.has(key)) paces.set(key, estimateTime(r, x.p.ftp * part, bodyOf(x.p))); return paces.get(key); }, last = x.p.rides.at(-1)?.day ?? x.p.created;
+    for (const spec of [...Object.keys(PLACES).map(placeSpec), ...mine]) { const r = getRoute(spec); x.p.routes[r.key] = { name: r.name, count: 1, best: time(spec, 0.74), last, day: last }; }
+    for (const id of ['gliczarow', 'rownica']) x.p.climbs[id] = { at: {}, sec: {}, best: { 100: time(climbSpec(id, 100), 0.86) }, done: { 100: 1 } };
+  }
+  return crew;
 }
 
 /** Zmyślona historia: dziesięć tygodni jazdy, żeby wykresy i odznaki miały co pokazać. */
