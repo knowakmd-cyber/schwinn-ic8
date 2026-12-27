@@ -90,7 +90,7 @@ export class Hud {
     this.#wire(ride);
     this.update(0, null, true);
   }
-  close() { document.body.classList.remove('tor', 'rozdroze'); document.documentElement.classList.remove('jazda'); for (const name of ['--pod', '--kom']) document.documentElement.style.removeProperty(name); this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
+  close() { document.body.classList.remove('tor', 'rozdroze'); document.documentElement.classList.remove('jazda'); for (const name of ['--pod', '--kom', '--gora', '--srodek', '--szer']) document.documentElement.style.removeProperty(name); this.watcher?.disconnect(); this.root.hidden = true; this.root.replaceChildren(); for (const t of this.tags) t.hidden = true; this.toasts.replaceChildren(); }
 
   #profile() {
     const { profile } = this.E, { ride } = this;
@@ -120,6 +120,19 @@ export class Hud {
     let low = 0; for (const el of this.root.querySelectorAll(innerHeight > innerWidth ? '.effort, .trip, .goal, .wybor, .board-live, .pack' : '.goal, .wybor')) if (!el.hidden) low = Math.max(low, el.getBoundingClientRect().bottom);
     const under = (name, y) => document.documentElement.style.setProperty(name, y ? `calc(${y.toFixed(0)}px + .8rem)` : '0px');
     under('--pod', low); under('--kom', this.E.link.hidden ? low : this.E.link.getBoundingClientRect().bottom);
+    this.#room();
+  }
+  /** Komunikaty stoją jak najwyżej, ale obok paneli, a nie na nich. Tu wychodzi góra, środek i szerokość wolnego miejsca. */
+  #room() {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = 0.8 * rem, box = s => [...this.root.querySelectorAll(s)].filter(e => !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.height);
+    const low = s => Math.max(0, ...box(s).map(r => r.bottom)), [effort] = box('.effort'), [trip] = box('.trip'), [side] = box('.board-live, .pack'), link = low('.linkbar'); if (!effort) return;
+    let from = effort.left, to = innerWidth - effort.left, top;
+    if (innerWidth > innerHeight) { top = Math.max(link, low('.goal, .wybor')); from = effort.right + gap; to = trip ? trip.left - gap : innerWidth - from; }
+    else {
+      const main = low('.effort, .goal, .wybor'), wide = innerWidth >= 600 && trip && !link; top = Math.max(link, low('.effort, .trip, .goal, .wybor, .board-live, .pack'));
+      if (wide && !side) { top = trip.bottom; from = effort.right + gap; this.most = 1; } else if (wide && side.bottom > main) { top = main; to = side.left - gap; }
+    }
+    const set = (name, v) => document.documentElement.style.setProperty(name, `${v.toFixed(0)}px`); set('--gora', top ? top + gap : effort.top); set('--srodek', (from + to) / 2); set('--szer', to - from);
   }
 
   #wire(ride) {
@@ -225,10 +238,10 @@ export class Hud {
     const flash = h('div.blysk'); this.root.append(flash); setTimeout(() => flash.remove(), 500); this.actions.audio.shutter();
     this.toast(q.auto ? 'Zdjęcie od fotografa' : 'Zdjęcie w albumie', q.title, { art: h('img.mini', { src: q.thumb, alt: '' }), sec: 3.2 });
   }
-  /** Podpowiedź trenerki czeka, aż znikną inne komunikaty, a po kilku sekundach przepada. */
+  /** Podpowiedź trenerki czeka, aż znikną inne komunikaty (a na telefonie w poziomie także wybór drogi), a po kilku sekundach przepada. */
   coach(tip, tries = 9, ride = this.ride) {
     if (this.ride !== ride || this.root.hidden || ride.phase === 'meta') return;
-    if (this.toasts.children.length) { if (tries) setTimeout(() => this.coach(tip, tries - 1, ride), 900); return; }
+    if (this.toasts.children.length || (innerHeight <= 500 && !this.E.fork.hidden)) { if (tries) setTimeout(() => this.coach(tip, tries - 1, ride), 900); return; }
     const t = h('div.toast.halina', figure({ mood: tip.mood, part: 'glowa' }), h('div', tip.text)), sec = 3.5 + tip.text.length / 22;
     t.firstChild.classList.add('gada-chwile');
     this.toasts.append(t); this.actions.audio.say(tip.text); tip.told?.();
