@@ -12,6 +12,8 @@ import { Salon } from './salon.js';
 import { Trail } from './smuga.js';
 import { CourseView } from './przeszkody.js';
 import { cropOf } from './zdjecia.js';
+import { LookAround } from './kamera.js';
+import { salvo } from './sezon.js';
 
 export const CAMERAS = ['Za plecami', 'Blisko', 'Z boku', 'Z lotu ptaka', 'Przed Tobą'];
 const VIEWS = [
@@ -48,7 +50,7 @@ export class Stage {
     scene.add(this.hare, this.coins);
     this.zoo = new Zoo(this.world);
     this.#makeConfetti();
-    this.view = 0;
+    this.view = 0; this.look = new LookAround();
     this.time = 0;
     this.anim = new Map();
     this.eye = new THREE.Vector3(); this.aim = new THREE.Vector3(); this.shake = 0; this.spin = 0;
@@ -176,7 +178,7 @@ export class Stage {
     this.ghostPack.update(g && Math.abs(g.s - me.s) < 420 && ride.phase !== 'meta' ? [this.#pose(g, dt)] : []);
     this.#hareAndCoins(ride, dt);
     if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time, this.world); else this.course?.hide();
-    this.#moveCamera(me, mine, dt);
+    this.#moveCamera(me, mine, dt); this.world.salvo = salvo(ride);
     this.world.update(this.camera, mine, this.time, me.s);
     this.zoo.update(dt, me, ride.riders, this.camera);
     this.#radar(ride);
@@ -219,7 +221,7 @@ export class Stage {
     const v = VIEWS[this.view], cam = this.camera, route = this.route;
     // Kamera jedzie po tej samej drodze, więc nie wchodzi w zbocze na zakrętach.
     const b = route.at(me.s - Math.max(v.back, -20)), f = route.at(me.s + v.look);
-    const lane = pose.x === undefined ? 0 : me.axis, side = v.side + lane * 0.75;
+    const lane = pose.x === undefined ? 0 : me.axis, side = v.side + lane * 0.75, { yaw, tilt } = this.look, away = smooth(0, 0.8, Math.abs(yaw));
     P.set(b.x - Math.sin(b.heading) * side, Math.max(b.y, pose.y - 0.4) + v.up, b.z + Math.cos(b.heading) * side);
     S.set(f.x - Math.sin(f.heading) * lane * 0.5, lerp(f.y, pose.y, 0.35) + v.lookUp, f.z + Math.cos(f.heading) * lane * 0.5);
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 7);
@@ -228,15 +230,31 @@ export class Stage {
     this.eye.lerp(P, k); this.aim.lerp(S, k);
     this.lastX = pose.x; this.lastY = pose.y; this.lastZ = pose.z; this.fresh = false;
     cam.position.copy(this.eye);
-    const g = this.world.ground(cam.position.x, cam.position.z, me.s - v.back, GROUND);
-    cam.position.y = Math.max(cam.position.y, g.y + 1);
     cam.lookAt(this.view === 2 || this.view === 4 ? this.aim : this.#keep(pose));
-    if (!this.calm && this.view < 2) this.#glance(me.s);
+    if (!this.calm && this.view < 2 && away < 1) this.#glance(me.s, 1 - away);
+    const at = yaw ? this.#orbit(me.s, lane, side, yaw, away, b) : me.s - v.back;
+    if (tilt) cam.rotateX(tilt);
+    const g = this.world.ground(cam.position.x, cam.position.z, at, GROUND);
+    cam.position.y = Math.max(cam.position.y, g.y + 1);
     cam.rotateZ(-pose.lean * 0.16);
     const rough = this.calm ? 0 : ({ bruk: 0.012, szuter: 0.007, snieg: 0.003 }[me.rough] ?? 0) * Math.min(1, me.v / 8);
     if (rough) { const t = this.time; cam.position.y += (Math.sin(t * 71) + 0.6 * Math.sin(t * 113)) * rough; cam.rotateZ(Math.sin(t * 83) * rough * 0.14); }
     const fov = Math.max(v.fov, wide(cam.aspect)) + clamp((me.v - 6) * 0.75, 0, 9);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 1.5); cam.updateProjectionMatrix(); }
+  }
+  /**
+   * Palec obrócił kamerę o yaw. Krąży wokół kolarza, ale nie zjeżdża z jezdni, więc nie wchodzi w latarnie, drzewa ani domy.
+   * away: 0, gdy patrzy prawie prosto, i 1, gdy już wyraźnie w bok. Zwraca miejsce kamery wzdłuż trasy.
+   */
+  #orbit(s, lane, side, yaw, away, from) {
+    const cam = this.camera, { back } = VIEWS[this.view], { route, eye } = this, c = Math.cos(yaw), q = Math.sin(yaw), off = side - lane;
+    const wide = Math.max(3.5, Math.abs(lane) + 1.6, Math.abs(side) * (1 - away)), w = clamp(lane - back * q + off * c, -wide, wide);
+    // Trochę do tyłu, żeby kolarz nie zasłaniał tego, na co patrzysz, ale nie tak daleko, żeby uciekł z kadru.
+    const at = s - back * c - off * q - Math.min(1.5, 0.5 * Math.abs(w - lane)) * Math.abs(q) * Math.min(1, cam.aspect);
+    const x = eye.x - (from.x - Math.sin(from.heading) * side), z = eye.z - (from.z + Math.cos(from.heading) * side), y = eye.y - from.y, p = route.at(at, ORBIT);
+    cam.position.set(p.x - Math.sin(p.heading) * w + x * (1 - away), p.y + y, p.z + Math.cos(p.heading) * w + z * (1 - away));
+    cam.quaternion.premultiply(Q.setFromAxisAngle(UP, -yaw));
+    return at;
   }
   /** Punkt, na który patrzy kamera. Na ostrym skrzyżowaniu spojrzenie zostaje przy kolarzu, żeby nie uciekł za brzeg ekranu. */
   #keep(pose) {
@@ -244,15 +262,15 @@ export class Stage {
     const turn = Math.sign(off) * (free + (most - free) * Math.tanh((e - free) / (most - free))) - off, c = Math.cos(turn), s = Math.sin(turn); return S.set(eye.x + ax * c - az * s, aim.y, eye.z + ax * s + az * c);
   }
   /** Łagodne spojrzenie w stronę zabytku, tym wyżej, im jest wyższy. */
-  #glance(s) {
+  #glance(s, share) {
     for (const q of this.route.sights) {
       const left = q.s - s; if (!q.tall || left > 170 || left < 4) continue;
       this.camera.updateMatrixWorld();
-      const k = smooth(170, 95, left) * smooth(4, 34, left), p = this.camera.worldToLocal(P.set(q.x, q.y, q.z)), dist = Math.hypot(p.x, p.z);
+      const k = smooth(170, 95, left) * smooth(4, 34, left) * share, p = this.camera.worldToLocal(P.set(q.x, q.y, q.z)), dist = Math.hypot(p.x, p.z);
       this.camera.rotateY(-clamp(Math.atan2(p.x, -p.z) * 0.36, -0.2, 0.2) * k); this.camera.rotateX(clamp(Math.atan(q.tall / dist) * 0.3, 0, 0.2) * k);
     }
   }
-  nextCamera() { this.view = (this.view + 1) % VIEWS.length; return CAMERAS[this.view]; }
+  nextCamera() { this.look.reset(); this.view = (this.view + 1) % VIEWS.length; return CAMERAS[this.view]; }
 
   whole = true; // czy w tej klatce są wszyscy kolarze
 
@@ -274,7 +292,7 @@ export class Stage {
     cam.lookAt(pose.x, pose.y + (innerWidth > innerHeight ? -0.35 : 1.1), pose.z);
     cam.rotateY(innerWidth > innerHeight ? 0.3 : 0);
     if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
-    this.world.update(cam, pose, this.time, rider.s);
+    this.world.salvo = 0; this.world.update(cam, pose, this.time, rider.s);
     this.zoo.update(dt, rider, [rider], cam);
   }
 
@@ -354,5 +372,5 @@ export class Stage {
   }
 }
 const BIKES = [0x2a2d30, 0xc8202f, 0x12b5a6, 0xf2f2ee, 0xffb800, 0x3a4fb5, 0x7d4be0];
-const M = new THREE.Matrix4(), P = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), Q3 = new THREE.Vector3(), GROUND = {};
+const M = new THREE.Matrix4(), P = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), Q3 = new THREE.Vector3(), GROUND = {}, ORBIT = {};
 export { shared };

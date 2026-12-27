@@ -12,6 +12,7 @@ import { climbById, climbSpec, reached } from './gory.js';
 import { pacers } from './duchy.js';
 import { levelById } from './tor.js';
 import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
+import { nightRide, nightSpec } from './sezon.js';
 import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
@@ -382,6 +383,7 @@ const app = {
       spec = P.courseSpec(p, cfg.course); opts.course = { level: cfg.course, seed: p.tor.week, auto: Boolean(this.demo) };
       extra.title = `Tor z przeszkodami, ${levelById(cfg.course).name.toLowerCase()}`;
     }
+    if (cfg.night) { const fest = nightRide(p); spec = nightSpec(cfg.night); extra.title = 'Jazda sylwestrowa'; if (fest) opts.fest = extra.fest = fest; }
     if (spec.kind === 'rozjazdy') { opts.forks = { auto: Boolean(this.demo) }; extra.title = 'Droga z rozjazdami'; }
     if (this.demo) this.demo.ftp = p.ftp;
     this.fullscreen(false);
@@ -404,7 +406,8 @@ const app = {
     if (p.settings.photos && cfg.mode !== 'test') { const lens = this.lens = new Photographer(ride, (how, info) => this.snap(how, info)); photos.list(this.album()).then(list => { for (const q of list) if (q.key) lens.known.add(q.key); }).catch(() => {}); }
     ride.on('droga', s0 => this.stage.reroute(s0));
     let saves = 0;
-    ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); });
+    ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); this.hintLook(); });
+    this.stage.look.reset();
     ride.on('meta', result => this.finish(result));
     this.hud.open(ride, { demo: this.demo, album: p.postcards, knob: Resistance.from(p.opor?.points) });
     $('screen').replaceChildren(); this.screen = 'ride'; this.covered = this.inner = false; this.onInput = null;
@@ -415,6 +418,12 @@ const app = {
     await pause(120);
     veil(false);
   },
+  /** Raz na urządzenie, w spokojnej chwili: że można się rozejrzeć. Kto sam to odkryje, nie dostanie podpowiedzi. */
+  hintLook() {
+    if (localStorage.getItem(LOOKED) || this.ride?.course || this.ride?.active || this.ride?.segment || $('toasts').children.length) return;
+    this.lookedAround(); this.hud.toast('Rozejrzyj się', 'Przeciągnij palcem po ekranie, a kamera się obróci', { art: icon('kamera'), sec: 5 });
+  },
+  lookedAround() { if (localStorage.getItem(LOOKED)) return; try { localStorage.setItem(LOOKED, '1'); } catch { /* bez pamięci podpowiedź wróci przy następnej jeździe */ } },
   // ---------- zdjęcia ----------
   /** Czyj album jest otwarty. W demo zdjęcia zostają tylko w pamięci gry. */
   album() { return this.demo ? null : P.current(); },
@@ -461,7 +470,7 @@ const app = {
     const { ride } = this, quick = result.reason === 'przerwana';
     // Na mecie jest chwila fajerwerków. Gdyby ktoś wtedy zamknął grę, wynik już czeka zapisany.
     if (!this.demo) P.keepPending({ ...result, ...this.extra });
-    if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(5200); }
+    if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(result.fest ?? this.extra.fest ? 11000 : 5200); }
     if (this.ride !== ride) return;
     const { samples } = result, out = this.close({ ...result, ...this.extra }); out.shots = this.shots;
     if (!this.demo) { this.save(); P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
@@ -551,7 +560,7 @@ const app = {
   },
 };
 globalThis.szprycha = app;
-const LOADED = app.day;
+const LOADED = app.day, LOOKED = 'szprycha.rozgladanie';
 
 function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type })), a = h('a', { href: url, download: name });
@@ -574,6 +583,7 @@ function frame(now) {
     // Po przycięciu obrazu fizyka nadrabia w krótkich krokach.
     if (!app.held) for (let left = dt * pace; left > 1e-4 && app.ride; left -= 0.05) ride.step(Math.min(left, 0.05));
     if (!app.ride) return;
+    stage.look.step(dt);
     const tip = app.held ? null : app.guide.tick(Math.min(dt, 0.5) * pace);
     if (tip) app.hud.coach(tip);
     stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt * pace, 0.1));
@@ -598,6 +608,7 @@ function begin() {
     effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
     pace: () => { const d = app.demo; d.pace = d.pace >= 4 ? 1 : d.pace * 2; app.hud.toast(`Czas ×${d.pace}`, d.pace > 1 ? 'Jazda płynie szybciej' : 'Zwykłe tempo', { sec: 1.6 }); return d.pace; },
   });
+  app.stage.world.fireworks.bang = (far, kind) => { if (!app.held) audio.boom(far, kind === 'wierzba' || kind === 'dwie'); };
   bike.addEventListener('status', e => { app.bikeLink = e.detail; if (!app.demo) app.setLink(e.detail); });
   // Opaska połączona z tabletem ma pierwszeństwo przed tętnem, które podaje rower.
   bike.addEventListener('data', e => { if (!app.demo) app.feed(strap.rate ? { ...e.detail, heartRate: strap.rate } : e.detail); });
@@ -621,6 +632,8 @@ function begin() {
   addEventListener('hashchange', () => app.invite());
   addEventListener('online', () => cloud.sync());
   document.addEventListener('visibilitychange', () => { if (document.hidden) { app.keep(); audio.hush(true); if (cloud.waiting) cloud.sync(false); } else app.wake(); });
+  // Na torze z przeszkodami dotyk zmienia pas, więc tam kamera się nie obraca.
+  app.stage.look.bind($('scene'), () => Boolean(app.ride && !app.ride.course && !topWindow()), () => app.lookedAround());
   addEventListener('pointerdown', () => { app.movedAt = Date.now(); audio.unlock(); });
   setInterval(() => app.tick(), 5000);
   addEventListener('keydown', e => {

@@ -10,6 +10,7 @@ import { Group } from './grupa.js';
 import { Course } from './tor.js';
 import { Crossroads } from './rozjazdy.js';
 import { PRIZE, Pacer, STEP } from './duchy.js';
+import { Midnight } from './sezon.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
 const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
@@ -50,9 +51,11 @@ export class Ride {
    * gates: czy liczyć kolejność całej stawki na bramach ('final' podwaja punkty), general: { id: sekundy } w klasyfikacji generalnej przed etapem
    * pacers: duchy na sprinty i podjazdy, opis w duchy.js
    * climb: { id, scale } słynnego podjazdu, from: metry, od których zaczyna się ta rata
+   * fest: { year } w jeździe sylwestrowej, opis w sezon.js
    */
-  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, course = null, forks = null, climb = null, from = 0, gates = false, general = null, pacers = null }) {
-    Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best, climb, from, general, pacers });
+  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, course = null, forks = null, climb = null, from = 0, gates = false, general = null, pacers = null, fest = null }) {
+    Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best, climb, from, general, pacers, fest });
+    this.midnight = fest ? new Midnight() : null;
     this.listeners = {};
     this.random = rng(hash(`${route.key}/${Date.now()}`));
     this.input = { power: 0, cadence: 0, heartRate: null };
@@ -214,6 +217,7 @@ export class Ride {
     if (this.gates) this.#passGates();
     this.#sights();
     if (this.crossroads) this.crossroads.step(dt);
+    const bell = this.midnight?.step(this.route.length - me.s, me.v); if (bell) this.#emit('polnoc', bell);
     if (me.s >= this.route.length && this.phase === 'jazda') this.#finish('meta');
   }
 

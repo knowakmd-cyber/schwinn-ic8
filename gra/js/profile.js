@@ -14,6 +14,7 @@ import { easyWay, turned } from './rozjazdy.js';
 import { estimateTime } from './physics.js';
 import { LEGS, RANKS, noteLeg } from './etapy.js';
 import { notePace, trimPace } from './duchy.js';
+import { monthsDone, noteMonth, noteNight } from './sezon.js';
 
 const KEY = 'szprycha.profil.v1';
 const PENDING = 'szprycha.wtrakcie.v1';
@@ -67,6 +68,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     climbs: {}, // słynne podjazdy, opis w gory.js
     forks: { runs: 0, turns: 0, hard: 0 }, // trasy z rozjazdami, opis w rozjazdy.js
     tor: { week: null, best: {}, spec: {}, ever: {}, runs: 0, gold: 0 }, // tor z przeszkodami, opis w tor.js
+    months: {}, nights: {}, // zdobyte wyzwania miesiąca i jazdy sylwestrowe: { okres: dzień }, opis w sezon.js
     wish: null, // część, na którą odkłada dukaty
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true, numbers, photos: true, strap: false },
@@ -159,6 +161,9 @@ export const SHOP = [
   { id: 'j-lider', slot: 'jersey', name: 'Lidera wyścigu', color: RANKS.lider.color, price: 0, level: 1, trophy: 'lider' },
   { id: 'j-sprinter', slot: 'jersey', name: 'Sprintera', color: RANKS.sprint.color, price: 0, level: 1, trophy: 'sprint' },
   { id: 'j-goral', slot: 'jersey', name: 'Górala, w grochy', color: RANKS.gory.color, price: 0, level: 1, trophy: 'gory', design: 4 },
+  { id: 'j-sylwester', slot: 'jersey', name: 'Sylwestrowa', color: 0x16265c, price: 0, level: 1, trophy: 'sylwester', design: 5, from: 'za jazdę sylwestrową' },
+  { id: 'j-pory', slot: 'jersey', name: 'Czterech pór roku', color: 0x7a2352, price: 0, level: 1, months: 6 },
+  { id: 'j-rok', slot: 'jersey', name: 'Całoroczna', color: 0xf5f3ea, price: 0, level: 1, months: 12, design: 5 },
   { id: 'r-czarny', slot: 'bike', name: 'Węgiel', color: 0x2a2d30, price: 0, level: 1 },
   { id: 'r-czerwony', slot: 'bike', name: 'Iskra', color: 0xc8202f, price: 120, level: 2 },
   { id: 'r-turkus', slot: 'bike', name: 'Zimorodek', color: 0x12b5a6, price: 180, level: 3 },
@@ -166,12 +171,14 @@ export const SHOP = [
   { id: 'r-bialy', slot: 'bike', name: 'Biały kruk', color: 0xf2f2ee, price: 360, level: 9 },
   { id: 'r-roz', slot: 'bike', name: 'Malina', color: 0xff4f8b, price: 500, level: 11 },
   { id: 'r-kozica', slot: 'bike', name: 'Górska mięta', color: 0x6fe0c0, price: 0, level: 1, stars: 30 },
+  { id: 'r-kwartal', slot: 'bike', name: 'Zorza', color: 0x6a3fc4, price: 0, level: 1, months: 3 },
   { id: 'k-bialy', slot: 'helmet', name: 'Biały', color: 0xf4f4f0, price: 0, level: 1 },
   { id: 'k-czarny', slot: 'helmet', name: 'Czarny', color: 0x222528, price: 50, level: 1 },
   { id: 'k-zolty', slot: 'helmet', name: 'Żółty', color: 0xffc21a, price: 80, level: 3 },
   { id: 'k-turkus', slot: 'helmet', name: 'Turkusowy', color: 0x12b5a6, price: 120, level: 5 },
   { id: 'k-zloty', slot: 'helmet', name: 'Złoty', color: 0xd99a00, price: 400, level: 10 },
   { id: 'k-kozica', slot: 'helmet', name: 'Kozica', color: 0xb8793f, price: 0, level: 1, stars: 5 },
+  { id: 'k-miesiac', slot: 'helmet', name: 'Pierwszego miesiąca', color: 0xe8662a, price: 0, level: 1, months: 1 },
   ...PARTS,
 ];
 export const shopItem = id => SHOP.find(i => i.id === id);
@@ -186,11 +193,11 @@ export const wishOf = p => { const item = p.wish && !p.owned.includes(p.wish) ? 
 /** Części w zasięgu: jest na nie poziom i dukaty. */
 const affordable = p => PARTS.filter(i => !i.full && !p.owned.includes(i.id) && i.price <= p.coins && i.level <= levelOf(p.xp).level);
 /** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera albo za wygraną klasyfikację wyścigu. */
-export const earned = (p, item) => p.demo || (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.full || fullyBuilt(p.owned));
+export const earned = (p, item) => p.demo || (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.months || monthsDone(p) >= item.months) && (!item.full || fullyBuilt(p.owned));
 export function kitColors(p) {
   const { skin, hair, tail, beard } = p.look, { color, design = p.look.design } = shopItem(p.kit.jersey);
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
-  const accent = ['j-biala', 'j-zolta', 'j-zloto', 'j-lider'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
+  const accent = ['j-biala', 'j-zolta', 'j-zloto', 'j-lider', 'j-rok'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
   const body = { skin: SKINS[skin], hair: HAIRS[hair], tail, beard, design, accent, girth: clamp(1 + (p.kg - 74) * 0.004, 0.93, 1.12) };
   return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body, gear: gearOf(p.kit) };
 }
@@ -297,6 +304,7 @@ export const BADGES = [
   { id: 'tormistrz', icon: 'podium', name: 'Mistrz toru', unit: '', note: n => `Zdobądź złoto na torze tygodnia ${count(n, 'raz', 'razy', 'razy')}`, tiers: [1, 3, 8, 20], value: p => p.tor.gold },
   { id: 'fotki', icon: 'aparat', name: 'Album z podróży', unit: '', note: n => `Zbierz ${count(n, 'zdjęcie', 'zdjęcia', 'zdjęć')} z trasy`, tiers: [1, 10, 30, 80, 200], value: p => p.totals.photos },
   { id: 'mistrz', icon: 'gwiazda', name: 'Pełne ulepszenie', unit: '', note: n => `Miej najlepszą część w ${n} z ${PART_SLOTS.length} miejsc roweru`, tiers: [1, 3, 5, 8], value: p => topSlots(p.owned).length },
+  { id: 'miesiace', icon: 'kalendarz', name: 'Cały rok na rowerze', unit: '', note: n => `Zdobądź ${count(n, 'wyzwanie miesiąca', 'wyzwania miesiąca', 'wyzwań miesiąca')}`, tiers: [1, 3, 6, 12, 24], value: monthsDone },
   { id: 'mechanik', icon: 'klucz', name: 'Mechanik', unit: '', note: n => `Zdobądź ${count(n, 'część', 'części', 'części')} do roweru w warsztacie`, tiers: [1, 4, 8, 14, 21], value: p => PARTS.filter(i => i.price && p.owned.includes(i.id)).length },
 ];
 export function badgeState(p, b) {
@@ -587,6 +595,9 @@ export function finishRide(p, result, now = new Date(), coach = null) {
       out.news.push({ kind: 'zadanie', name: task.name });
     }
   }
+  const month = noteMonth(p, day);
+  if (month) { xp.push({ label: 'Wyzwanie miesiąca', value: month.xp }); p.coins += month.coins; out.news.push({ kind: 'miesiac', ...month, gifts: SHOP.filter(i => i.months === month.n) }); }
+  if (result.fest && result.complete) { out.night = noteNight(p, result.fest.year, day); if (out.night.first) { xp.push({ label: 'Jazda sylwestrowa', value: out.night.xp }); p.coins += out.night.coins; } }
   const inWeek = ridesInWeek(p, week).filter(countsForGoal).length;
   if (inWeek >= p.goal && !p.weeksDone[week]) {
     p.weeksDone[week] = true;
@@ -607,7 +618,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   out.levelBefore = levelBefore;
   out.level = levelOf(p.xp);
   out.unlocked = openBiomes(p).filter(id => !openBefore.includes(id));
-  out.newItems = SHOP.filter(i => !i.stars && !i.trophy && i.level > levelBefore && i.level <= out.level.level);
+  out.newItems = SHOP.filter(i => !i.stars && !i.trophy && !i.months && i.level > levelBefore && i.level <= out.level.level);
   ride.coins = p.coins - coinsBefore;
   if (result.saved > 0) { ride.saved = result.saved; t.saved = (t.saved ?? 0) + result.saved; }
   out.wish = wishOf(p);

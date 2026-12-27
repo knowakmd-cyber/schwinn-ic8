@@ -11,6 +11,7 @@ import { Colliders, define, shape } from './kolizje.js';
 import { Place, placeLook } from './okolica.js';
 import { Beams, Rain, Snow, Splash } from './opady.js';
 import { fairLook, palettes, weatherOf } from './pogoda.js';
+import { Fireworks } from './fajerwerki.js';
 import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
@@ -99,7 +100,7 @@ export class World {
     this.#makeSky();
     this.#makeSea();
     this.#makeGlare();
-    this.rain = new Rain(this.scene); this.snow = new Snow(this.scene); this.splash = new Splash(this.scene); this.beams = new Beams(this.scene);
+    this.rain = new Rain(this.scene); this.snow = new Snow(this.scene); this.splash = new Splash(this.scene); this.beams = new Beams(this.scene); this.fireworks = new Fireworks(this.scene); this.salvo = 0; // ile fajerwerków na sekundę
     this.air = { ...CLEAR }; this.flow = new THREE.Vector3(); this.eye = new THREE.Vector3(); this.drift = new THREE.Vector3(); this.s = 0; // pogoda w tym miejscu trasy, prędkość kamery i wiatr
     this.pool = [];
     this.chunks = new Map(); this.old = new Map(); // old: kawałki poprzedniej drogi, widoczne, dopóki nowa nie jest gotowa
@@ -392,7 +393,7 @@ export class World {
     if (look.sea) { const U = this.seaUniforms; U.shallow.value.set(look.sea.shallow); U.deep.value.set(look.sea.deep); }
     this.#makeRidge(look, route.seed);
     this.#makeDust(look.dust); this.wetColor = look.dust.kind === 'deszcz' ? look.dust.color : 0xdfe9f2; this.splash.clear(); this.flow.set(0, 0, 0); this.eye.set(0, -1e4, 0);
-    this.#blend();
+    this.fireworks.clear(); this.#blend();
     this.markers = this.#markers(route);
     for (const m of this.labels?.values() ?? []) { m.map.dispose(); m.dispose(); }
     this.labels = new Map(this.markers.filter(m => m.label).map(m => [m.label, paintedMaterial({ map: bannerTexture(m.label, '#d7263d') })]));
@@ -1169,6 +1170,7 @@ export class World {
     const { air, look, detail, flow, eye, dust, weather, drift } = this, dt = clamp(time - (this.clock ?? time), 0, 0.1); this.clock = time;
     if (dt > 0) { tmpP.copy(camera.position).sub(eye).divideScalar(dt); if (tmpP.lengthSq() < 900) flow.lerp(tmpP, 0.25); eye.copy(camera.position); }
     const cold = weather?.cold, rain = cold ? 0 : air.rain, share = detail > 1 ? 1 : detail ? 0.62 : 0.32, U = dust.material.uniforms;
+    if (look.night) this.#flash(this.fireworks.update(dt, time, this.salvo, camera, share));
     this.rain.update(dt, rain, flow, share, this.wetColor); this.snow.update(dt, cold ? air.rain : 0, flow, share);
     if (detail && this.route) this.splash.update(dt, time, { route: this.route, s: this.s, level: rain, wet: cold ? 0 : air.damp, pose: focus.heading === undefined ? null : focus, v: Math.hypot(flow.x, flow.z) }); else this.splash.mesh.visible = false;
     // Drobiny niesie wiatr, w śnieżycy razem z płatkami. W deszczu pyłki i liście opadają.
@@ -1178,6 +1180,12 @@ export class World {
     // Smugi widać, gdy słońce świeci przez dziury w chmurach albo przez mgłę.
     const gap = detail && !look.night ? air.beam * (1 - smooth(0.55, 0.85, air.grey)) : 0; this.beams.update(this.sun.color, gap * smooth(0.1, 0.4, air.grey) * 0.2, gap * (Math.max(air.mist, air.fog) * 0.15 + air.damp * 0.03));
     const M = shared.uMist.value, y = focus.y - 0.6; M.y = Math.abs(M.y - y) > 30 || dt === 0 ? y : M.y + (y - M.y) * Math.min(1, dt * 1.2);
+  }
+
+  /** Wybuch fajerwerku na chwilę rozjaśnia ulicę swoją barwą. */
+  #flash(k) {
+    if (k < 0.01 && !this.lit) return;
+    this.lit = k >= 0.01; const { soft, up } = this.tones[0], { x, y, z } = this.fireworks.tint; this.ambient.intensity = soft * (1 + 0.55 * k); this.ambient.color.copy(up).lerp(c1.setRGB(x, y, z), 0.4 * Math.min(1, k));
   }
 
   // ---------- drobinki w powietrzu ----------

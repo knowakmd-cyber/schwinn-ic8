@@ -1,6 +1,6 @@
 // Dźwięki tworzone w locie, bez plików. Głos korzysta z polskiej mowy w systemie, jeśli tablet ją ma.
 
-let ctx = null, out = null, wind = null, rain = null;
+let ctx = null, out = null, wind = null, rain = null, pops = null;
 export const audio = {
   on: true, voice: false,
 
@@ -40,6 +40,17 @@ export const audio = {
   jump() { this.tone(300, { len: 0.42, to: 900, gain: 0.16 }); },
   shutter() { this.tone(2100, { len: 0.03, type: 'square', gain: 0.06 }); this.tone(1300, { at: 0.07, len: 0.04, type: 'square', gain: 0.06 }); },
   soft() { this.tone(330, { len: 0.1, gain: 0.16 }); },
+  /** Fajerwerk: głuche uderzenie i opadające trzaski. far: ile metrów stąd, bo dźwięk dochodzi później niż światło. */
+  boom(far = 200, crackle = false) {
+    if (!ctx || !this.on) return;
+    if (!pops) pops = [2600, 60].map((step, k) => { // szum wybuchu i osobne trzaski
+      const len = Math.round(ctx.sampleRate * (k ? 1.3 : 0.7)), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let b = 0;
+      for (let i = 0; i < len; i++) { const fade = (1 - i / len) ** 2; if (k) d[i] = b = Math.random() < 1 / (step * 9) ? (Math.random() * 2 - 1) * fade : b * 0.93; else { b = b * 0.9 + (Math.random() * 2 - 1) * 0.1; d[i] = b * 3 * fade ** 2; } }
+      return buf;
+    });
+    const at = far / 340, loud = Math.min(1, 150 / far), play = (buf, gain, wait) => { const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; g.gain.value = gain * loud; src.connect(g).connect(out); src.start(ctx.currentTime + wait); };
+    this.tone(88, { at, len: 0.55, to: 34, type: 'sine', gain: 0.34 * loud }); play(pops[0], 0.3, at); if (crackle) play(pops[1], 0.22, at + 0.45);
+  },
 
   /** Szum powietrza zależny od prędkości (m/s). */
   setWind(v) {

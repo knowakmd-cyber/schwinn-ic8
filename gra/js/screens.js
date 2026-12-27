@@ -24,6 +24,7 @@ import * as P from './profile.js';
 import { shirt, teaser } from './przygody.js';
 import { LEGS, RANKS } from './etapy.js';
 import { cloudState, savedLine } from './zapis.js';
+import { FIRST, MONTHS, MONTH_PRIZE, challenge, daysLeft, monthOf, monthsDone, newYear } from './sezon.js';
 export { adventures, climb, tour } from './przygody.js';
 export { resistance } from './kalibracja.js';
 export { watch } from './zegarek.js';
@@ -121,6 +122,7 @@ export function home(app) {
       h('button.chip', { onclick: () => app.show('settings'), 'aria-label': 'Ustawienia' }, icon('ustawienia'))),
     h('nav.post', { 'aria-label': 'Dokąd jedziemy' },
       board('.today', null, tip.title, tip.why, min(minutes), () => app.startSuggested(tip)),
+      newYear(now) && !p.nights[newYear(now).year] ? board('', icon('fajerwerk', '#d7263d'), 'Jazda sylwestrowa', 'Nocny Wrocław pod fajerwerkami, do 6 stycznia', '', () => app.show('adventures')) : null,
       board('', blaze(daily), 'Trasa dnia', `${daily.name}, ${routeLine(daily)}`, min(estimate(p, daily) / 60), () => app.show('route', daily.spec)),
       board('', icon('puchar'), 'Wyścig', `${DIVISIONS[p.league.division]}, ${raced ? `jesteś na ${table.findIndex(r => r.me) + 1}. miejscu` : P.STAGES[stage].name.toLowerCase()}`, min(P.STAGES[stage].minutes), () => app.show('league')),
       board('', icon('mapa'), 'Nowa trasa', 'Prawdziwy Biskupin, góry, morze albo Paryż i Tokio', '', () => app.show('route')),
@@ -131,8 +133,11 @@ export function home(app) {
       shapePlate(app, body, fresh),
       h('div.plate', h('h3', 'Ten tydzień', h('span', `${doneRides} z ${count(p.goal, 'jazdy', 'jazd', 'jazd')}${weeks ? `, seria: ${count(weeks, 'tydzień', 'tygodnie', 'tygodni')}` : ''}`)),
         weekStrip(app, week, now),
-        h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target)))))));
+        h('ul.tasks', P.weeklyTasks(p, week).map(t => h(`li.task${t.done ? '.done' : ''}`, h('span', t.name), h('em', t.done ? 'gotowe' : `${num(Math.floor(t.value))} / ${num(t.target)}`), t.done ? null : meter(t.value / t.target)))),
+        monthLine(app, challenge(p, monthOf(dayKey(now)))))));
 }
+/** Wyzwanie miesiąca w jednym wierszu. Dotknięcie otwiera cały rok. */
+const monthLine = (app, c) => h(`button.miesiac${c.done ? '.done' : ''}`, { onclick: () => app.show('progress', 'wyzwania') }, icon(c.icon), h('span', h('b', c.name), h('small', c.text)), h('em', c.done ? 'gotowe' : `${num(Math.floor(c.value))} / ${num(c.target)}`), c.done ? null : meter(c.value / c.target));
 /** Siły na dziś. Zegarek należy do wybranej osoby, więc jego dane pobierają się zaraz po wyborze profilu. */
 function shapePlate(app, body, fresh) {
   if (app.reading?.p === app.p) return h('div.plate.shape', { role: 'status' }, h('span.num', '…'), h('span', h('b', 'Pobieram dane z zegarka'), h('small', 'Zaraz dopasuję do nich trening.')));
@@ -248,9 +253,9 @@ export function league(app) {
 let tab = 'kalendarz';
 export function progress(app, open) {
   if (open) tab = open;
-  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['odznaki', 'Odznaki'], ['album', 'Pocztówki'], ['zdjecia', 'Zdjęcia'], ['jazdy', 'Jazdy']];
+  const tabs = [['kalendarz', 'Kalendarz'], ['forma', 'Forma'], ['wyzwania', 'Wyzwania'], ['odznaki', 'Odznaki'], ['album', 'Pocztówki'], ['zdjecia', 'Zdjęcia'], ['jazdy', 'Jazdy']];
   const { p } = app;
-  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : tab === 'zdjecia' ? gallery(app.album()) : rides(app);
+  const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'wyzwania' ? challenges(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : tab === 'zdjecia' ? gallery(app.album()) : rides(app);
   return sheet(app, 'Postęp', h('div.opts', tabs.map(([id, name]) => h(`button.btn${id === tab ? '.main' : ''}`, { 'aria-pressed': String(id === tab), onclick: () => app.show('progress', id) }, name))), body);
 }
 const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', reczne: 'Wpisane ręcznie' };
@@ -279,6 +284,19 @@ function badges(p) {
   return h('div.badges', list.map(s => h('div.badge', pin(s.badge.icon, s.tier), h('b', `${s.title}${s.tier ? ` ${P.TIERS[s.tier - 1]}` : ''}`),
     h('small', s.next === null ? 'Wszystkie stopnie zdobyte' : `${s.badge.note(s.next)}. ${s.value > 0 ? `Masz ${num(Math.floor(s.value))}.` : ''}`), s.next === null ? null : meter(s.share, 'ok'))));
 }
+/** Dwanaście wyzwań od tego miesiąca naprzód, a obok nagrody za kolejne zdobyte miesiące. */
+function challenges(app) {
+  const { p } = app, now = new Date(), month = monthOf(dayKey(now)), c = challenge(p, month), n = monthsDone(p), left = daysLeft(now), name = key => capital(dateOf(`${key}-01`).toLocaleDateString('pl-PL', { month: 'long' }));
+  const past = Object.keys(p.months).filter(key => key < month && key >= FIRST).sort().reverse(), next = Array.from({ length: 11 }, (_, i) => shiftMonth(month, i + 1)), gifts = P.SHOP.filter(i => i.months).sort((a, b) => a.months - b.months);
+  const row = (key, note, on = false) => { const q = MONTHS[Number(key.slice(5)) - 1]; return h(`div.row.wyzwanie${on ? '.done' : ''}`, icon(q.icon), h('span', h('b', q.name), h('small', `${name(key)}${on ? ` ${key.slice(0, 4)}` : ''}. ${note}`)), h('span.big', on ? icon('kalendarz') : '')); };
+  return h('div.cols', h('div.stack',
+    h('div.sec.wyzwanie-teraz', pin(c.icon, c.done ? 6 : 1), h('div', h('h2', c.name), h('p', c.done ? `${c.text}. Zrobione, następne czeka od pierwszego.` : `${c.text}. Masz ${num(Math.floor(c.value))}, a do końca miesiąca ${left === 1 ? 'został ostatni dzień' : `jeszcze ${count(left, 'dzień', 'dni', 'dni')}`}.`), meter(c.value / c.target, 'ok'), h('p.cardline', icon('moneta'), h('span', `Nagroda: ${MONTH_PRIZE.coins} dukatów i ${MONTH_PRIZE.xp} punktów.`)))),
+    h('div.sec', h('h2', 'Następne miesiące'), h('p', 'Każdy miesiąc ma własne wyzwanie. Cele pasują do Twojej mocy i do liczby jazd w tygodniu.'), h('div.list', next.map(key => row(key, challenge(p, key).text))))),
+  h('div.stack', h('div.sec', h('h2', 'Za zdobyte miesiące'), h('p', n ? `Masz już ${count(n, 'miesiąc', 'miesiące', 'miesięcy')}. Nie muszą być po kolei.` : 'Miesiące nie muszą być po kolei. Nagrody czekają w garażu.'), h('div.shop.lupy', gifts.map(i => h(`button.item${n >= i.months || p.demo ? '' : '.brak'}`, { onclick: () => app.show('garage', i.id) }, h(`span.swatch${i.design ? '.grochy' : ''}`, { style: { '--c': css(i.color), '--k': DOTS[i.design] } }), h('b', i.name), h('small', p.owned.includes(i.id) ? 'już Twoja' : n >= i.months ? 'odbierz w garażu' : `za ${count(i.months, 'miesiąc', 'miesiące', 'miesięcy')}`))))),
+    past.length ? h('div.sec', h('h2', 'Zdobyte'), h('div.list', past.map(key => row(key, `Zdobyte ${shortDay(p.months[key])}.`, true)))) : null));
+}
+/** Kolor grochów na koszulce według wzoru. */
+const DOTS = { 4: '#d7263d', 5: '#eda320' };
 const MODE = { wolna: 'Trasa', wyscig: 'Wyścig', trening: 'Trening', test: 'Test' };
 
 // ---------- kalendarz ----------
@@ -366,7 +384,7 @@ export function garage(app, want = null) {
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
     options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
   const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
-  const from = i => (i.full ? 'za najlepszą część każdego rodzaju' : i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
+  const from = i => (i.full ? 'za najlepszą część każdego rodzaju' : i.from ? i.from : i.months ? `za ${count(i.months, 'wyzwanie miesiąca', 'wyzwania miesiąca', 'wyzwań miesiąca')}` : i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
   const mounted = slot => PART_SLOTS.some(s => s.id === slot);
   /** Rower specjalny: ile z ośmiu najlepszych części już jest. Dotknięcie pokazuje go na modelu. */
   const special = () => {
@@ -388,7 +406,7 @@ export function garage(app, want = null) {
     h(mounted(slot) ? 'div.shop.regal' : 'div.shop', P.SHOP.filter(i => i.slot === slot).map(i => {
       const { own, locked } = state(i), fitting = tried[slot] === i.id, on = p.kit[slot] === i.id;
       return h(`button.item${fitting ? '.proba' : locked ? '.zamknieta' : ''}`, { 'aria-pressed': String(tried[slot] ? fitting : on), onclick: () => { if (own) { delete tried[slot]; P.buyOrWear(p, i.id); app.save(); } else tried[slot] = i.id; redraw(slot); } },
-        ...(mounted(slot) ? [h('b', i.name, i.top ? icon('gwiazda') : null), h('span', i.note), h('span.cechy', traits(i))] : [h(`span.swatch${i.design === 4 ? '.grochy' : ''}`, { style: { '--c': css(i.color) } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.trophy ? 'wygrana, odbierz' : i.full ? 'komplet, odbierz' : i.stars ? 'prezent, odbierz' : price(i)));
+        ...(mounted(slot) ? [h('b', i.name, i.top ? icon('gwiazda') : null), h('span', i.note), h('span.cechy', traits(i))] : [h(`span.swatch${i.design ? '.grochy' : ''}`, { style: { '--c': css(i.color), '--k': DOTS[i.design] } }), h('b', i.name)]), h('small', fitting ? 'przymierzasz' : on ? (tried[slot] ? 'załóż z powrotem' : slot === 'bike' || mounted(slot) ? 'w użyciu' : 'na sobie') : own ? 'załóż' : locked ? from(i) : i.from || i.months ? 'nagroda, odbierz' : i.trophy ? 'wygrana, odbierz' : i.full ? 'komplet, odbierz' : i.stars ? 'prezent, odbierz' : price(i)));
     })));
   /** Co zmieni się w jeździe po założeniu części. */
   const gains = i => {
@@ -405,8 +423,8 @@ export function garage(app, want = null) {
       delete tried[i.slot]; app.audio.medal(i.full ? 3 : 2); app.save(); redraw(i.slot);
       if (!before && fullyBuilt(p.owned) && !p.owned.includes(SPECIAL.id)) dialog('Pełne ulepszenie!', h('p', `Masz najlepszą część każdego rodzaju, więc rower specjalny ${SPECIAL.name} jest Twój.`), [['Później'], ['Zobacz', () => { part = SPECIAL.slot; room = 'warsztat'; tried[part] = SPECIAL.id; redraw(part); }, 'main']]);
     };
-    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.full ? 'Nagroda za pełne ulepszenie czeka.' : i.trophy ? 'Zdobyta w wyścigu wieloetapowym.' : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
-      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars || i.trophy || i.full ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
+    plate.replaceChildren(...[h('span', h('b', i.name), h('small', locked ? `Do zdobycia ${from(i)}.` : i.full ? 'Nagroda za pełne ulepszenie czeka.' : i.from || i.months ? `Nagroda ${from(i)}.` : i.trophy ? 'Zdobyta w wyścigu wieloetapowym.' : i.stars ? 'Prezent od Haliny czeka.' : short ? `Kosztuje ${price(i)}. Brakuje ${num(short)}, czyli około ${count(away, 'jazdy', 'jazd', 'jazd')}.` : `Zostanie Ci ${count(p.coins - i.price, 'dukat', 'dukaty', 'dukatów')}.`), mounted(i.slot) ? h('small.zysk', gains(i)) : null),
+      h('button.btn', { onclick: () => { delete tried[i.slot]; redraw(i.slot); } }, 'Odłóż'), !locked && short ? h('button.btn.main', { 'aria-pressed': String(saving), onclick: () => { p.wish = saving ? null : i.id; app.save(); label(); } }, saving ? 'Zbierasz na to' : 'Zbieram na to') : null, locked || short ? null : h('button.btn.main', { onclick: buy }, i.stars || i.trophy || i.full || i.months ? 'Odbierz' : `Kup za ${num(i.price)}`)].filter(Boolean));
   };
   redraw(); if (first) model.look(slotNow());
   const page = sheet(app, 'Garaż', h('div.chip', { style: { color: 'var(--ink)' } }, icon('moneta'), coins), view, drawer);
@@ -458,7 +476,8 @@ export function summary(app, out, { recovered = false } = {}) {
   if (out.league) { const i = out.league.findIndex(r => r.me), n = Object.keys(p.league.stages).length; win(pin('puchar', 3), `Liga: ${i + 1}. miejsce`, `${count(out.league[i].points, 'punkt', 'punkty', 'punktów')} po ${n} z ${P.STAGES.length} etapów`); }
   for (const b of out.badges) win(pin(b.badge.icon, b.tier), `${b.title} ${P.TIERS[b.tier - 1]}`, 'Nowa odznaka');
   for (const r of out.records) win(pin('zegar', 3), r.kind === 'moc' ? `Rekord mocy: ${num(r.value)} W` : `Rekord: ${r.name}`, r.kind === 'moc' ? `Przez ${WINDOW[r.window]}, poprzednio ${num(r.before)} W` : `${clock(r.value)}, poprzednio ${clock(r.before)}`);
-  for (const n of out.news) n.kind === 'komplet' ? win(pin('pocztowka', 5), `Komplet: ${n.name}`, 'Wszystkie pocztówki z tego miasta') : n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
+  if (out.night) win(pin('fajerwerk', out.night.first ? 6 : 3), `Szczęśliwego Nowego Roku ${out.night.year}!`, out.night.first ? `Nagroda: ${count(out.night.coins, 'dukat', 'dukaty', 'dukatów')}${out.night.shirt ? ', a w garażu czeka granatowa koszulka w złote grochy' : ''}` : 'Kolejna jazda pod fajerwerkami');
+  for (const n of out.news) n.kind === 'miesiac' ? [win(pin(n.icon, 6), `Wyzwanie miesiąca: ${n.name.toLowerCase()}`, `${n.text}. Dukaty +${n.coins}`), ...n.gifts.map(i => win(pin('gwiazda', 5), `Nagroda: ${i.name}`, 'Czeka w garażu'))] : n.kind === 'komplet' ? win(pin('pocztowka', 5), `Komplet: ${n.name}`, 'Wszystkie pocztówki z tego miasta') : n.kind === 'cel' ? win(pin('plomien', 4), 'Cel tygodnia osiągnięty', `Seria: ${count(n.weeks, 'tydzień', 'tygodnie', 'tygodni')}`) : win(pin('tarcza', 4), 'Zadanie wykonane', n.name);
   for (const id of out.unlocked) win(pin('kompas', 5), `Nowa kraina: ${BIOMES[id].name}`, 'Czeka w generatorze tras');
   const { coach: c } = out;
   for (const t of c?.tasks ?? []) win(pin('gwiazda', 3), 'Zadanie od Haliny', t);

@@ -11,13 +11,14 @@ import { LEADERS, BONUS, tempoOf } from './grupa.js';
 import { KINDS, LEGS, RANKS, enroll, legOpen, opensOn, over, standings, wearers } from './etapy.js';
 import { TYPES, rivalById } from './rivals.js';
 import { LEVELS, boardOf, levelOpen } from './tor.js';
+import { NIGHTS, NIGHT_PRIZE, newYear, nightRide, nightSpec } from './sezon.js';
 import * as P from './profile.js';
 
 const seed = () => Math.random().toString(36).slice(2, 7);
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 
 export function adventures(app) {
-  return sheet(app, 'Przygody', null, h('div.stack.przygody', places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
+  return sheet(app, 'Przygody', null, h('div.stack.przygody', nightCard(app), places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
 }
 
 /** Najkrótszy opis tego, co teraz czeka w przygodach, na ekran główny. */
@@ -25,6 +26,16 @@ export function teaser(p, now = new Date()) {
   const t = p.tour;
   if (t && !over(t) && legOpen(t, t.done.length, now)) return `Czeka etap ${t.done.length + 1} z ${LEGS.length}: ${LEGS[t.done.length].name.toLowerCase()}`;
   return 'Wyścig wieloetapowy, tor z przeszkodami, rozjazdy, słynne podjazdy i jazda w grupie';
+}
+
+// ---------- sylwester ----------
+function nightCard(app) {
+  const { p } = app, now = new Date(), fest = nightRide(p, now); if (!fest) return null;
+  const got = p.nights[fest.year];
+  return h('section.sec.sylwester', h('h2', icon('fajerwerk'), 'Jazda sylwestrowa'),
+    h('p', `Nocny Wrocław, fajerwerki nad dachami i odliczanie do północy tuż przed metą.${newYear(now) ? ' Tylko do 6 stycznia.' : ''}`),
+    h('div.grupy', NIGHTS.map(q => { const r = getRoute(nightSpec(q.id)); return h('button.grupka.torek', { onclick: () => app.startRide({ mode: 'wolna', night: q.id }) }, icon('fajerwerk'), h('b', q.name), h('span.big', `ok. ${num(Math.round(estimateTime(r, p.ftp * 0.72, P.bodyOf(p)) / 60))} min`), h('small', `${num(q.km, 1)} km. ${q.note}`)); })),
+    h('p.cardline', icon('moneta'), h('span', got ? 'Nagroda za ten sylwester jest już Twoja. Pojechać można jeszcze raz.' : `Za pierwszą ukończoną: ${NIGHT_PRIZE.coins} dukatów${p.trophies.includes('sylwester') ? '' : ' i granatowa koszulka w złote grochy'}.`)));
 }
 
 // ---------- prawdziwe ulice ----------

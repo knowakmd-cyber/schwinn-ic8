@@ -372,10 +372,10 @@ function patch(material, kind) {
         vec3 wide = texture2D(map, vMapUv * 0.19 + vec2(0.37, 0.11)).rgb * 2.0, close = texture2D(map, vMapUv).rgb * 2.0;
         diffuseColor.rgb *= wide * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth)) * (1.0 - 0.12 * uDamp);`).replace('#include <color_fragment>', '');
     }
-    // Koszulka górala w grochy. Rzędy są przesunięte o pół kropki.
+    // Koszulka w grochy: czerwone u górala, złote na sylwestra. Rzędy są przesunięte o pół kropki.
     if (kind === 'kolarz') f = f.replace('#include <color_fragment>', `#include <color_fragment>
         if (vDot.z < -0.5) diffuseColor.rgb = dawn(vDot.xy);
-        if (vDot.z > 0.6) { vec2 g = vDot.xy; g.x += 0.5 * mod(floor(g.y), 2.0); float r = length(fract(g) - 0.5), w = clamp(fwidth(g.y) * 1.2, 0.02, 0.3); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.68, 0.02, 0.045) * max(diffuseColor.r, 0.35), smoothstep(0.31 + w, 0.31 - w, r) * (1.0 - 0.6 * smoothstep(0.25, 0.9, fwidth(g.y)))); }`);
+        if (vDot.z > 0.6) { vec2 g = vDot.xy; g.x += 0.5 * mod(floor(g.y), 2.0); float r = length(fract(g) - 0.5), w = clamp(fwidth(g.y) * 1.2, 0.02, 0.3); diffuseColor.rgb = mix(diffuseColor.rgb, vDot.z > 1.5 ? vec3(0.92, 0.52, 0.05) : vec3(0.68, 0.02, 0.045) * max(diffuseColor.r, 0.35), smoothstep(0.31 + w, 0.31 - w, r) * (1.0 - 0.6 * smoothstep(0.25, 0.9, fwidth(g.y)))); }`);
     if (props) {
       v = v.replace('#include <color_vertex>', `
         vColor = vec4(color.rgb, 1.0);
@@ -384,7 +384,7 @@ function patch(material, kind) {
           ${TONES[rich ? 'model' : kind] ? `if (extra.x > 1.5) { ${TONES[rich ? 'model' : kind]} }` : ''}
           vColor.rgb *= tone;
           ${kind === 'kolarz' ? `float girth = length(position.xz), turns = girth > 0.075 ? 10.0 : 4.0;
-          vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, abs(iSkin.w - 4.0) < 0.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? 1.0 : 0.0);
+          vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, iSkin.w > 3.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? iSkin.w - 3.0 : 0.0);
           if (extra.x > 10.5) vDot = vec3(extra.x > 11.5 ? vec2(0.0) : position.xy, -1.0);` : ''}
           ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif

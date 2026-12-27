@@ -145,6 +145,7 @@ export class Hud {
     ride.on('kierunek', side => { A.tick(); this.#picked(side); });
     ride.on('wybor', a => { A.soft(); this.toast(a.name, a.hard ? `${a.type}, ${num(a.up)} m w górę. ${this.turn('Potem dokręć opór', ride.rider.ftp * 0.9, 76)}.` : 'Łagodna droga, trzymaj równe tempo', { art: icon(a.hard ? 'szczyt' : 'rozjazd'), sec: 4.5 }); });
     ride.on('nagroda', ({ coins, arm }) => { A.coin(); this.toast(`Koniec drogi: ${arm.name}`, `Nagroda: ${count(coins, 'dukat', 'dukaty', 'dukatów')}`, { art: icon('moneta'), sec: 4 }); });
+    ride.on('polnoc', n => { this.toasts.replaceChildren(); A.beep(false); if (n === 10) A.say('Dziesięć, dziewięć, osiem'); });
     ride.on('dukat', () => A.coin());
     ride.on('zdobycz', e => { if (e.type === 'strzalki') A.boost(); else if (e.type === 'dukat') A.coin(); else if (e.type === 'skocznia') A.soft(); else A.pick(); this.pop(e.type === 'skocznia' ? `Skok ${num(e.m)} m, +${num(e.pts)}` : `+${num(e.pts)}`, e.type === 'skocznia' ? 'duzy' : ''); });
     ride.on('zderzenie', type => { A.thud(); this.pop(NAMES[type], 'zle'); });
@@ -446,6 +447,8 @@ export class Hud {
     else if (ride.phase === 'odliczanie') big = String(Math.max(1, Math.ceil(ride.countdown)));
     else if (ride.group?.coffee) big = small = ''; // odliczanie jest w panelu u góry
     else if (ride.paused) small = ride.group ? 'Grupa zaczeka przed Tobą. Kręć, żeby jechać dalej' : 'Postój. Kręć, żeby jechać dalej';
+    else if (ride.phase === 'meta' && ride.fest && ride.reason === 'meta') small = `Szczęśliwego Nowego Roku ${ride.fest.year}!`;
+    else if (ride.midnight?.left) big = String(ride.midnight.left);
     else if (ride.phase === 'meta') { big = ride.place ? `${ride.place}.` : ''; small = ride.place ? 'miejsce na mecie' : ride.reason === 'test' ? 'Koniec testu' : ride.reason === 'trening' ? 'Trening zrobiony' : ride.reason === 'przerwana' ? 'Koniec jazdy' : `Meta! ${clock(ride.time)}`; }
     const key = `${big}|${small}`;
     if (key !== this.countKey) { this.countKey = key; E.count.replaceChildren(big, h('small', small)); show(E.count, Boolean(big || small)); }
