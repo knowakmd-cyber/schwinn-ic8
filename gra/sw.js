@@ -1,6 +1,6 @@
 // Gra działa też bez internetu i wstaje z zapisanej kopii, a poprawki docierają od razu, bo przy wejściu sprawdza się numer wydania;
 // biblioteka 3D i czcionki mają stałe adresy, więc wystarczy pobrać je raz.
-const CACHE = 'szprycha-41'; // nowy numer przy każdym wydaniu, inaczej tablet nie zobaczy zmian
+const CACHE = 'szprycha-42'; // nowy numer przy każdym wydaniu, inaczej tablet nie zobaczy zmian
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'ikona.svg', '../bike.js',
   ...['main', 'audio', 'budowle', 'chmura', 'magazyn', 'zapis', 'cyclists', 'czesci', 'demo', 'domy', 'duchy', 'etapy', 'gory', 'gotowosc', 'grupa', 'halina', 'hud', 'kalibracja', 'look', 'materials', 'miasta', 'opor', 'physics', 'plan', 'pocztowki', 'postacie', 'poswiata', 'pogoda', 'opady', 'profile', 'props', 'przeszkody', 'opaska', 'przygody', 'rivals', 'ride', 'route', 'rower', 'rozjazdy', 'salon', 'screens', 'sily', 'smuga', 'stage', 'tor', 'training', 'trener', 'trening', 'trenerka', 'twarz', 'ui', 'util', 'world', 'zabytki', 'zdjecia', 'zegarek', 'zwierzeta', 'auta', 'ulice', 'fasady', 'kolizje', 'miejsca', 'mapka', 'dachy', 'okolica', 'okolica-rzeczy', 'okolica-modele', 'okolica-biskupin', 'okolica-odra', 'zoo', 'wyspa', 'wyspa-klocki', 'wyspa-mosty', 'wyspa-zoo'].map(f => `js/${f}.js`)];
 const CDN = ['https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js', 'https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js'];
