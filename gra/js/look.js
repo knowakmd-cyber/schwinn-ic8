@@ -195,7 +195,7 @@ export function lookFor(biome, aura = 'dzien', streets = false) {
   if (aura === 'slonce') return { ...L, lamps: null, // w pełnym słońcu latarnie nie świecą
     sky: { top: 0x2a6cc4, mid: 0x9ccdf2, low: 0xeaf3fb, clouds: 0.36 }, sun: { color: 0xfff3dc, power: 3.1, az: 0.9, alt: 0.5 }, ambient: { sky: 0xcfe0ff, ground: 0xb0bede, power: 1.75 }, dust: { ...L.dust, n: 90 } };
   if (aura === 'zamiec') return { ...L,
-    sky: { top: 0x8794b4, mid: 0xb4bfd6, low: 0xd3dbea, clouds: 1 }, sun: { color: 0xeaf0ff, power: 1.1, az: 0.6, alt: 0.6 }, ambient: { sky: 0xd2dcf2, ground: 0xb4bfdc, power: 2.1 }, fog: [10, 300], haze: 0.45, dust: { ...L.dust, n: 620, speed: [7, -2.4, 1.6] } };
+    sky: { top: 0x6e7c9c, mid: 0x97a4be, low: 0xb9c4d6, clouds: 1 }, sun: { color: 0xeaf0ff, power: 1.1, az: 0.6, alt: 0.6 }, ambient: { sky: 0xc8d4ec, ground: 0xa8b4d2, power: 1.9 }, fog: [10, 300], haze: 0.45, dust: { ...L.dust, n: 620, speed: [7, -2.4, 1.6] } };
   return L;
 }
 

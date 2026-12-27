@@ -1,4 +1,4 @@
-// Co spada z nieba i co widać w świetle: krople deszczu, bryzgi na jezdni, woda spod kół i smugi słońca.
+// Co spada z nieba i co widać w świetle: krople deszczu, płatki śniegu, bryzgi na jezdni, woda spod kół i smugi słońca.
 
 import * as THREE from 'three';
 import { clamp, rng } from './util.js';
@@ -42,6 +42,33 @@ export class Rain {
     const { mesh, fall } = this, U = mesh.material.uniforms, D = U.drift.value, B = U.box.value; mesh.visible = level > 0.02; if (!mesh.visible) return;
     D.addScaledVector(fall, dt); D.set(D.x % B.x, D.y % B.y, D.z % B.z); U.rel.value.copy(fall).sub(flow); if (color !== undefined) U.color.value.set(color).convertLinearToSRGB();
     U.alpha.value = 0.42 + 0.23 * level; mesh.geometry.setDrawRange(0, Math.round(this.max * share * clamp(level, 0, 1)) * 6);
+  }
+}
+
+/** Płatki śniegu. W lekkim śniegu kołyszą się i opadają, a w zamieci wiatr niesie je w poprzek drogi i rozmazuje w smugi. */
+export class Snow {
+  constructor(scene) {
+    this.max = 5200; this.fall = new THREE.Vector3();
+    this.mesh = new THREE.Mesh(sheets(this.max, 31, (i, r) => [0.55 + 1.1 * r() ** 2, r()]), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uTime: shared.uTime, uRes: shared.uRes, drift: { value: new THREE.Vector3() }, rel: { value: new THREE.Vector3(0, -1, 0) }, box: { value: new THREE.Vector3(30, 13, 30) }, sway: { value: 0.5 }, big: { value: 0.036 } },
+      vertexShader: `attribute vec2 corner, kind; uniform vec3 drift, rel, box; uniform vec2 uRes; uniform float uTime, sway, big; varying vec2 q; varying float a;
+        ${FORWARD}
+        void main(){ vec3 mid = cameraPosition + ahead() * box.x * 0.36, p = position * box + drift + sway * vec3(sin(uTime * 1.1 + kind.y * 40.0), 0.4 * sin(uTime * 1.7 + kind.y * 71.0), cos(uTime * 0.9 + kind.y * 23.0)); p = mod(p - mid, box) - box * 0.5;
+          a = smoothstep(0.5, 0.36, max(abs(p.x) / box.x, abs(p.z) / box.z)); p += mid;
+          vec3 to = p - cameraPosition; float d = length(to), real = kind.x * big, size = max(real, d * 2.2 / (projectionMatrix[1][1] * uRes.y)); a *= smoothstep(0.7, 2.6, d) * min(1.0, 0.35 + 0.65 * real / size);
+          vec3 eye = to / d, along = rel * 0.018; along -= eye * dot(along, eye); float run = length(along); vec3 u = run > 0.001 ? along / run : normalize(cross(eye, vec3(0.31, 0.2, 0.93)));
+          q = vec2(corner.x, corner.y * 2.0 - 1.0); p += cross(u, eye) * size * q.x + u * (size + run * 0.5) * q.y; a /= 1.0 + run * 0.12 / size;
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: 'varying vec2 q; varying float a; void main(){ gl_FragColor = vec4(1.0, 1.0, 1.0, a * smoothstep(1.0, 0.3, length(q))); }',
+    }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 55; this.mesh.visible = false; scene.add(this.mesh);
+  }
+  /** level: siła opadu 0 do 1, flow: prędkość kamery, share: jaka część płatków mieści się w mocy urządzenia. */
+  update(dt, level, flow, share) {
+    const { mesh, fall } = this, U = mesh.material.uniforms, D = U.drift.value, B = U.box.value; mesh.visible = level > 0.02; if (!mesh.visible) return;
+    const gale = clamp((level - 0.45) / 0.55, 0, 1); fall.set(-0.7 - 3.3 * gale, -1.5 - 1.3 * gale, 0.9 + 5.1 * gale); U.sway.value = 0.55 - 0.3 * gale; U.big.value = 0.036 + 0.012 * gale;
+    D.addScaledVector(fall, dt); D.set(D.x % B.x, D.y % B.y, D.z % B.z); U.rel.value.copy(fall).sub(flow); mesh.geometry.setDrawRange(0, Math.round(this.max * share * clamp(level, 0, 1)) * 6);
   }
 }
 

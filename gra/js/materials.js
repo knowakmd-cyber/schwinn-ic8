@@ -15,6 +15,7 @@ export const shared = {
   uRain: { value: 0 },                              // ile wody stoi w kałużach
   uDamp: { value: 0 },                              // jak mokra jest cała nawierzchnia i ziemia
   uDrops: { value: 0 },                             // jak mocno teraz pada: kręgi na wodzie
+  uSnow: { value: new THREE.Vector2() },            // śnieg na jezdni: ile leży i jak mocno przewiewa go wiatr
   uMist: { value: new THREE.Vector3(0, 0, 0.2) },   // mgła przy ziemi: siła, poziom drogi, 1 / grubość warstwy
   uPave: { value: null },                           // druga nawierzchnia: bruk, szuter albo ubity śnieg
   uFine: { value: 0 },                              // relief ziemi i drogi z bliska, tylko na najwyższym poziomie
@@ -260,7 +261,7 @@ function patch(material, kind) {
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}${plot ? 'flat varying float vLayer; varying vec2 vFlat; uniform sampler2DArray uPlot;' : ''}
       uniform vec3 uMist; ${kind === 'teren' ? 'uniform float uDamp;' : ''}${road || plot ? POOLS : ''}
-      ${road ? 'varying float vPave; uniform sampler2D uPave;' : ''}${street ? STREET : ''}
+      ${road ? 'varying float vPave; uniform sampler2D uPave; uniform vec2 uSnow;' : ''}${street ? STREET : ''}
       ${rich ? `${SURFACE} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
@@ -336,6 +337,12 @@ function patch(material, kind) {
           way = mix(way, hue * (0.2 + 1.7 * dot(way, vec3(0.333))), 0.62 * smoothstep(0.0, 0.2, k));
         }
         if (uRain > 0.0) { puddle = pool(ground) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uDamp - 0.42 * puddle; }
+        if (uSnow.x > 0.0) { // śnieg najpierw zasypuje brzegi i środek, w koleinach asfalt widać najdłużej, a wiatr przegania po jezdni białe pasma
+          float x = abs(vMapUv.x * 2.0 - 1.0), fine = texture2D(uNoise, ground * 0.33).g, rut = smoothstep(0.15, 0.03, min(abs(x - 0.28), abs(x - 0.66)));
+          float heap = texture2D(uNoise, ground * 0.045).r * 0.55 + fine * 0.45 + 0.28 * smoothstep(0.7, 0.98, x) + 0.1 * smoothstep(0.14, 0.0, x) - 0.34 * rut, low = 1.0 - 0.9 * uSnow.x, blow = 0.0;
+          if (uSnow.y > 0.0) { float s = dot(ground, vec2(-0.555, 0.832)), t = dot(ground, vec2(0.832, 0.555)); blow = uSnow.y * smoothstep(0.5, 0.68, texture2D(uNoise, vec2(s * 0.02 - uTime * 0.15, t * 0.13 + 0.35 * texture2D(uNoise, vec2(s * 0.011 - uTime * 0.05, t * 0.02)).g)).r); }
+          way = mix(way, vec3(0.74, 0.8, 0.9) * (0.88 + 0.24 * fine), max(0.94 * smoothstep(low, low + 0.25, heap), 0.62 * blow));
+        }
         diffuseColor.rgb *= way;`);
     }
     if (plot) {

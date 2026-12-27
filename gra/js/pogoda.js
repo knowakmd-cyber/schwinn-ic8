@@ -12,7 +12,7 @@ const SKY = {
   opary: [0.12, 0, 0.26, 1, 1, 0], mgla: [0.35, 0, 1, 0.8, 0.3, 0],
   snieg: [0.5, 0.45, 0.3, 0, 0.2, 0], zamiec: [1, 1, 0.8, 0, 0, 0],
 };
-const FIELDS = ['grey', 'rain', 'fog', 'mist', 'beam', 'bow', 'pool', 'damp'], W = FIELDS.length;
+const FIELDS = ['grey', 'rain', 'fog', 'mist', 'beam', 'bow', 'pool', 'damp', 'snow'], W = FIELDS.length;
 const WORDS = { obloki: 'obłoki', chmury: 'chmury', mzawka: 'mżawka', deszcz: 'przelotny deszcz', promienie: 'promienie zza chmur', tecza: 'tęcza', opary: 'mgła przy ziemi', mgla: 'gęsta mgła', snieg: 'śnieg', zamiec: 'zamieć', slonce: 'słońce' };
 
 /** Opowieści: po kolei stany nieba i to, jak długo trwają względem siebie. */
@@ -65,14 +65,16 @@ function make(route, name) {
   const sum = list.reduce((all, q) => all + q.long, 0); let at = 0;
   for (const q of list) { q.w0 = at; at += (q.long / sum) * total; q.w1 = at; }
   // Stan w połowie między środkami sąsiednich odcinków przechodzi łagodnie w następny.
-  const table = new Float32Array(n * W), wet0 = SKY[list[0].id][1]; let puddles = cold ? 0 : wet0 > 0.5 ? 0.85 : aura === 'tecza' ? 0.75 : 0, damp = cold ? 0 : wet0 > 0.5 ? 1 : wet0 > 0.1 ? 0.7 : 0, j = 0;
+  const table = new Float32Array(n * W), wet0 = SKY[list[0].id][1]; let puddles = cold ? 0 : wet0 > 0.5 ? 0.85 : aura === 'tecza' ? 0.75 : 0, damp = cold ? 0 : wet0 > 0.5 ? 1 : wet0 > 0.1 ? 0.7 : 0, white = wet0 > 0.5 ? 0.8 : 0.15, j = 0;
   for (let i = 0; i < n; i++) {
     const w = way[i], mid = q => (q.w0 + q.w1) / 2; while (j < list.length - 1 && w > mid(list[j + 1])) j++;
     const q = list[j], next = list[j + 1], t = next && w > mid(q) ? smooth(0.22, 0.86, (w - mid(q)) / (mid(next) - mid(q))) : 0;
     for (let f = 0; f < 6; f++) table[i * W + f] = lerp(SKY[q.id][f], SKY[next?.id ?? q.id][f], t);
-    if (cold) continue;
+    const step = i ? w - way[i - 1] : 0, rain = table[i * W + 1];
+    // Zimą jezdnia bieleje w trakcie opadów, a potem koła i wiatr powoli ją odsłaniają.
+    if (cold) { table[i * W + 8] = white = clamp(white + (rain > 0.1 ? (rain * step) / 420 : -step / 1300), 0.1, 1); continue; }
     // Kałuże rosną w deszczu, a potem schną. Sama jezdnia wysycha szybciej niż kałuże.
-    const step = i ? w - way[i - 1] : 0, rain = table[i * W + 1], dry = 0.35 + 0.65 * (1 - table[i * W]);
+    const dry = 0.35 + 0.65 * (1 - table[i * W]);
     puddles = clamp(puddles + (rain > 0.1 ? (rain * step) / 300 : (-dry * step) / 1500), 0, 1); damp = clamp(damp + (rain > 0.1 ? (rain * step) / 220 : (-dry * step) / 650), 0, 1);
     table[i * W + 6] = puddles; table[i * W + 7] = Math.min(damp, puddles * 6);
   }
@@ -99,6 +101,8 @@ export function palettes(look, biome, plan) {
   const one = ({ sky, sun, ambient, fog = [90, 860] }) => ({ top: sky.top, mid: sky.mid, low: sky.low, sun: sun.color, up: ambient.sky, down: ambient.ground, power: sun.power, soft: ambient.power, near: fog[0], far: fog[1], clouds: sky.clouds, stars: sky.stars ?? 0, aurora: sky.aurora ?? 0 }), fair = one(look);
   if (!plan) return [fair, fair, fair];
   const foul = plan.cold ? { ...one(lookFor(biome, 'zamiec')), near: 16, far: 380 } : one(lookFor(biome, 'deszcz'));
+  // W zamieci tło jest ciemniejsze niż mgła, bo inaczej białych płatków nie widać.
+  if (plan.cold) return [fair, foul, { ...foul, top: 0x7d8aa6, mid: 0x9caac2, low: 0xb6c1d4, power: foul.power * 0.7, near: 3, far: 125 }];
   return [fair, foul, { ...fair, top: mix(fair.top, 0xb4c8d8, 0.72), mid: mix(fair.mid, 0xdde5ea, 0.8), low: mix(fair.low, 0xe9ecec, 0.55), up: mix(fair.up, 0xe4eaf0, 0.6), power: fair.power * 0.5, soft: fair.soft * 1.12, near: 3, far: 125, clouds: 0.1, stars: 0, aurora: 0 }];
 }
 

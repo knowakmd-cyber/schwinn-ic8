@@ -9,7 +9,7 @@ import { LANDMARKS, MOUNTAIN, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
 import { Colliders, define, shape } from './kolizje.js';
 import { Place, placeLook } from './okolica.js';
-import { Beams, Rain, Splash } from './opady.js';
+import { Beams, Rain, Snow, Splash } from './opady.js';
 import { fairLook, palettes, weatherOf } from './pogoda.js';
 import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
@@ -69,7 +69,7 @@ const SHIRTS = [0xe02f3c, 0xffc21a, 0x2e9be6, 0xffffff, 0x1f8a4c, 0xff7fb0, 0xff
 const ORDER = { road: 20, land: 21, ridge: 45, sky: 50 }, TINTS = new Set(['top', 'mid', 'low', 'sun', 'up', 'down']);
 
 /** Powietrze bez żadnych zjawisk. */
-const CLEAR = { grey: 0, rain: 0, fog: 0, mist: 0, beam: 0, bow: 0, pool: 0, damp: 0 };
+const CLEAR = { grey: 0, rain: 0, fog: 0, mist: 0, beam: 0, bow: 0, pool: 0, damp: 0, snow: 0 };
 
 export class World {
   constructor() {
@@ -99,7 +99,7 @@ export class World {
     this.#makeSky();
     this.#makeSea();
     this.#makeGlare();
-    this.rain = new Rain(this.scene); this.splash = new Splash(this.scene); this.beams = new Beams(this.scene);
+    this.rain = new Rain(this.scene); this.snow = new Snow(this.scene); this.splash = new Splash(this.scene); this.beams = new Beams(this.scene);
     this.air = { ...CLEAR }; this.flow = new THREE.Vector3(); this.eye = new THREE.Vector3(); this.drift = new THREE.Vector3(); this.s = 0; // pogoda w tym miejscu trasy, prędkość kamery i wiatr
     this.pool = [];
     this.chunks = new Map(); this.old = new Map(); // old: kawałki poprzedniej drogi, widoczne, dopóki nowa nie jest gotowa
@@ -391,7 +391,7 @@ export class World {
     this.sea.visible = Boolean(look.sea);
     if (look.sea) { const U = this.seaUniforms; U.shallow.value.set(look.sea.shallow); U.deep.value.set(look.sea.deep); }
     this.#makeRidge(look, route.seed);
-    this.#makeDust(look.dust, plan?.cold); this.wetColor = look.dust.kind === 'deszcz' ? look.dust.color : 0xdfe9f2; this.splash.clear(); this.flow.set(0, 0, 0); this.eye.set(0, -1e4, 0);
+    this.#makeDust(look.dust); this.wetColor = look.dust.kind === 'deszcz' ? look.dust.color : 0xdfe9f2; this.splash.clear(); this.flow.set(0, 0, 0); this.eye.set(0, -1e4, 0);
     this.#blend();
     this.markers = this.#markers(route);
     for (const m of this.labels?.values() ?? []) { m.map.dispose(); m.dispose(); }
@@ -1157,7 +1157,7 @@ export class World {
     shared.uSunFog.value.copy(low).lerp(sun, 0.6 * (1 - 0.8 * smooth(0.4, 0.9, grey))).convertLinearToSRGB(); // mgła miesza się po konwersji kolorów
     this.sun.color.copy(sun); this.sun.intensity = size('power'); tint('up', this.ambient.color); tint('down', this.ambient.groundColor); this.ambient.intensity = size('soft');
     U.sky.value.copy(mid); U.low.value.copy(fog.color); U.sunColor.value.copy(sun);
-    shared.uSkyTint.value.copy(mid).lerp(low, 0.4); shared.uRain.value = pool; shared.uDamp.value = damp; shared.uDrops.value = weather?.cold ? 0 : rain;
+    shared.uSkyTint.value.copy(mid).lerp(low, 0.4); shared.uRain.value = pool; shared.uDamp.value = damp; shared.uDrops.value = weather?.cold ? 0 : rain; shared.uSnow.value.set(air.snow, weather?.cold ? smooth(0.3, 1, rain) : 0);
     const wet = look.wet ?? 0.25; shared.uWet.value = weather ? lerp(wet, Math.max(wet, 0.62), damp) : wet; // mokra droga lśni, ale nie może oślepiać
     // Rozerwane chmury rzucają wyraźne cienie, a pod pełnym zachmurzeniem ich nie widać.
     const shade = look.night ? 0 : 0.2 + look.sky.clouds * 0.45; shared.uCloud.value = weather ? lerp(Math.min(0.75, shade + 0.9 * Math.min(grey, 0.3)), 0.1, smooth(0.45, 0.9, grey)) * open : shade;
@@ -1169,10 +1169,10 @@ export class World {
     const { air, look, detail, flow, eye, dust, weather, drift } = this, dt = clamp(time - (this.clock ?? time), 0, 0.1); this.clock = time;
     if (dt > 0) { tmpP.copy(camera.position).sub(eye).divideScalar(dt); if (tmpP.lengthSq() < 900) flow.lerp(tmpP, 0.25); eye.copy(camera.position); }
     const cold = weather?.cold, rain = cold ? 0 : air.rain, share = detail > 1 ? 1 : detail ? 0.62 : 0.32, U = dust.material.uniforms;
-    this.rain.update(dt, rain, flow, share, this.wetColor);
+    this.rain.update(dt, rain, flow, share, this.wetColor); this.snow.update(dt, cold ? air.rain : 0, flow, share);
     if (detail && this.route) this.splash.update(dt, time, { route: this.route, s: this.s, level: rain, wet: cold ? 0 : air.damp, pose: focus.heading === undefined ? null : focus, v: Math.hypot(flow.x, flow.z) }); else this.splash.mesh.visible = false;
-    // Drobiny niesie wiatr. W śnieżycy wieje mocniej i płatków jest więcej, a w deszczu pyłki i liście opadają.
-    U.speed.value.copy(this.breeze); if (cold) { U.speed.value.lerp(tmpP.set(7, -2.4, 1.6), air.rain * air.rain); dust.geometry.setDrawRange(0, Math.round(lerp(look.dust.n, dust.userData.max * share, air.rain))); }
+    // Drobiny niesie wiatr, w śnieżycy razem z płatkami. W deszczu pyłki i liście opadają.
+    U.speed.value.copy(this.breeze); if (cold) U.speed.value.lerp(tmpP.set(-4, -2.8, 6), air.rain * air.rain);
     drift.addScaledVector(U.speed.value, dt); const B = U.box.value; drift.set(drift.x % B.x, drift.y % B.y, drift.z % B.z); U.drift.value.copy(drift);
     U.alpha.value = dust.userData.alpha * (cold ? 1 : 1 - 0.9 * air.rain); dust.visible = dust.userData.max > 0;
     // Smugi widać, gdy słońce świeci przez dziury w chmurach albo przez mgłę.
@@ -1181,8 +1181,8 @@ export class World {
   }
 
   // ---------- drobinki w powietrzu ----------
-  #makeDust({ kind, color, n: usual, speed: own }, cold) {
-    const n = kind === 'deszcz' ? 0 : cold ? Math.max(usual, 1500) : usual; if (!n) kind = 'pylek'; // krople rysuje osobno opady.js
+  #makeDust({ kind, color, n: usual, speed: own }) {
+    const n = kind === 'deszcz' ? 0 : usual; if (!n) kind = 'pylek'; // krople i gęsty śnieg rysuje osobno opady.js
     if (this.dust) { this.scene.remove(this.dust); this.dust.geometry.dispose(); this.dust.material.uniforms.map.value.dispose(); this.dust.material.dispose(); }
     const big = kind === 'mewy', g = new THREE.BufferGeometry(), r = rng(5);
     g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, () => r()), 3));
@@ -1190,12 +1190,11 @@ export class World {
     const speed = own ?? { deszcz: [-2, -15, 0.7], pylek: [0.5, 0.12, 0.3], liscie: [1.6, -0.9, 0.7], platki: [1.3, -0.6, 0.6], snieg: [0.9, -1.3, 0.5], swietliki: [0.3, 0.1, 0.2], mewy: [5, 0, 3] }[kind];
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: shared.uTime, drift: { value: new THREE.Vector3() }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { deszcz: 230, pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { deszcz: 0.5, pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 }, lead: { value: cold ? 0.36 : 0 }, uRes: shared.uRes },
-      vertexShader: `uniform float uTime, size, lift, lead; uniform vec3 cam, box, drift; uniform vec2 uRes; varying float a;
+      uniforms: { uTime: shared.uTime, drift: { value: new THREE.Vector3() }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { deszcz: 230, pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { deszcz: 0.5, pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 } },
+      vertexShader: `uniform float uTime, size, lift; uniform vec3 cam, box, drift; varying float a;
         void main(){ vec3 p = position * box + drift + vec3(sin(uTime * 0.9 + position.y * 40.0), sin(uTime * 1.3 + position.x * 50.0) * 0.4, cos(uTime * 0.7 + position.z * 30.0)) * 0.6;
-          vec3 mid = cam - vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z) * box.x * lead; // śnieg pada tam, gdzie patrzy kamera
-          p = mod(p - mid, box) - box * 0.5; p.y += lift; float d = length(p); a = smoothstep(box.x * 0.5, box.x * 0.3, d) * smoothstep(1.2, 4.0, d);
-          vec4 v = viewMatrix * vec4(mid + p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = min(size * (lead > 0.0 ? max(1.0, uRes.y / 640.0) : 1.0) / -v.z, 48.0); if (lead > 0.0) a *= smoothstep(1.2, 4.0, -v.z); }`,
+          p = mod(p - cam, box) - box * 0.5; p.y += lift; float d = length(p); a = smoothstep(box.x * 0.5, box.x * 0.3, d) * smoothstep(1.2, 4.0, d);
+          vec4 v = viewMatrix * vec4(cam + p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = min(size / -v.z, 48.0); }`,
       fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float alpha; varying float a;
         void main(){ float t = texture2D(map, gl_PointCoord).a * a * alpha; if (t < 0.02) discard; gl_FragColor = vec4(color, t);
         #include <colorspace_fragment>
