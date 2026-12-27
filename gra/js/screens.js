@@ -10,7 +10,7 @@ import { PLACES, placeSpec } from './miejsca.js';
 import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
 import { album, postcards } from './pocztowki.js';
 import { gallery, photoGrid, viewer } from './zdjecia.js';
-import { auraName } from './look.js';
+import { forecast } from './pogoda.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
 import { MODES, askMode, current, fit, judge, knows, mayAdd, setAskMode } from './gotowosc.js';
@@ -185,7 +185,7 @@ export function route(app, spec, group = '') {
         h('div.actions', h('button.btn.main', { onclick: () => app.startRide({ mode: 'wolna', spec: pick.spec, ...(pack ? { group: pack.id } : {}) }) }, pack ? 'Dołącz do grupy' : 'Jedź tą trasą'),
           h('button.btn.line', { onclick: () => change({ seed: randomSeed() }) }, 'Wymyśl inną'),
           h('button.btn.line', { onclick: () => { p.favorites = fav ? p.favorites.filter(f => routeKey(f) !== r.key) : [pick.spec, ...p.favorites].slice(0, 20); app.save(); draw(); } }, fav ? 'Usuń z ulubionych' : 'Do ulubionych')),
-        r.scenes.length ? h('p', `${capital(auraName(r.biome, r.aura))}. Po drodze: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
+        r.scenes.length ? h('p', `${capital(forecast(r))}. Zobaczysz też: ${highlights(r).slice(0, 8).join(', ')}.`) : null,
         toCollect(p, r),
         r.climbs.length ? h('p', `Podjazdy: ${r.climbs.slice(0, 4).map(c => `${c.name} (${num(c.s1 - c.s0)} m, ${num(c.grade * 100, 1)}%)`).join(', ')}${r.climbs.length > 4 ? ` i ${r.climbs.length - 4} więcej` : ''}.`) : null,
         r.sectors.length ? h('p', `${SURFACES[r.sectors[0].surface].name}: ${r.sectors.map(q => `${q.name} (${num(q.s1 - q.s0)} m)`).join(', ')}.`) : null,

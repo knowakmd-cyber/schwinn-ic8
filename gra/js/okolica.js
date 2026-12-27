@@ -669,7 +669,7 @@ export class Place {
   // ---------- klatka ----------
   update(camera, focus, time = 0) {
     this.#ride(clamp(time - (this.clock ?? time), 0, 0.1), focus); this.clock = time;
-    const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, this.low, c.z); const S = world.seaUniforms; S.sky.value.set(world.look.sky.mid); S.low.value.copy(world.scene.fog.color); S.sunColor.value.set(world.look.sun.color);
+    const { world } = this, c = camera.position, d = camera.getWorldDirection(DIR); this.base.position.set(c.x, this.low, c.z);
     if (!this.at || Math.hypot(focus.x - this.at[0], focus.z - this.at[1]) > 25) {
       this.at = [focus.x, focus.z]; const list = []; for (const t of this.tiles.values()) { t.d = Math.hypot(t.x - focus.x, t.z - focus.z); const on = t.d < VIEW + 140, high = c.y - focus.y > 20; if (!t.ready && t !== this.busy && on) list.push(t); for (const m of t.meshes) m.visible = on && (t.d < (m.userData.view ?? Infinity) || (high && m.renderOrder > 0)); }
       this.queue = list.sort((a, b) => a.d - b.d);

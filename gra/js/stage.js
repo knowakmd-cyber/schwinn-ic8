@@ -122,7 +122,7 @@ export class Stage {
   /** from: miejsce startu, gdy jazda zaczyna się w połowie góry. */
   setRoute(route, from = 0) {
     this.route = route;
-    this.world.setRoute(route); this.zoo.setRoute(route);
+    this.world.setRoute(route, from); this.zoo.setRoute(route);
     this.anim.clear();
     const p = route.at(from);
     this.eye.set(p.x, p.y + 3, p.z);
@@ -177,7 +177,7 @@ export class Stage {
     this.#hareAndCoins(ride, dt);
     if (ride.course) (this.course ??= new CourseView(this.world.scene, this.world.mats.prop)).update(ride, this.time, this.world); else this.course?.hide();
     this.#moveCamera(me, mine, dt);
-    this.world.update(this.camera, mine, this.time);
+    this.world.update(this.camera, mine, this.time, me.s);
     this.zoo.update(dt, me, ride.riders, this.camera);
     this.#radar(ride);
   }
@@ -274,7 +274,7 @@ export class Stage {
     cam.lookAt(pose.x, pose.y + (innerWidth > innerHeight ? -0.35 : 1.1), pose.z);
     cam.rotateY(innerWidth > innerHeight ? 0.3 : 0);
     if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
-    this.world.update(cam, pose, this.time);
+    this.world.update(cam, pose, this.time, rider.s);
     this.zoo.update(dt, rider, [rider], cam);
   }
 
@@ -336,10 +336,10 @@ export class Stage {
   }
   /** Poświata i smugi światła. W mieście świecą neony, a w dzień słońce. */
   #glow() {
-    const { look } = this.world, S = P.copy(shared.uSunDir.value), ahead = S.dot(this.camera.getWorldDirection(Q3));
+    const { look, air, weather } = this.world, S = P.copy(shared.uSunDir.value), ahead = S.dot(this.camera.getWorldDirection(Q3));
     S.multiplyScalar(1000).add(this.camera.position).project(this.camera);
-    const beam = look.night || look.rain === 1 ? 0 : clamp((ahead - 0.45) * 2.2, 0, 1) * (look.haze ? 0.95 : 0.8);
-    (this.glow ??= new Glow(this.renderer)).draw(Q3.set(S.x * 0.5 + 0.5, S.y * 0.5 + 0.5, beam), look.night ? { power: 0.95, from: 0.55 } : { power: 0.42, from: look.ground.a > 0xd0d0d0 ? 0.92 : 0.82 });
+    const beam = look.night ? 0 : clamp((ahead - 0.45) * 2.2, 0, 1) * (look.haze ? 0.95 : 0.8) * (weather ? 0.55 : 1) * (1 - smooth(0.4, 0.85, air.grey)); // w dzień wachlarz promieni rysuje już samo niebo
+    (this.glow ??= new Glow(this.renderer)).draw(Q3.set(S.x * 0.5 + 0.5, S.y * 0.5 + 0.5, beam), look.night ? { power: 0.95, from: 0.55 } : { power: 0.42 - 0.14 * air.damp, from: look.ground.a > 0xd0d0d0 ? 0.92 : 0.82 + 0.1 * air.damp });
   }
 
   /** Pozycja nad głową kolarza na ekranie, do etykiet z imionami. */

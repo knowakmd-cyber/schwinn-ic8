@@ -73,8 +73,8 @@ function draw({ renderer, canvas }, id) {
 
   // Wartości wspólne ze światem gry wracają potem na swoje miejsce.
   const full = canvas.width, w = Math.min(600, full), hgt = Math.min(canvas.height, Math.round((w * 2) / 3)), k = renderer.getPixelRatio();
-  const keep = ['uNight', 'uCloud', 'uRain', 'uCold'].map(n => [n, shared[n].value]), copies = ['uSunDir', 'uSkyTint', 'uSunFog', 'uRes'].map(n => [n, shared[n].value.clone()]);
-  shared.uNight.value = mood.night; shared.uCloud.value = shared.uRain.value = shared.uCold.value = 0;
+  const keep = ['uNight', 'uCloud', 'uRain', 'uDamp', 'uCold'].map(n => [n, shared[n].value]), copies = ['uSunDir', 'uSkyTint', 'uSunFog', 'uRes', 'uMist'].map(n => [n, shared[n].value.clone()]);
+  shared.uNight.value = mood.night; shared.uCloud.value = shared.uRain.value = shared.uDamp.value = shared.uCold.value = 0; shared.uMist.value.x = 0;
   shared.uSunDir.value.copy(S.sun.position).normalize(); shared.uSkyTint.value.set(mid); shared.uSunFog.value.set(low).convertLinearToSRGB(); shared.uRes.value.set(w, hgt);
   cam.aspect = w / hgt; cam.updateProjectionMatrix();
   const out = document.createElement('canvas'); out.width = w; out.height = hgt;

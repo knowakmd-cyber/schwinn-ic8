@@ -455,7 +455,7 @@ const app = {
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
   leave() { if (!this.demo) P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
-  endRide() { this.unpause(); this.ride = this.guide = this.lens = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); this.track(); },
+  endRide() { this.unpause(); this.ride = this.guide = this.lens = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); audio.setRain(0); this.track(); },
 
   async finish(result) {
     const { ride } = this, quick = result.reason === 'przerwana';
@@ -579,7 +579,7 @@ function frame(now) {
     stage.update(ride, app.kit(), app.held ? 0 : Math.min(dt * pace, 0.1));
     app.hud.update(dt, stage);
     if (!app.held) app.lens?.tick(Math.min(dt, 0.1) * pace);
-    if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); }
+    if (now > windAt) { windAt = now + 250; audio.setWind(app.held ? 0 : ride.me.v); const { air, weather } = stage.world; audio.setRain(app.held || weather?.cold ? 0 : air.rain); }
   } else stage.idle(app.model, P.kitColors(app.p ?? P.newProfile()), Math.min(dt, 0.1));
   if (ride || !(rest || spare())) stage.tune(ms); // przed rysowaniem, bo zmiana rozmiaru czyści obraz
   stage.render(dt);

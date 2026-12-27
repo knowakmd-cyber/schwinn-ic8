@@ -9,11 +9,13 @@ import { LANDMARKS, MOUNTAIN, TALL } from './miasta.js';
 import { bridge, structure, water } from './budowle.js';
 import { Colliders, define, shape } from './kolizje.js';
 import { Place, placeLook } from './okolica.js';
+import { Beams, Rain, Splash } from './opady.js';
+import { fairLook, palettes, weatherOf } from './pogoda.js';
 import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } from './ulice.js';
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
 import './domy.js';     // a ten domy, skały i duże ozdoby
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, streetMaterial, treeMaterial, walkTexture } from './materials.js';
+import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, ridgeMaterial, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, streetMaterial, treeMaterial, walkTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -64,7 +66,10 @@ const SHIRTS = [0xe02f3c, 0xffc21a, 0x2e9be6, 0xffffff, 0x1f8a4c, 0xff7fb0, 0xff
  * Kolejność malowania. Najpierw to, co stoi blisko i zasłania resztę, potem droga i ziemia, a na końcu góry i niebo.
  * Karta graficzna nie liczy wtedy punktów, których i tak nie widać.
  */
-const ORDER = { road: 20, land: 21, ridge: 45, sky: 50 };
+const ORDER = { road: 20, land: 21, ridge: 45, sky: 50 }, TINTS = new Set(['top', 'mid', 'low', 'sun', 'up', 'down']);
+
+/** Powietrze bez żadnych zjawisk. */
+const CLEAR = { grey: 0, rain: 0, fog: 0, mist: 0, beam: 0, bow: 0, pool: 0, damp: 0 };
 
 export class World {
   constructor() {
@@ -94,6 +99,8 @@ export class World {
     this.#makeSky();
     this.#makeSea();
     this.#makeGlare();
+    this.rain = new Rain(this.scene); this.splash = new Splash(this.scene); this.beams = new Beams(this.scene);
+    this.air = { ...CLEAR }; this.flow = new THREE.Vector3(); this.eye = new THREE.Vector3(); this.drift = new THREE.Vector3(); this.s = 0; // pogoda w tym miejscu trasy, prędkość kamery i wiatr
     this.pool = [];
     this.chunks = new Map(); this.old = new Map(); // old: kawałki poprzedniej drogi, widoczne, dopóki nowa nie jest gotowa
     this.jobs = [];
@@ -137,11 +144,13 @@ export class World {
   /** Blask słońca na obiektywie. Gaśnie, gdy słońce schowa się za zboczem. */
   #makeGlare() {
     this.glare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, power: { value: 0 } },
+      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { color: { value: new THREE.Color() }, power: { value: 0 }, fan: { value: 0 }, uTime: shared.uTime, noiseMap: shared.uNoise },
       vertexShader: 'varying vec2 q; void main(){ q = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 q; uniform vec3 color; uniform float power;
+      fragmentShader: `varying vec2 q; uniform vec3 color; uniform float power, fan, uTime; uniform sampler2D noiseMap;
         void main(){ float d = length(q), a = atan(q.y, q.x), k = max(1.0 - d, 0.0); float star = pow(abs(cos(a * 3.0 + 0.4)), 26.0) * 0.3 + pow(abs(cos(a * 5.0 + 1.3)), 40.0) * 0.16;
-          gl_FragColor = vec4(color * power * (k * k * k * 0.5 + pow(k, 14.0) * 0.8 + star * pow(k, 4.0)), 1.0); }`,
+          // Wachlarz promieni: światło przeciska się między chmurami i powoli wędruje.
+          float rays = fan > 0.0 ? smoothstep(0.4, 0.66, texture2D(noiseMap, vec2(a * 0.31831, uTime * 0.006)).g) * smoothstep(0.3, 0.65, texture2D(noiseMap, vec2(a * 0.31831 + 0.4, 0.3 - uTime * 0.004)).r + 0.1) * smoothstep(0.0, 0.16, d) * k * sqrt(k) : 0.0;
+          gl_FragColor = vec4(color * power * (k * k * k * 0.5 + pow(k, 14.0) * 0.8 + star * pow(k, 4.0) + rays * fan), 1.0); }`,
     }));
     this.glare.frustumCulled = false; this.glare.renderOrder = 60; this.sunUp = 1;
     this.scene.add(this.glare);
@@ -157,8 +166,8 @@ export class World {
       const hint = this.route.sAtX(focus.x), out = {};
       for (const d of [25, 60, 110, 180, 270, 380]) { const x = camera.position.x + S.x * d, z = camera.position.z + S.z * d; if (this.ground(x, z, hint + S.x * d, out).y > camera.position.y + S.y * d) { this.sunUp = 0; break; } }
     }
-    const want = look.night || look.rain === 1 || !this.detail ? 0 : this.sunUp * (0.95 - 0.55 * look.sky.clouds) * smooth(0.45, 0.85, ahead);
-    U.power.value += (want - U.power.value) * 0.12; U.color.value.set(look.sun.color).convertLinearToSRGB();
+    const { grey, fog, beam } = this.air, want = look.night || !this.detail ? 0 : this.sunUp * (0.95 - 0.55 * look.sky.clouds) * (this.weather ? 0.78 : 1) * (1 - smooth(0.4, 0.8, grey)) * (1 - 0.45 * fog) * smooth(0.45, 0.85, ahead);
+    U.power.value += (want - U.power.value) * 0.12; U.fan.value = beam * 0.75; U.color.value.set(look.sun.color).convertLinearToSRGB();
     glare.visible = U.power.value > 0.01;
   }
 
@@ -166,14 +175,14 @@ export class World {
   #makeSky() {
     this.skyUniforms = {
       top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() },
-      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, ...gradeUniforms,
+      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, veil: { value: 0 }, ...gradeUniforms,
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }', // najdalej, jak się da
       fragmentShader: `
         varying vec3 dir; uniform vec3 top, mid, low, sunColor, sunDir; uniform sampler2D noiseMap;
-        uniform float uTime, clouds, stars, aurora, night, rainbow;
+        uniform float uTime, clouds, stars, aurora, night, rainbow, veil;
         ${GRADE}
         float puff(vec2 p) { return texture2D(noiseMap, p * 0.075).r * 0.62 + texture2D(noiseMap, p * 0.27 + 0.3).r * 0.27 + texture2D(noiseMap, p * 0.42 + 0.7).g * 0.11; }
         void main(){
@@ -187,7 +196,7 @@ export class World {
             float band = smoothstep(0.17, 0.0, abs(h - 0.22 - w * 0.42)) * (0.45 + 0.55 * texture2D(noiseMap, vec2(uv.x * 0.6 + uTime * 0.012, 0.7)).g);
             c += band * aurora * mix(vec3(0.05, 0.75, 0.5), vec3(0.45, 0.25, 0.8), smoothstep(0.2, 0.6, h)) * 0.55;
           }
-          float disc = smoothstep(0.99935, 0.9997, s);
+          float disc = smoothstep(0.99935, 0.9997, s) * (1.0 - veil);
           c += sunColor * (pow(s, 6.0) * 0.14 + pow(s, 90.0) * 0.35) * (1.0 - night * 0.7);
           vec2 cu = uv + vec2(uTime * 0.014, uTime * 0.004);
           float n = puff(cu), edge = 0.6 - clouds * 0.22;
@@ -212,7 +221,7 @@ export class World {
     this.sky = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 4), mat);
     this.sky.frustumCulled = false; this.sky.renderOrder = ORDER.sky;
     this.scene.add(this.sky);
-    this.ridge = new THREE.Mesh(new THREE.BufferGeometry(), paintedMaterial({ vertexColors: true, fog: false }));
+    this.ridge = new THREE.Mesh(new THREE.BufferGeometry(), ridgeMaterial(this.veil = { value: new THREE.Vector4() }));
     this.ridge.frustumCulled = false; this.ridge.renderOrder = ORDER.ridge;
     this.scene.add(this.ridge);
   }
@@ -333,10 +342,12 @@ export class World {
   }
 
   // ---------- trasa ----------
-  setRoute(route) {
-    this.route = route;
+  /** from: ile metrów od startu zaczyna się jazda. */
+  setRoute(route, from = 0) {
+    this.route = route; this.s = from;
+    const plan = this.weather = weatherOf(route), clear = plan ? fairLook(route, plan) : lookFor(route.biome, route.aura, this.#streets(route));
     this.place?.close(route.place); this.place = null;
-    const look = this.look = route.place ? placeLook(lookFor(route.biome, route.aura), route.place) : lookFor(route.biome, route.aura, this.#streets(route)), scenes = this.scenes = scenesFor(route.biome, look), skin = route.biome + (look.streets ? '#' : ''), fog = look.fog ?? [90, FOG_FAR];
+    const look = this.look = route.place ? placeLook(clear, route.place) : clear, scenes = this.scenes = scenesFor(route.biome, look), skin = route.biome + (look.streets ? '#' : ''), fog = look.fog ?? [90, FOG_FAR];
     // Ozdoby dla każdej okolicy. W kawałku jest miejsce na najgęstszą z nich.
     this.mix = new Map([['', look], ...Object.entries(scenes)].map(([id, s]) => [id, new Map(sceneProps(look, id && s).map(q => [q[0], q]))]));
     this.kinds = new Map();
@@ -348,7 +359,6 @@ export class World {
       for (const rows of [look.rows, ...Object.values(scenes).map(q => q.rows ?? [])]) for (const q of rows) for (const kind in q.set) this.homes.set(kind, Math.max(this.homes.get(kind) ?? 0, 2 * Math.ceil(CH / q.w) + 14));
     }
     for (const props of this.mix.values()) for (const [kind, q] of props) this.kinds.set(kind, Math.max(this.kinds.get(kind) ?? 0, q[1]));
-    this.scene.fog.near = fog[0]; this.scene.fog.far = this.seaUniforms.far.value = fog[1];
     this.ahead = Math.min(AHEAD, Math.ceil(fog[1] / CH) + 1);
     for (const ch of this.chunks.values()) this.#release(ch);
     for (const ch of this.old.values()) this.#release(ch);
@@ -357,15 +367,12 @@ export class World {
     const own = skin + (look.lamps ? '*' : '');
     if (this.poolBiome !== own) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = own; }
 
-    const S = this.skyUniforms, { sky, sun, ambient, ground } = look;
-    S.top.value.set(sky.top); S.mid.value.set(sky.mid); S.low.value.set(sky.low); S.sunColor.value.set(sun.color);
-    S.clouds.value = sky.clouds; S.stars.value = sky.stars ?? 0; S.aurora.value = sky.aurora ?? 0; S.night.value = look.night ? 1 : 0; S.rainbow.value = look.rainbow ?? 0; shared.uRain.value = look.rain ?? 0;
-    this.scene.fog.color.set(sky.low).lerp(c1.set(sky.mid), 0.3);
-    shared.uSunFog.value.set(sky.low).lerp(c1.set(sun.color), 0.6).convertLinearToSRGB(); // mgła miesza się po konwersji kolorów
-    const flat = Math.cos(sun.alt);
+    const { sun, ground } = look, flat = Math.cos(sun.alt);
     shared.uSunDir.value.set(flat * Math.cos(sun.az), Math.sin(sun.alt), flat * Math.sin(sun.az)).normalize();
-    this.sun.color.set(sun.color); this.sun.intensity = sun.power;
-    this.ambient.color.set(ambient.sky); this.ambient.groundColor.set(ambient.ground); this.ambient.intensity = ambient.power;
+    this.skyUniforms.night.value = look.night ? 1 : 0;
+    this.tones = palettes({ ...look, fog }, route.biome, plan).map(q => Object.fromEntries(Object.entries(q).map(([k, v]) => [k, TINTS.has(k) ? new THREE.Color(v) : v])));
+    const wet = look.rain ?? 0; Object.assign(this.air, CLEAR, { rain: wet, pool: wet, damp: wet, bow: look.rainbow ?? 0 });
+    this.#blend(true); // góry na horyzoncie liczymy dla pogodnego dnia, a mgła i deszcz zasłonią je w czasie jazdy
     if (!this.asphalt.has(skin)) this.asphalt.set(skin, roadTexture(look));
     if (!this.soil.has(look.soil)) this.soil.set(look.soil, groundTexture(look.soil));
     const { surface } = route.sectors[0] ?? {};
@@ -377,14 +384,15 @@ export class World {
     if ((look.city || route.biome === 'miasto') && !this.signs.has(route.biome)) this.signs.set(route.biome, signsTexture(route.biome)); if (look.city) paintStreets(route.biome, shared.uStreet.value);
     shared.uSigns.value = this.signs.get(route.biome) ?? this.noise;
     this.mats.road.map = this.mats.street.map = this.mats.lane.map = this.asphalt.get(skin); this.mats.ground.map = this.soil.get(look.soil);
-    shared.uSkyTint.value.set(sky.mid).lerp(c1.set(sky.low), 0.4); shared.uWet.value = look.wet ?? 0.25; shared.uCloud.value = look.night ? 0 : 0.2 + sky.clouds * 0.45; shared.uCold.value = route.biome === 'zima' ? 1 : 0;
+    shared.uCold.value = route.biome === 'zima' ? 1 : 0;
     shared.uCrop.value.forEach((q, i) => q.set((look.crops ?? [ground.field, ground.a, ground.fieldB, ground.b])[i]));
-    this.mats.shade.uniforms.uInk.value.set(look.shade ?? 0x16240f); this.mats.shade.uniforms.uDark.value = look.night ? 0.35 : 0.5;
+    this.mats.shade.uniforms.uInk.value.set(look.shade ?? 0x16240f);
     this.colors = Object.fromEntries(Object.entries(ground).filter(([k]) => !['hill', 'wall', 'snowLine'].includes(k)).map(([k, v]) => [k, new THREE.Color(v)]));
     this.sea.visible = Boolean(look.sea);
-    if (look.sea) { const U = this.seaUniforms; U.shallow.value.set(look.sea.shallow); U.deep.value.set(look.sea.deep); U.sky.value.set(sky.mid); U.low.value.copy(this.scene.fog.color); U.sunColor.value.set(sun.color); }
+    if (look.sea) { const U = this.seaUniforms; U.shallow.value.set(look.sea.shallow); U.deep.value.set(look.sea.deep); }
     this.#makeRidge(look, route.seed);
-    this.#makeDust(look.dust);
+    this.#makeDust(look.dust, plan?.cold); this.wetColor = look.dust.kind === 'deszcz' ? look.dust.color : 0xdfe9f2; this.splash.clear(); this.flow.set(0, 0, 0); this.eye.set(0, -1e4, 0);
+    this.#blend();
     this.markers = this.#markers(route);
     for (const m of this.labels?.values() ?? []) { m.map.dispose(); m.dispose(); }
     this.labels = new Map(this.markers.filter(m => m.label).map(m => [m.label, paintedMaterial({ map: bannerTexture(m.label, '#d7263d') })]));
@@ -483,7 +491,6 @@ export class World {
     if (!this.riverMat) { this.riverMat = this.sea.material.clone(); Object.assign(this.riverMat.uniforms, { ...S, shallow: { value: new THREE.Color() }, deep: { value: new THREE.Color() } }); }
     if (look.sea) { this.riverMat.uniforms.shallow.value.set(look.sea.shallow); this.riverMat.uniforms.deep.value.set(look.sea.deep); }
     else { this.riverMat.uniforms.shallow.value.set(shallow); this.riverMat.uniforms.deep.value.set(deep); }
-    S.sky.value.set(look.sky.mid); S.low.value.copy(this.scene.fog.color); S.sunColor.value.set(look.sun.color);
     for (const q of route.rivers) {
       const w = new THREE.Mesh(water(q, riverBend), this.riverMat), b = new THREE.Mesh(bridge(route, q, route.biome), this.mats.prop);
       w.position.set(q.x, q.y, q.z); b.position.set(q.x, q.y + q.depth, q.z); b.castShadow = b.receiveShadow = true;
@@ -1137,8 +1144,45 @@ export class World {
     return q;
   }
 
+  // ---------- pogoda ----------
+  /** Miesza barwy nieba, światło, mgłę i wilgoć według pogody w tym miejscu. fair: tylko najlepsza pogoda. */
+  #blend(fair = false) {
+    const { look, weather, air, tones: [A, B, C], scene: { fog } } = this, S = this.skyUniforms, U = this.seaUniforms;
+    if (weather && !fair) weather.at(this.s, air);
+    const { grey, rain, fog: haze, mist, bow, pool, damp } = air, thick = haze * 0.92, open = 1 - thick;
+    const tint = (k, to) => { to.copy(A[k]); if (weather) to.lerp(B[k], grey).lerp(C[k], thick); return to; }, size = k => (weather ? lerp(lerp(A[k], B[k], grey), C[k], thick) : A[k]), reach = k => (weather ? Math.exp(lerp(lerp(Math.log(A[k]), Math.log(B[k]), grey * 0.5 + 0.5 * rain), Math.log(C[k]), haze)) : A[k]);
+    tint('top', S.top.value); const mid = tint('mid', S.mid.value), low = tint('low', S.low.value), sun = tint('sun', S.sunColor.value);
+    S.clouds.value = size('clouds'); S.stars.value = size('stars') * (1 - grey); S.aurora.value = size('aurora') * (1 - grey); S.rainbow.value = bow; S.veil.value = weather ? smooth(0.45, 0.85, grey) : 0;
+    fog.color.copy(low).lerp(mid, 0.3); fog.near = reach('near'); fog.far = U.far.value = reach('far');
+    shared.uSunFog.value.copy(low).lerp(sun, 0.6 * (1 - 0.8 * smooth(0.4, 0.9, grey))).convertLinearToSRGB(); // mgła miesza się po konwersji kolorów
+    this.sun.color.copy(sun); this.sun.intensity = size('power'); tint('up', this.ambient.color); tint('down', this.ambient.groundColor); this.ambient.intensity = size('soft');
+    U.sky.value.copy(mid); U.low.value.copy(fog.color); U.sunColor.value.copy(sun);
+    shared.uSkyTint.value.copy(mid).lerp(low, 0.4); shared.uRain.value = pool; shared.uDamp.value = damp; shared.uDrops.value = weather?.cold ? 0 : rain;
+    const wet = look.wet ?? 0.25; shared.uWet.value = weather ? lerp(wet, Math.max(wet, 0.62), damp) : wet; // mokra droga lśni, ale nie może oślepiać
+    // Rozerwane chmury rzucają wyraźne cienie, a pod pełnym zachmurzeniem ich nie widać.
+    const shade = look.night ? 0 : 0.2 + look.sky.clouds * 0.45; shared.uCloud.value = weather ? lerp(Math.min(0.75, shade + 0.9 * Math.min(grey, 0.3)), 0.1, smooth(0.45, 0.9, grey)) * open : shade;
+    shared.uMist.value.x = mist; this.mats.shade.uniforms.uDark.value = (look.night ? 0.35 : 0.5) * (1 - 0.6 * smooth(0.3, 1, grey)) * open;
+    c1.copy(fog.color).convertLinearToSRGB(); this.veil.value.set(c1.r, c1.g, c1.b, clamp(Math.max(haze * 1.05, rain * 0.62, grey * 0.4, mist * 0.3), 0, 0.97));
+  }
+  /** Krople, bryzgi, śnieg i smugi słońca wokół kamery. */
+  #fall(camera, focus, time) {
+    const { air, look, detail, flow, eye, dust, weather, drift } = this, dt = clamp(time - (this.clock ?? time), 0, 0.1); this.clock = time;
+    if (dt > 0) { tmpP.copy(camera.position).sub(eye).divideScalar(dt); if (tmpP.lengthSq() < 900) flow.lerp(tmpP, 0.25); eye.copy(camera.position); }
+    const cold = weather?.cold, rain = cold ? 0 : air.rain, share = detail > 1 ? 1 : detail ? 0.62 : 0.32, U = dust.material.uniforms;
+    this.rain.update(dt, rain, flow, share, this.wetColor);
+    if (detail && this.route) this.splash.update(dt, time, { route: this.route, s: this.s, level: rain, wet: cold ? 0 : air.damp, pose: focus.heading === undefined ? null : focus, v: Math.hypot(flow.x, flow.z) }); else this.splash.mesh.visible = false;
+    // Drobiny niesie wiatr. W śnieżycy wieje mocniej i płatków jest więcej, a w deszczu pyłki i liście opadają.
+    U.speed.value.copy(this.breeze); if (cold) { U.speed.value.lerp(tmpP.set(7, -2.4, 1.6), air.rain * air.rain); dust.geometry.setDrawRange(0, Math.round(lerp(look.dust.n, dust.userData.max * share, air.rain))); }
+    drift.addScaledVector(U.speed.value, dt); const B = U.box.value; drift.set(drift.x % B.x, drift.y % B.y, drift.z % B.z); U.drift.value.copy(drift);
+    U.alpha.value = dust.userData.alpha * (cold ? 1 : 1 - 0.9 * air.rain); dust.visible = dust.userData.max > 0;
+    // Smugi widać, gdy słońce świeci przez dziury w chmurach albo przez mgłę.
+    const gap = detail && !look.night ? air.beam * (1 - smooth(0.55, 0.85, air.grey)) : 0; this.beams.update(this.sun.color, gap * smooth(0.1, 0.4, air.grey) * 0.2, gap * (Math.max(air.mist, air.fog) * 0.15 + air.damp * 0.03));
+    const M = shared.uMist.value, y = focus.y - 0.6; M.y = Math.abs(M.y - y) > 30 || dt === 0 ? y : M.y + (y - M.y) * Math.min(1, dt * 1.2);
+  }
+
   // ---------- drobinki w powietrzu ----------
-  #makeDust({ kind, color, n, speed: own }) {
+  #makeDust({ kind, color, n: usual, speed: own }, cold) {
+    const n = kind === 'deszcz' ? 0 : cold ? Math.max(usual, 1500) : usual; if (!n) kind = 'pylek'; // krople rysuje osobno opady.js
     if (this.dust) { this.scene.remove(this.dust); this.dust.geometry.dispose(); this.dust.material.uniforms.map.value.dispose(); this.dust.material.dispose(); }
     const big = kind === 'mewy', g = new THREE.BufferGeometry(), r = rng(5);
     g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, () => r()), 3));
@@ -1146,24 +1190,26 @@ export class World {
     const speed = own ?? { deszcz: [-2, -15, 0.7], pylek: [0.5, 0.12, 0.3], liscie: [1.6, -0.9, 0.7], platki: [1.3, -0.6, 0.6], snieg: [0.9, -1.3, 0.5], swietliki: [0.3, 0.1, 0.2], mewy: [5, 0, 3] }[kind];
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: shared.uTime, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { deszcz: 230, pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { deszcz: 0.5, pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 } },
-      vertexShader: `uniform float uTime, size, lift; uniform vec3 cam, box, speed; varying float a;
-        void main(){ vec3 p = position * box + speed * uTime + vec3(sin(uTime * 0.9 + position.y * 40.0), sin(uTime * 1.3 + position.x * 50.0) * 0.4, cos(uTime * 0.7 + position.z * 30.0)) * 0.6;
-          p = mod(p - cam, box) - box * 0.5; p.y += lift; float d = length(p); a = smoothstep(box.x * 0.5, box.x * 0.3, d) * smoothstep(1.2, 4.0, d);
-          vec4 v = viewMatrix * vec4(cam + p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = min(size / -v.z, 48.0); }`,
+      uniforms: { uTime: shared.uTime, drift: { value: new THREE.Vector3() }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...box) }, speed: { value: new THREE.Vector3(...speed) }, map: { value: spriteTexture(kind) }, color: { value: new THREE.Color(color) }, size: { value: { deszcz: 230, pylek: 26, liscie: 95, platki: 74, snieg: 52, swietliki: 60, mewy: 900 }[kind] }, alpha: { value: { deszcz: 0.5, pylek: 0.55, snieg: 0.95, swietliki: 0.8 }[kind] ?? 1 }, lift: { value: big ? 26 : 0 }, lead: { value: cold ? 0.36 : 0 }, uRes: shared.uRes },
+      vertexShader: `uniform float uTime, size, lift, lead; uniform vec3 cam, box, drift; uniform vec2 uRes; varying float a;
+        void main(){ vec3 p = position * box + drift + vec3(sin(uTime * 0.9 + position.y * 40.0), sin(uTime * 1.3 + position.x * 50.0) * 0.4, cos(uTime * 0.7 + position.z * 30.0)) * 0.6;
+          vec3 mid = cam - vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z) * box.x * lead; // śnieg pada tam, gdzie patrzy kamera
+          p = mod(p - mid, box) - box * 0.5; p.y += lift; float d = length(p); a = smoothstep(box.x * 0.5, box.x * 0.3, d) * smoothstep(1.2, 4.0, d);
+          vec4 v = viewMatrix * vec4(mid + p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = min(size * (lead > 0.0 ? max(1.0, uRes.y / 640.0) : 1.0) / -v.z, 48.0); if (lead > 0.0) a *= smoothstep(1.2, 4.0, -v.z); }`,
       fragmentShader: `uniform sampler2D map; uniform vec3 color; uniform float alpha; varying float a;
         void main(){ float t = texture2D(map, gl_PointCoord).a * a * alpha; if (t < 0.02) discard; gl_FragColor = vec4(color, t);
         #include <colorspace_fragment>
         }`,
     });
-    this.dust = new THREE.Points(g, mat);
+    this.breeze = new THREE.Vector3(...speed); this.dust = new THREE.Points(g, mat); this.dust.userData = { max: n, alpha: mat.uniforms.alpha.value };
     this.dust.frustumCulled = false; this.dust.renderOrder = 5;
     this.scene.add(this.dust);
   }
 
   // ---------- klatka ----------
-  update(camera, focus, time) {
-    shared.uTime.value = time;
+  /** s: ile metrów od startu jest kolarz. Od tego zależy pogoda. */
+  update(camera, focus, time, s = this.s) {
+    shared.uTime.value = time; this.s = s; if (this.weather) this.#blend(); this.#fall(camera, focus, time);
     this.ridge.position.set(camera.position.x, camera.position.y * 0.6, camera.position.z);
     if (this.towers.length) { const s = this.route.sAtX(focus.x); for (const t of this.towers) t.visible = Math.abs(t.userData.s - s) > 750; }
     this.sea.position.set(camera.position.x, SEA_Y, camera.position.z);
@@ -1193,6 +1239,8 @@ export class World {
     for (const m of this.fixed) m.visible = Math.abs(m.position.x - camera.position.x) < this.scene.fog.far + 200;
     for (const [i, ch] of this.chunks) {
       if (!ch.ready) continue;
+      // Tego, co całkiem znika we mgle, karta nie musi rysować.
+      ch.group.visible = i * CH - camera.position.x < this.scene.fog.far + 60 && !(this.old.size && i >= this.edge); if (!ch.group.visible) continue;
       for (const e of ch.extras) { const q = e.userData.roof; if (q) e.visible = camera.position.y < q.y || Math.abs(camera.position.x - q.x) > q.reach; } // z lotu ptaka dach zasłaniałby drogę
       const dist = i * CH + CH / 2 - camera.position.x;
       for (const kind in ch.inst) {

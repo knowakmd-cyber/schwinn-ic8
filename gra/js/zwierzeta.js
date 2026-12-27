@@ -254,7 +254,7 @@ export class Zoo {
     for (const f of this.sky) {
       if (!f.birds.length) {
         f.wait -= dt;
-        if (f.wait > 0 || world.look.rain === 1 || (this.few && f.form !== 'kolo')) continue;
+        if (f.wait > 0 || world.air.rain > 0.5 || (this.few && f.form !== 'kolo')) continue;
         const r = this.r, p = route.at(Math.min(me.s + (f.form === 'jaskolki' ? 45 : 170), route.length)), side = world.look.sea ? -1 : r() < 0.5 ? -1 : 1;
         f.t = 0; f.h = p.heading; f.x = p.x; f.y = p.y; f.z = p.z; f.side = side;
         if (f.form === 'klucz') { f.h = p.heading + side * r.range(0.35, 0.8); f.y += r.range(30, 44); f.x -= Math.cos(f.h) * 70; f.z -= Math.sin(f.h) * 70; f.life = 34; f.birds = Array.from({ length: r.int(7, 11) }, (_, i) => ({ k: Math.ceil(i / 2) * (i % 2 ? 1 : -1), beat: r() * 6 })); }

@@ -1,6 +1,6 @@
 // Dźwięki tworzone w locie, bez plików. Głos korzysta z polskiej mowy w systemie, jeśli tablet ją ma.
 
-let ctx = null, out = null, wind = null;
+let ctx = null, out = null, wind = null, rain = null;
 export const audio = {
   on: true, voice: false,
 
@@ -57,6 +57,21 @@ export const audio = {
     const t = ctx.currentTime;
     wind.gain.gain.setTargetAtTime(this.on ? Math.min(0.32, (v / 16) ** 2 * 0.3) : 0, t, 0.4);
     wind.filter.frequency.setTargetAtTime(260 + v * 55, t, 0.4);
+  },
+
+  /** Szum deszczu: level od 0 do 1. */
+  setRain(level) {
+    if (!ctx || (!rain && !level)) return;
+    if (!rain) {
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (0.35 + 0.65 * Math.random() ** 6);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const high = ctx.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = 900;
+      const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 5200;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      src.connect(high).connect(soft).connect(gain).connect(out); src.start(); rain = { gain };
+    }
+    rain.gain.gain.setTargetAtTime(this.on ? Math.min(1, level) * 0.075 : 0, ctx.currentTime, 0.8);
   },
 
   say(text) {

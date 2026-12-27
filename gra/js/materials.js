@@ -12,7 +12,10 @@ export const shared = {
   uNoise: { value: null },
   uCloud: { value: 0.4 },                           // siła cieni chmur
   uWet: { value: 0.25 },                            // połysk drogi
-  uRain: { value: 0 },                              // kałuże
+  uRain: { value: 0 },                              // ile wody stoi w kałużach
+  uDamp: { value: 0 },                              // jak mokra jest cała nawierzchnia i ziemia
+  uDrops: { value: 0 },                             // jak mocno teraz pada: kręgi na wodzie
+  uMist: { value: new THREE.Vector3(0, 0, 0.2) },   // mgła przy ziemi: siła, poziom drogi, 1 / grubość warstwy
   uPave: { value: null },                           // druga nawierzchnia: bruk, szuter albo ubity śnieg
   uFine: { value: 0 },                              // relief ziemi i drogi z bliska, tylko na najwyższym poziomie
   uGrain: { value: 1 },                             // faktury modeli z bliska: kora, deski, dachówki, kamień
@@ -26,6 +29,20 @@ export const shared = {
   uStreet: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, // rodzaje ulic w mieście: pasy, tory, drogi rowerowe
   uCrop: { value: [0, 0, 0, 0].map(() => new THREE.Color()) }, // kolory pól uprawnych
 };
+
+/** Kałuże: najpierw stają w najniższych miejscach, potem się rozlewają. Kręgi rysują spadające krople, a w wodzie odbijają się chmury. */
+const POOLS = `
+  uniform float uRain, uDamp, uDrops; float puddle = 0.0;
+  float pool(vec2 g) { float lo = mix(0.7, 0.55, uRain); return min(1.0, uRain * 4.0) * smoothstep(lo, lo + 0.08, texture2D(uNoise, g * vec2(0.031, 0.044)).r + (texture2D(uNoise, g * 0.21).g - 0.5) * 0.1); }
+  float ring(vec2 p, float speed) {
+    vec2 c = mod(floor(p), 61.0); float h = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5), k = fract(uTime * speed + h), d = length(fract(p) - 0.5 - (vec2(fract(h * 17.3), fract(h * 41.7)) - 0.5) * 0.5) - k * 0.3;
+    return step(h, uDrops) * smoothstep(0.05, 0.0, abs(d)) * (1.0 - k) * (1.0 - k);
+  }
+  vec3 mirror(vec3 ray, vec2 g, float wide, float far) {
+    vec2 u = ray.xz / (abs(ray.y) + 0.16); vec3 sky = uSkyTint * mix(0.8, 1.3, smoothstep(0.42, 0.6, texture2D(uNoise, (u + uTime * vec2(0.014, 0.004)) * 0.075).r));
+    float near = uDrops > 0.0 ? smoothstep(24.0, 8.0, far) : 0.0, rings = near > 0.0 ? (ring(g * 2.3, 1.3) + ring(g * 3.7 + 9.4, 1.7)) * near : 0.0;
+    return sky * (puddle * (0.1 + 0.66 * wide) + rings * (0.05 + 0.3 * puddle));
+  }`;
 
 /** Barwy zorzy, które powoli płyną: rower specjalny i jego smuga na drodze. */
 export const DAWN = `
@@ -242,7 +259,8 @@ function patch(material, kind) {
     f = f.replace('#include <common>', `#include <common>
       varying vec3 vToFrag; uniform vec3 uSunDir, uSunFog, uSkyTint; uniform sampler2D uNoise; uniform float uTime, uCloud, uWet;
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}${plot ? 'flat varying float vLayer; varying vec2 vFlat; uniform sampler2DArray uPlot;' : ''}
-      ${road ? 'varying float vPave; uniform sampler2D uPave; uniform float uRain; float puddle = 0.0;' : ''}${street ? STREET : ''}
+      uniform vec3 uMist; ${kind === 'teren' ? 'uniform float uDamp;' : ''}${road || plot ? POOLS : ''}
+      ${road ? 'varying float vPave; uniform sampler2D uPave;' : ''}${street ? STREET : ''}
       ${rich ? `${SURFACE} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
@@ -260,16 +278,20 @@ function patch(material, kind) {
         shine += diffuseColor.rgb * directionalLights[0].color * (leaf * sunny * through * through * through * 0.3);
       #endif` : road ? `
       float wide = rim * rim; rim = wide * rim; rim *= rim;
-      shine = uSkyTint * (rim * uWet + puddle * (0.1 + 0.62 * wide * wide));
+      shine = uSkyTint * rim * uWet; if (uRain > 0.0) shine += mirror(normalize(vToFrag), ground, wide * wide, vFogDepth);
       #if NUM_DIR_LIGHTS > 0
-        shine += directionalLights[0].color * pow(max(dot(reflect(-seen, normal), directionalLights[0].direction), 0.0), 26.0) * uWet * 0.55 * sunny;
-      #endif` : ''}`);
+        float glint = max(dot(reflect(-seen, normal), directionalLights[0].direction), 0.0); shine += directionalLights[0].color * sunny * (pow(glint, 26.0) * uWet * (0.55 - 0.34 * uDamp) + puddle * (pow(glint, 900.0) * 0.6 + pow(glint, 90.0) * 0.07));
+      #endif` : plot ? 'if (puddle > 0.0) { rim *= rim; shine = mirror(normalize(vToFrag), vToFrag.xz + cameraPosition.xz, rim * rim, vFogDepth); }' : ''}`);
     f = f.replace('+ totalEmissiveRadiance;', '+ totalEmissiveRadiance + shine;');
     // Łagodne wygaszanie najjaśniejszych miejsc zamiast wypalonej bieli.
     f = f.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, 1.0 - 0.4 * exp((0.6 - gl_FragColor.rgb) / 0.4), step(0.6, gl_FragColor.rgb));');
     f = f.replace('#include <fog_fragment>', `
       #ifdef USE_FOG
         float fogAmount = smoothstep(fogNear, fogFar, vFogDepth);
+        if (uMist.x > 0.0) { // mgła snuje się nisko: wypełnia doliny, a korony drzew zostają nad nią
+          float low = exp(-max(vToFrag.y + cameraPosition.y - uMist.y, 0.0) * uMist.z), thick = smoothstep(0.32, 0.6, texture2D(uNoise, (vToFrag.xz + cameraPosition.xz) / 210.0 + uTime * vec2(0.005, 0.002)).r);
+          fogAmount = max(fogAmount, uMist.x * low * (0.3 + 0.7 * thick) * smoothstep(3.0, 36.0, vFogDepth));
+        }
         float toSun = max(dot(normalize(vToFrag), uSunDir), 0.0);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uSunFog, toSun * toSun * toSun * toSun * 0.75), fogAmount);
       #endif
@@ -313,7 +335,7 @@ function patch(material, kind) {
           float k = -vPave; vec3 hue = k < 0.5 ? mix(vec3(1.0, 0.5, 0.16), vec3(0.8, 0.1, 0.04), k * 2.0) : mix(vec3(0.8, 0.1, 0.04), vec3(0.24, 0.02, 0.2), k * 2.0 - 1.0);
           way = mix(way, hue * (0.2 + 1.7 * dot(way, vec3(0.333))), 0.62 * smoothstep(0.0, 0.2, k));
         }
-        if (uRain > 0.0) { puddle = uRain * smoothstep(0.55, 0.63, texture2D(uNoise, ground * vec2(0.031, 0.044)).r + (texture2D(uNoise, ground * 0.21).g - 0.5) * 0.1) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uRain - 0.3 * puddle; }
+        if (uRain > 0.0) { puddle = pool(ground) * smoothstep(0.02, 0.09, vMapUv.x) * smoothstep(0.98, 0.91, vMapUv.x); way *= 1.0 - 0.22 * uDamp - 0.42 * puddle; }
         diffuseColor.rgb *= way;`);
     }
     if (plot) {
@@ -322,7 +344,8 @@ function patch(material, kind) {
         diffuseColor.rgb *= vColor.rgb;
         vec2 q = vFlat / (vLayer < 0.5 ? 12.0 : vLayer < 2.5 ? 6.0 : vLayer < 3.5 ? 4.0 : vLayer < 4.5 ? 4.2 : 8.0);
         vec3 close = texture(uPlot, vec3(q, vLayer)).rgb * 2.0, wide = texture(uPlot, vec3(q * 0.19 + vec2(0.37, 0.11), vLayer)).rgb * 2.0;
-        diffuseColor.rgb *= mix(vec3(1.0), wide, vLayer < 0.5 ? 1.0 : 0.45) * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
+        diffuseColor.rgb *= mix(vec3(1.0), wide, vLayer < 0.5 ? 1.0 : 0.45) * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));
+        if (uRain > 0.0 && vLayer < 4.5) { if (vLayer > 0.5) puddle = pool(vToFrag.xz + cameraPosition.xz); diffuseColor.rgb *= 1.0 - (vLayer < 0.5 ? 0.12 : 0.22) * uDamp - 0.42 * puddle; }`).replace('#include <color_fragment>', '');
     }
     if (kind === 'teren') {
       // Dwie skale tej samej faktury: z bliska źdźbła, z daleka łagodne plamy bez widocznej kratki.
@@ -340,7 +363,7 @@ function patch(material, kind) {
           diffuseColor.rgb = mix(diffuseColor.rgb, crop, smoothstep(0.35, 0.65, vFarm));
         }
         vec3 wide = texture2D(map, vMapUv * 0.19 + vec2(0.37, 0.11)).rgb * 2.0, close = texture2D(map, vMapUv).rgb * 2.0;
-        diffuseColor.rgb *= wide * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth));`).replace('#include <color_fragment>', '');
+        diffuseColor.rgb *= wide * mix(vec3(1.0), close, 0.22 + 0.78 * smoothstep(75.0, 8.0, vFogDepth)) * (1.0 - 0.12 * uDamp);`).replace('#include <color_fragment>', '');
     }
     // Koszulka górala w grochy. Rzędy są przesunięte o pół kropki.
     if (kind === 'kolarz') f = f.replace('#include <color_fragment>', `#include <color_fragment>
@@ -416,6 +439,17 @@ export function paintedMaterial(options) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${GRADE}`).replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = grade(gl_FragColor.rgb);');
   };
   m.customProgramCacheKey = () => 'malowany';
+  return m;
+}
+
+/** Dalekie góry i panorama miasta. Kolory są policzone z góry dla pogodnego dnia, a `veil` zasłania je mgłą i deszczem. */
+export function ridgeMaterial(veil) {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  m.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, gradeUniforms, { uVeil: veil });
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 uVeil;\n${GRADE}`).replace('#include <fog_fragment>', 'gl_FragColor.rgb = grade(mix(gl_FragColor.rgb, uVeil.rgb, uVeil.a));');
+  };
+  m.customProgramCacheKey = () => 'pasmo';
   return m;
 }
 
