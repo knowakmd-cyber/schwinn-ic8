@@ -13,6 +13,8 @@ import { pacers } from './duchy.js';
 import { levelById } from './tor.js';
 import { LEGS, RANKS, formOn, legOpen, standings, wearers } from './etapy.js';
 import { nightRide, nightSpec } from './sezon.js';
+import { chaseTitle } from './pogon.js';
+import { tale } from './ciekawostki.js';
 import { leagueRivals, lineup, rivalById } from './rivals.js';
 import { rampTest, workoutById, workoutSeconds } from './training.js';
 import { Resistance } from './opor.js';
@@ -384,6 +386,7 @@ const app = {
       extra.title = `Tor z przeszkodami, ${levelById(cfg.course).name.toLowerCase()}`;
     }
     if (cfg.night) { const fest = nightRide(p); spec = nightSpec(cfg.night); extra.title = 'Jazda sylwestrowa'; if (fest) opts.fest = extra.fest = fest; }
+    if (cfg.chase) { spec = P.chaseSpec(p, cfg.chase.level, cfg.chase.seed); extra.title = chaseTitle(cfg.chase); }
     if (spec.kind === 'rozjazdy') { opts.forks = { auto: Boolean(this.demo) }; extra.title = 'Droga z rozjazdami'; }
     if (this.demo) this.demo.ftp = p.ftp;
     this.fullscreen(false);
@@ -396,9 +399,10 @@ const app = {
     // Bez własnego rekordu ściga się duch najszybszej osoby z domu.
     const rival = known?.ghost ? null : P.othersOn(route.key, this.others()).find(o => o.ghost);
     if (cfg.group) opts.group = cfg.group; // w grupie nie ma duchów ani rekordów, liczy się wspólna jazda
+    else if (cfg.chase) opts.chase = cfg.chase; // tu też liczą się tylko nogi, bez duchów
     else if (cfg.mode === 'wolna' && known?.ghost) Object.assign(opts, { ghost: known.ghost, best: known.best });
     else if (cfg.mode === 'wolna' && rival) Object.assign(opts, { ghost: rival.ghost, ghostName: rival.name });
-    if (cfg.mode === 'wolna' && !cfg.group && !opts.forks) opts.pacers = pacers(p, route, this.others());
+    if (cfg.mode === 'wolna' && !cfg.group && !cfg.chase && !opts.forks) opts.pacers = pacers(p, route, this.others());
     this.stage.setRoute(route, opts.from);
     const ride = new Ride(opts);
     this.guide = new RideCoach(p, ride, { others: this.others(), first: extra.workout === 'start', tip });
@@ -409,7 +413,7 @@ const app = {
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); this.hintLook(); });
     this.stage.look.reset();
     ride.on('meta', result => this.finish(result));
-    this.hud.open(ride, { demo: this.demo, album: p.postcards, knob: Resistance.from(p.opor?.points) });
+    this.hud.open(ride, { demo: this.demo, album: p.postcards, tale: cfg.mode === 'wolna' && !cfg.chase && p.coach?.hints !== false ? id => tale(p, id) : null, knob: Resistance.from(p.opor?.points) });
     $('screen').replaceChildren(); this.screen = 'ride'; this.covered = this.inner = false; this.onInput = null;
     this.ride = ride; this.track();
     if (this.input) ride.setInput(this.input);

@@ -5,27 +5,30 @@ import { credit, dialog, options, sheet } from './screens.js';
 import { PLACES, placeSpec } from './miejsca.js';
 import { blaze, drawMap, gradeColor, h, icon, medal, meter } from './ui.js';
 import { estimateTime } from './physics.js';
-import { getRoute } from './route.js';
+import { BIOMES, getRoute } from './route.js';
 import { CLIMBS, SCALES, climbById, climbOfMonth, climbSpec, gainOf, logOf, prizeFor, reached, restart, scaleFor, scaleOpen, topOf } from './gory.js';
 import { LEADERS, BONUS, tempoOf } from './grupa.js';
 import { KINDS, LEGS, RANKS, enroll, legOpen, opensOn, over, standings, wearers } from './etapy.js';
 import { TYPES, rivalById } from './rivals.js';
 import { LEVELS, boardOf, levelOpen } from './tor.js';
 import { NIGHTS, NIGHT_PRIZE, newYear, nightRide, nightSpec } from './sezon.js';
+import { EFFORTS, ROLES } from './pogon.js';
+import { talesOf } from './ciekawostki.js';
+import { CITIES } from './miasta.js';
 import * as P from './profile.js';
 
 const seed = () => Math.random().toString(36).slice(2, 7);
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 
 export function adventures(app) {
-  return sheet(app, 'Przygody', null, h('div.stack.przygody', nightCard(app), places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
+  return sheet(app, 'Przygody', null, h('div.stack.przygody', nightCard(app), chases(app), sights(app), places(app), tourCard(app), courses(app), roads(app), climbs(app), groups(app)));
 }
 
 /** Najkrótszy opis tego, co teraz czeka w przygodach, na ekran główny. */
 export function teaser(p, now = new Date()) {
   const t = p.tour;
   if (t && !over(t) && legOpen(t, t.done.length, now)) return `Czeka etap ${t.done.length + 1} z ${LEGS.length}: ${LEGS[t.done.length].name.toLowerCase()}`;
-  return 'Wyścig wieloetapowy, tor z przeszkodami, rozjazdy, słynne podjazdy i jazda w grupie';
+  return 'Ucieczka i pościg, wyścig wieloetapowy, tor z przeszkodami, słynne podjazdy i jazda w grupie';
 }
 
 // ---------- sylwester ----------
@@ -36,6 +39,27 @@ function nightCard(app) {
     h('p', `Nocny Wrocław, fajerwerki nad dachami i odliczanie do północy tuż przed metą.${newYear(now) ? ' Tylko do 6 stycznia.' : ''}`),
     h('div.grupy', NIGHTS.map(q => { const r = getRoute(nightSpec(q.id)); return h('button.grupka.torek', { onclick: () => app.startRide({ mode: 'wolna', night: q.id }) }, icon('fajerwerk'), h('b', q.name), h('span.big', `ok. ${num(Math.round(estimateTime(r, p.ftp * 0.72, P.bodyOf(p)) / 60))} min`), h('small', `${num(q.km, 1)} km. ${q.note}`)); })),
     h('p.cardline', icon('moneta'), h('span', got ? 'Nagroda za ten sylwester jest już Twoja. Pojechać można jeszcze raz.' : `Za pierwszą ukończoną: ${NIGHT_PRIZE.coins} dukatów${p.trophies.includes('sylwester') ? '' : ' i granatowa koszulka w złote grochy'}.`)));
+}
+
+// ---------- ucieczka i pościg ----------
+function chases(app) {
+  const { p } = app;
+  return h('section.sec', h('h2', 'Ucieczka i pościg'), h('p', 'O wyniku decydują nogi. Przy każdym poziomie widzisz moc, z którą wychodzi remis, więc wystarczy trzymać trochę więcej.'),
+    ROLES.map(r => [h('h3.rola', icon(r.icon), r.name, h('small', r.note)), h('div.grupy', EFFORTS.map(q => {
+      const was = p.chases[`${r.id}/${q.id}`], coins = q.coins * (was?.won ? 1 : 2);
+      return h('button.grupka.torek', { onclick: () => app.startRide({ mode: 'wolna', chase: { role: r.id, level: q.id, seed: seed() } }) }, icon(r.icon), h('b', q.name), h('span.big', `${num(Math.round((p.ftp * q.pct) / 5) * 5)} W`), h('small', `ok. ${q.minutes} min`),
+        h('small.wynik', was?.won ? `${count(was.won, 'wygrana', 'wygrane', 'wygranych')}, następna: ${coins} dukatów` : `Za pierwszą wygraną: ${coins} dukatów`));
+    }))]));
+}
+
+// ---------- zwiedzanie ----------
+function sights(app) {
+  const { p } = app;
+  return h('section.sec', h('h2', 'Zwiedzanie z Haliną'), h('p', 'Przy każdym zabytku Halina opowie krótką ciekawostkę, za każdym razem inną. Poznane historie zostają w albumie przy pocztówce.'),
+    h('div.grupy', CITIES.map(city => {
+      const open = P.biomeOpen(p, city), { have, all } = talesOf(p, city);
+      return h(`button.grupka.torek${open ? '' : '.zamknieta'}`, { disabled: !open, onclick: () => app.show('route', P.cityRoute(p, city)) }, icon('pocztowka'), h('b', BIOMES[city].name), h('span.big', `${have}/${all}`), h('small', !open ? `Otworzy się na poziomie ${BIOMES[city].level}` : have === all ? 'Wszystkie historie już znasz' : have ? 'Następne historie czekają' : 'Wszystkie historie przed Tobą'));
+    })));
 }
 
 // ---------- prawdziwe ulice ----------

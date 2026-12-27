@@ -46,6 +46,7 @@ export class DemoRider extends EventTarget {
         const grade = ride.route.gradeAt(ride.me.s);
         if (grade > 0.025) { goal *= 1.12; cad = 78; }
         if (grade < -0.025) goal *= 0.7;
+        if (ride.chase) goal *= (ride.chase.info.pct / 0.85) * 1.05;
         if (ride.segment?.seg.type === 'sprint') { goal = this.ftp * 1.75; cad = 104; }
         if (ride.segment?.seg.type === 'bruk') goal = this.ftp * 1.02;
         if (ride.active?.type === 'radar') { goal = this.ftp * 0.95; cad = 98; }

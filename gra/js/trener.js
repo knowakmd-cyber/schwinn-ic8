@@ -545,8 +545,8 @@ export class RideCoach {
     if (this.wall > 5 && this.#once('scianka')) return this.#say('To najbardziej stromy kawałek. Kręć spokojnie swoim rytmem, rower się nie zatrzyma.', 'troska');
     if (this.slow > 25) { this.slow = -60; return this.#say('Nogi kręcą ciężko i wolno. Zmniejsz opór i celuj w 80 obrotów, kolana Ci podziękują.', 'troska'); }
     if (ride.mode !== 'trening') {
-      const goal = this.said.has('start') || ride.group ? null : this.tasks.find(x => !x.weekly && x.share < 1 && fits(p, x.m, ride.route));
-      if (this.#once('start')) return this.#say(goal && ride.mode === 'wolna' ? `Pamiętasz zadanie? ${goal.name}.` : ride.mode === 'wyscig' ? 'Schowaj się za kimś i oszczędzaj siły. Atakuj dopiero w końcówce.' : ride.group ? 'Trzymaj się kół. Za plecami innych jedzie się lżej, a premia rośnie sama.' : 'Pierwsze minuty lekko. Rozgrzane nogi oddadzą to z nawiązką.', 'radosc', 80);
+      const goal = this.said.has('start') || ride.group || ride.chase ? null : this.tasks.find(x => !x.weekly && x.share < 1 && fits(p, x.m, ride.route));
+      if (this.#once('start')) return this.#say(goal && ride.mode === 'wolna' ? `Pamiętasz zadanie? ${goal.name}.` : ride.mode === 'wyscig' ? 'Schowaj się za kimś i oszczędzaj siły. Atakuj dopiero w końcówce.' : ride.chase ? (ride.chase.flee ? 'Równa moc jest najlepsza na ucieczkę. Szarpanie zostaw peletonowi.' : 'Gonimy po kolei. Najbliższy uciekinier słabnie pierwszy.') : ride.group ? 'Trzymaj się kół. Za plecami innych jedzie się lżej, a premia rośnie sama.' : 'Pierwsze minuty lekko. Rozgrzane nogi oddadzą to z nawiązką.', 'radosc', 80);
       if (t < 240 && ride.mode === 'wolna' && this.average(30) > ride.rider.ftp * 1.05 && this.#once('szybko')) return this.#say('Spokojnie, to dopiero początek. Zostaw coś na później.', 'troska', 90);
       const left = ride.route.length - me.s;
       if (left < 1000 && left > 300 && ride.route.length > 3000 && this.#once('koniec')) return this.#say(ride.mode === 'wyscig' ? 'Ostatni kilometr. Teraz albo nigdy!' : 'Ostatni kilometr. Zobaczmy, co jeszcze masz w nogach.', 'radosc');

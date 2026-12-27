@@ -8,6 +8,7 @@ import { bridge, structure } from './budowle.js';
 import { model } from './props.js';
 import { propMaterial, shared, treeMaterial } from './materials.js';
 import { CITIES, CITY_LOOK, LANDMARKS, landmarksOf } from './miasta.js';
+import { STORIES, heard } from './ciekawostki.js';
 import { cardsOf } from './profile.js';
 
 // ---------- ujęcia ----------
@@ -107,9 +108,14 @@ const picture = (app, id) => { const img = h('img', { alt: '' }); paint(app, id,
 const dated = day => { const [y, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}.${y}`; };
 
 // ---------- ekran ----------
+/** Historie, które Halina opowiedziała przy tym zabytku. */
+function stories(p, id) {
+  const n = heard(p, id), all = STORIES[id].length; if (!n) return null;
+  return h('div.historie', h('b', 'Halina opowiadała'), STORIES[id].slice(0, n).map(t => h('p', t)), n < all ? h('small', `Jeszcze ${count(all - n, 'historia czeka', 'historie czekają', 'historii czeka')} na następny przejazd.`) : null);
+}
 function bigger(app, id) {
   const q = LANDMARKS[id], box = h('div.dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': q.name }), close = popup(box);
-  box.append(h('div', h('h2', q.name), h('div.postcard', picture(app, id)), h('p', q.line), h('div.actions', h('button.btn.main', { onclick: close }, 'Zamknij'))));
+  box.append(h('div', h('h2', q.name), h('div.postcard', picture(app, id)), h('p', q.line), stories(app.p, id), h('div.actions', h('button.btn.main', { onclick: close }, 'Zamknij'))));
   document.body.append(box); box.querySelector('.btn').focus({ preventScroll: true });
 }
 const card = (app, id) => {

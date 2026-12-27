@@ -11,6 +11,7 @@ import { Course } from './tor.js';
 import { Crossroads } from './rozjazdy.js';
 import { PRIZE, Pacer, STEP } from './duchy.js';
 import { Midnight } from './sezon.js';
+import { Chase } from './pogon.js';
 
 export const MEDALS = ['', 'brąz', 'srebro', 'złoto'];
 const medalFor = (value, [b, s, g]) => (value >= g ? 3 : value >= s ? 2 : value >= b ? 1 : 0);
@@ -51,9 +52,10 @@ export class Ride {
    * gates: czy liczyć kolejność całej stawki na bramach ('final' podwaja punkty), general: { id: sekundy } w klasyfikacji generalnej przed etapem
    * pacers: duchy na sprinty i podjazdy, opis w duchy.js
    * climb: { id, scale } słynnego podjazdu, from: metry, od których zaczyna się ta rata
+   * chase: { role, level } ucieczki albo pościgu, opis w pogon.js
    * fest: { year } w jeździe sylwestrowej, opis w sezon.js
    */
-  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, course = null, forks = null, climb = null, from = 0, gates = false, general = null, pacers = null, fest = null }) {
+  constructor({ mode, route, rider, rivals = [], ghost = null, ghostName = 'Twój rekord', steps = null, best = null, group = null, course = null, forks = null, climb = null, from = 0, gates = false, general = null, pacers = null, fest = null, chase = null }) {
     Object.assign(this, { mode, route, rider: { base: rider.mass, calm: 1, ...rider }, ghost, steps, best, climb, from, general, pacers, fest });
     this.midnight = fest ? new Midnight() : null;
     this.listeners = {};
@@ -93,6 +95,7 @@ export class Ride {
     if (gates) this.gates = this.segments.filter(g => g.type !== 'bruk').map(seg => ({ seg, order: [] }));
     if (mode === 'wyscig') { this.#placeRace(rivals); this.raids = raidPlan(route.key, route.length); }
     else if (group) { this.group = new Group(this, group); this.riders.push(...this.group.list); }
+    else if (chase) { this.chase = new Chase(this, chase); this.riders.push(...this.chase.list); }
     else if (course) this.course = new Course(this, course); // na torze jedzie się samemu
     else if (mode === 'wolna') this.#placeCompanions();
     if (forks) this.crossroads = new Crossroads(this, forks);
@@ -196,14 +199,14 @@ export class Ride {
     const riding = this.phase === 'jazda';
     const pedaling = input.cadence > 0 || input.power > 0;
     this.idle = pedaling ? 0 : this.idle + dt;
-    // Zegar wyścigu biegnie zawsze, poza nim postój zatrzymuje czas.
-    const paused = riding && this.mode !== 'wyscig' && (this.idle > 3 || Boolean(this.group?.coffee)) && me.v < 0.6;
+    // Zegar wyścigu i pościgu biegnie zawsze, poza nimi postój zatrzymuje czas.
+    const paused = riding && this.mode !== 'wyscig' && !this.chase && (this.idle > 3 || Boolean(this.group?.coffee)) && me.v < 0.6;
     this.paused = paused;
 
     const was = me.s;
     this.#moveMe(dt);
     if (this.course && riding) this.course.step(dt, was);
-    if (this.group) this.group.step(dt, paused); else if (!paused) this.#moveOthers(dt);
+    if (this.group) this.group.step(dt, paused); else if (this.chase) this.chase.step(dt); else if (!paused) this.#moveOthers(dt);
     if (!riding) return;
     if (!paused) this.time += dt;
     if (me.v > 0.5) this.moving += dt;
@@ -213,7 +216,7 @@ export class Ride {
     this.#boosts(dt);
     if (this.steps) this.#workout(dt, paused);
     this.#tasks(dt);
-    if (this.group) this.#collect(dt); else this.#overtakes();
+    if (this.group) this.#collect(dt); else if (!this.chase) this.#overtakes();
     if (this.gates) this.#passGates();
     this.#sights();
     if (this.crossroads) this.crossroads.step(dt);
@@ -240,13 +243,14 @@ export class Ride {
     me.crank += (me.cadence / 60) * Math.PI * 2 * dt;
     this.maxSpeed = Math.max(this.maxSpeed, me.v);
     // Trzymaj koło: ustaw się za kimś, kto jedzie tuż przed Tobą.
-    let to = this.group ? this.group.laneFor(me) : this.course ? this.course.lane : 1.1;
-    for (const r of this.group ? [] : this.riders) {
+    const own = this.group ?? (this.chase?.flee ? this.chase : null), free = own ? [] : this.riders; // w szyku pas wynika z miejsca
+    let to = own ? own.laneFor(me) : this.course ? this.course.lane : 1.1;
+    for (const r of free) {
       if (r === me) continue;
       const gap = r.s - me.s;
       if (gap > 1.2 && gap < DRAFT_FAR && Math.abs(r.v - me.v) < 1.5) { to = r.lane; break; }
     }
-    for (const r of this.group ? [] : this.riders) {
+    for (const r of free) {
       if (r !== me && Math.abs(r.s - me.s) < 2.1 && Math.abs(r.lane - to) < 0.85) to = r.lane > -0.2 ? r.lane - 0.95 : r.lane + 0.95;
     }
     me.laneTo = clamp(to, -2.2, 2.2);
@@ -497,7 +501,7 @@ export class Ride {
     }
     // Zadania losowe tylko w swobodnej jeździe, a grupa ma własne zasady.
     if (this.raids) this.#raid();
-    if (this.mode !== 'wolna' || this.group) return;
+    if (this.mode !== 'wolna' || this.group || this.chase) return;
     const next = route.events[this.nextEvent];
     if (next && me.s > next.s0) {
       this.nextEvent++;
@@ -508,7 +512,7 @@ export class Ride {
   #endSegment({ seg, time, work, trace }) {
     const ratio = work / time / this.rider.ftp;
     const medal = medalFor(ratio, seg.goal ?? { sprint: [1.1, 1.45, 1.85], podjazd: [0.72, 0.86, 0.98], bruk: [0.8, 0.95, 1.12] }[seg.type]);
-    const result = { type: seg.type, name: seg.name, medal, time, watts: Math.round(work / time), s0: Math.round(seg.s0), gain: seg.gain, ...(trace && this.mode === 'wolna' && !this.group ? { trace: { d: STEP[seg.type], s: trace } } : {}) };
+    const result = { type: seg.type, name: seg.name, medal, time, watts: Math.round(work / time), s0: Math.round(seg.s0), gain: seg.gain, ...(trace && this.mode === 'wolna' && !this.group && !this.chase ? { trace: { d: STEP[seg.type], s: trace } } : {}) };
     if (this.pacer?.seg === seg) {
       const { info, t } = this.pacer, by = Math.round((t - time) * 10) / 10;
       this.pacer.final = time; result.ghost = { name: info.name, kind: info.kind, by, beaten: by > 0 };
@@ -684,7 +688,7 @@ export class Ride {
       ...(this.gates ? { gates: this.gates.map(g => ({ type: g.seg.type, gain: g.seg.gain, order: g.order })) } : {}),
       ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
       parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
-      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.course ? { course: this.course.result() } : {}), ...(this.crossroads ? { forks: this.crossroads.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
+      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.chase ? { chase: this.chase.result() } : {}), ...(this.course ? { course: this.course.result() } : {}), ...(this.crossroads ? { forks: this.crossroads.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
     };
   }
 }
