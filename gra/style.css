@@ -146,7 +146,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .empty { padding: 1.1rem 0; color: var(--ink-2); max-width: 36rem; }
 .note { background: var(--field); border-left: .35rem solid var(--blue); padding: .8rem 1.1rem; max-width: 48rem; }
 .note.bad { border-color: var(--red); }
-.kroki { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .5rem; margin-top: .6rem; max-width: 42rem; }
+ol.kroki { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .5rem; margin-top: .6rem; max-width: 42rem; }
 .ludzie { display: grid; max-width: 28rem; } .ludzie li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .55rem 0; border-top: 1px solid var(--field); } .ludzie span { color: var(--ink-2); }
 .dostep { display: grid; gap: 1rem; } .dostep dd { font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; user-select: text; }
 .zapisana { color: var(--ink-2); margin-top: -.8rem; }
@@ -195,7 +195,10 @@ tr.up td:first-child { box-shadow: inset .3rem 0 var(--green); } tr.down td:firs
 .czasy { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .2rem; } .czasy li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: baseline; padding: .15rem .5rem; } .czasy li.me { background: #fff3c4; border-radius: .25rem; } .czasy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .czasy em { font: 700 1.2rem/1.1 var(--head); font-variant-numeric: tabular-nums; } .czasy.dawne li { grid-template-columns: 8.5rem minmax(0, 1fr) auto; padding-block: .4rem; } .czasy small { color: var(--ink-2); font-size: 1rem; }
 .pojedynek td { padding-block: .42rem; } .pojedynek .lepszy { color: var(--green); font-weight: 700; } .pojedynek thead th { font: 700 1.3rem/1.1 var(--head); color: var(--ink); }
 .druzyna details { margin-top: .9rem; } .druzyna summary { display: inline-block; cursor: pointer; font-weight: 600; padding: .7rem 1.1rem; background: var(--field); border-radius: .35rem; list-style: none; } .druzyna summary::-webkit-details-marker { display: none; } .druzyna details .grupy { margin-top: .9rem; } .druzyna .grupka .big { grid-column: 2 / -1; }
-@media (orientation: portrait) and (max-width: 640px) { .sum .lead { display: grid; gap: 1rem; } }
+@media (orientation: portrait) and (max-width: 640px) { .sum .lead { display: grid; gap: 1rem; }
+  /* W wąskim oknie tekst i pytanie mają całą szerokość, a Halina staje w rogu obok przycisku. */
+  .sum .trener-ocena { grid-template-columns: 1fr; gap: 0; padding: 0 1.2rem; } .trener-ocena > .trenerka { order: 2; width: 11rem; justify-self: end; margin-top: calc(-1.2rem - max(3.1rem, var(--palec))); }
+}
 .tasma { display: flex; align-items: center; gap: 1.1rem; width: 100%; max-width: 46rem; min-height: 5.2rem; padding: 0 1.5rem 0 1.3rem; text-align: left; background: var(--ink); color: #fff; border-radius: .35rem; overflow: hidden; } .tasma img { align-self: stretch; width: 8.6rem; max-height: 6rem; object-fit: cover; margin-left: -1.3rem; } .tasma svg { width: 2rem; height: 2rem; color: var(--yellow); flex: none; } .tasma b { display: block; font: 700 1.6rem/1.1 var(--head); } .tasma small { display: block; font-size: 1rem; color: #c9d3cf; }
 .film { position: fixed; inset: 0; display: grid; align-content: end; justify-items: center; gap: 1rem; padding: 1.6rem; pointer-events: none; } .film .actions { pointer-events: auto; justify-content: center; } .film .kto { margin: 0; padding: .5rem 1.3rem .6rem; border-radius: .4rem; background: var(--plate); color: #fff; font: 700 2.1rem/1.1 var(--head); }
 .dialog .postcard { box-shadow: none; padding: 0; } .dialog .postcard .pic { width: min(34rem, 80vw, max(15rem, 58vh)); }
@@ -376,6 +379,10 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 .stopnie dd { display: flex; gap: .2rem; } .stopnie i { flex: 1; height: 1.05rem; background: var(--line); } .stopnie .jest { background: var(--series-1); } .stopnie div > b { font: 700 1.4rem/1 var(--head); text-align: right; }
 .trener-ocena { display: grid; grid-template-columns: 13rem 1fr; gap: 1.6rem; align-items: end; background: var(--field); border-radius: .4rem; padding: 0 1.6rem 0 1.2rem; }
 .trener-ocena > div:last-child { display: grid; gap: .55rem; padding: 1.1rem 0 1.2rem; align-self: center; } .trener-ocena h2 { font-size: 1.5rem; } .trener-ocena .mowa { font-size: 1.25rem; max-width: 58rem; } .trener-ocena .btn { background: #fff; }
+.wysilek { display: grid; gap: .4rem; margin: .3rem 0 .2rem; } .wysilek .opt { background: #fff; } .wysilek .opt[aria-pressed="true"] { background: var(--ink); } .wysilek > p { color: var(--ink-2); max-width: 46rem; }
+.nauka { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1rem; } .nauka > div { background: var(--field); border-radius: .4rem; padding: .9rem 1.1rem 1rem; display: grid; gap: .4rem; align-content: start; }
+.nauka .zrodlo { display: flex; flex-wrap: wrap; column-gap: 1.4rem; margin-block: -.2rem -.5rem; } .nauka .zrodlo a { min-height: var(--palec); display: inline-flex; align-items: center; }
+.nauka h2 { font-size: 1.4rem; } .dowod { font-weight: 600; color: var(--ink-2); } .dowod::before { content: ''; display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; margin-right: .45rem; background: var(--blue); } .dowod.mocne::before { background: var(--green); } .dowod.praktyka::before { background: var(--yellow); }
 
 /* ---------- okna ---------- */
 .dialog { position: fixed; inset: 0; background: rgba(10, 18, 16, .62); display: grid; place-items: center; padding: 2rem; z-index: 20; }
@@ -519,7 +526,7 @@ svg.masyw { display: block; width: 100%; } .podjazd svg.masyw { height: 15rem; b
 }
 
 /* Mały telefon w poziomie: menu mieści się bez przewijania w bok. */
-@media (orientation: landscape) and (max-width: 760px) { .home { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; } .home .aside { width: auto; justify-self: stretch; min-width: 0; } .top { flex-wrap: wrap; } }
+@media (orientation: landscape) and (max-width: 760px) { table.kroki td, table.kroki th { padding-inline: .5rem .1rem; } .home { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; } .home .aside { width: auto; justify-self: stretch; min-width: 0; } .top { flex-wrap: wrap; } }
 
 /* ---------- ekran jazdy na innych ekranach ---------- */
 /* W jeździe rem ma własną miarę: na dużym monitorze panele rosną wolniej niż obraz, a na telefonie nie schodzą poniżej czytelnej wielkości. */
