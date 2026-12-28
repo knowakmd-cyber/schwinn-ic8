@@ -42,9 +42,9 @@ export const LADDERS = {
         make: ([, m], n) => ({ warm: gentle, sets: times(n, () => [step(m - 0.5, 0.66, 'Równo', 86), step(0.5, 0.75, 'Szybsze nogi', 95, { keep: true })]), cool }),
       },
       c: {
-        tag: 'Fale', why: 'Spokojna baza na falach: co dwie minuty odrobinę mocniej, a potem znów luźno.', tip: 'Na szczycie fali też da się rozmawiać. Zmieniaj opór powoli, bez szarpania.', name: () => 'Falista baza',
-        rungs: [[2], [3], [4], [5], [5], [6], [7], [9], [11], [14]],
-        make: (r, n) => ({ warm: gentle, sets: times(n, () => [step(2, 0.62, 'Dolina', 88), step(2, 0.68, 'Pod falę', 85), step(2, 0.74, 'Szczyt fali', 82)]), cool }),
+        tag: 'Fale', why: 'Spokojna baza na falach: co jakieś dwie minuty odrobinę mocniej, a potem znów luźno.', tip: 'Na szczycie fali też da się rozmawiać. Zmieniaj opór powoli, bez szarpania.', name: () => 'Falista baza',
+        rungs: [[2], [3], [4], [5], [5, 2.25], [6], [7], [9], [11], [14]],
+        make: ([, m = 2], n) => ({ warm: gentle, sets: times(n, () => [step(m, 0.62, 'Dolina', 88), step(m, 0.68, 'Pod falę', 85), step(m, 0.74, 'Szczyt fali', 82)]), cool }),
       },
     },
   },

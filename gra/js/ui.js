@@ -226,6 +226,14 @@ export function lineChart(points, { unit, digits = 0, label, head = 'Data', tick
     table(aim ? [head, `Moc (${unit})`, `Cel (${unit})`] : [head, unit], points.map(p => [p.label, show(p), ...(aim ? [p.goal === undefined ? '' : num(p.goal, digits)] : [])])));
 }
 
+/** Mała linia bez osi, do karty. Te same liczby stoją obok niej w tekście, więc czytnik ekranu ją pomija. */
+export function sparkline(values) {
+  const W = 240, H = 56, min = Math.min(...values), max = Math.max(...values), room = Math.max((max - min) * 0.25, max * 0.06, 0.1), lo = Math.max(0, min - room), hi = max + room;
+  const at = values.map((v, i) => [2 + (i / Math.max(1, values.length - 1)) * (W - 9), H - 2 - ((v - lo) / (hi - lo)) * (H - 8)]), [x, y] = at.at(-1), svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'iskra', 'aria-hidden': 'true' });
+  svg.append(s('line', { x1: 0, x2: W, y1: H - 1, y2: H - 1, stroke: '#d5dcd8', 'stroke-width': 1 }), s('path', { d: at.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)} ${b.toFixed(1)}`).join(''), fill: 'none', stroke: 'var(--series-1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }), s('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 4.5, fill: 'var(--series-1)', stroke: '#fff', 'stroke-width': 2 }));
+  return svg;
+}
+
 /** Słupki tygodni; ptaszek nad słupkiem oznacza osiągnięty cel. */
 export function barChart(points, { unit, label }) {
   const W = 640, H = 250, pad = { l: 46, r: 12, t: 22, b: 30 };

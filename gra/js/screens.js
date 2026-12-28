@@ -1,7 +1,7 @@
 // Ekrany poza jazdą. Każda funkcja dostaje app i zwraca element do pokazania.
 
 import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
-import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, popup, stepper } from './ui.js';
+import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, sparkline, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
 import { PART_SLOTS, SPECIAL, fullyBuilt, topSlots, wattsOf } from './czesci.js';
@@ -12,10 +12,10 @@ import { album, postcards } from './pocztowki.js';
 import { gallery, photoGrid, viewer } from './zdjecia.js';
 import { forecast } from './pogoda.js';
 import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
-import { LADDERS, ZONES, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
+import { LADDERS, ZONES, daysBetween, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
 import { MODES, askMode, current, fit, judge, knows, mayAdd, setAskMode } from './gotowosc.js';
 import { silyPlate } from './sily.js';
-import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
+import { coach, fitness as conditionOf, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
 import { EFFORT } from './wysilek.js';
 import { partsLine, partsTable } from './trening.js';
@@ -58,6 +58,14 @@ export function dialog(title, body, buttons, cancel = null) {
 
 // ---------- osoby ----------
 export const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
+/** Postęp na karcie osoby: kondycja z ostatnich tygodni, ta sama co u Haliny. Bez watów, bo listę widzą wszyscy domownicy. */
+export function trend(p, now = new Date()) {
+  if (!p.rides.length) return null;
+  const today = dayKey(now); if (daysBetween(p.rides[0].day, today) < 7) return h('span.postep', h('small', 'Wykres kondycji pojawi się w drugim tygodniu jazdy.'));
+  const line = conditionOf(p, now), month = line.findLast(x => daysBetween(x.day, today) >= 28), diff = Math.round(line.at(-1).value * 10) / 10 - Math.round((month ?? line[0]).value * 10) / 10, since = month ? 'od miesiąca' : 'od początku';
+  return h('span.postep', h('span', h('small', 'Kondycja'), h('b', `${num(line.at(-1).value, 1)} pkt`), h('small', Math.abs(diff) < 0.05 ? `bez zmian ${since}` : `${diff > 0 ? '+' : '−'}${num(Math.abs(diff), 1)} ${since}`)),
+    h('span', sparkline(line.map(x => x.value)), h('small.daty', h('span', shortDay(line[0].day)), h('span', 'dziś'))));
+}
 /** Kto dziś jedzie: każda osoba ma swoją historię, poziom, ligę i trasy. */
 export function people(app, { cut = false } = {}) {
   const now = new Date(), all = P.people(), me = app.demo ? 'demo' : app.p && P.current(), demo = app.demo ? app.p : P.loadDemo() ?? P.newProfile({ jersey: 'j-fiolet' });
@@ -74,8 +82,8 @@ export function people(app, { cut = false } = {}) {
   }
   return h('section.home.crew', top(all.length > 1 && !app.demo ? h('button.chip', { onclick: () => app.show('ranking') }, icon('podium'), 'Ranking') : null, all.length ? h('button.chip', { onclick: () => app.show('people', { cut: true }) }, 'Usuń profile') : null, me ? h('button.chip', { onclick: () => app.show('home') }, icon('wstecz'), 'Wróć') : null),
     h('div.crewbox', h('h1', 'Kto dziś jedzie?'),
-      h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p)), P.watch(false, id) ? h('small.watch', icon('zegar'), 'Zegarek Garmin') : null))),
-        h(`button.person.demo${app.demo ? '.me' : ''}`, { onclick: () => app.startDemo() }, face(demo), h('span', h('h2', 'Demo'), h('small', 'Rower jedzie sam, a wszystko jest otwarte'), h('small', 'Do prób, nie zmienia niczyich statystyk'))),
+      h('div.cards', all.map(({ id, p }, i) => h(`button.person${id === me ? '.me' : ''}`, { onclick: () => app.enter(id) }, face(p), h('span', h('h2', P.nameOf(p, i)), h('small', `Poziom ${P.levelOf(p.xp).level}, ${num(p.totals.km)} km, ${last(p)}`), h('small', week(p)), P.watch(false, id) ? h('small.watch', icon('zegar'), 'Zegarek Garmin') : null), trend(p, now))),
+        h(`button.person.demo${app.demo ? '.me' : ''}`, { onclick: () => app.startDemo() }, face(demo), h('span', h('h2', 'Demo'), h('small', 'Rower jedzie sam, a wszystko jest otwarte'), h('small', 'Do prób, nie zmienia niczyich statystyk')), trend(demo, now)),
         h('button.person.add', { onclick: () => app.show('welcome', { more: all.length > 0 }) }, h('span.plus', '+'), h('span', h('h2', 'Stwórz nowy profil'), h('small', 'Własna historia, poziom, liga i trasy'))))));
 }
 
