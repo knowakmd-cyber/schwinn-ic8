@@ -6,6 +6,7 @@ import { count, num, plural } from './util.js';
 import { h, icon, lineChart, meter, tidy } from './ui.js';
 import { workoutById, workoutSeconds } from './training.js';
 import { GOALS, MINUTES, PHASES, SKILLS, another, asTip, coach, cycleGoal, fitness, hello, insights, kindName, sessions, swap, tasks, today, weekPlan } from './trener.js';
+import { EFFORT, asks, rate } from './wysilek.js';
 import { options, sheet, shortDay, stepBars } from './screens.js';
 import * as P from './profile.js';
 import { halina } from './halina.js';
@@ -149,7 +150,16 @@ export function coachPlate(app) {
 export function coachNote(app, out) {
   if (!out.coach) return null;
   const who = figure({ mood: out.coach.mood, pose: out.coach.mood === 'troska' ? 'spokoj' : 'kciuk', part: 'popiersie' });
-  return h('div.trener-ocena', who, h('div', h('h2', 'Halina o tej jeździe'), speech(who, out.coach.text, { again: true }), h('div.actions', h('button.btn', { onclick: () => app.show('trainer') }, 'Plan i zadania'))));
+  return h('div.trener-ocena', who, h('div', h('h2', 'Halina o tej jeździe'), speech(who, out.coach.text, { again: true }), effort(app, out), h('div.actions', h('button.btn', { onclick: () => app.show('trainer') }, 'Plan i zadania'))));
+}
+
+/** Pytanie po treningu. Odpowiedź od razu poprawia stopień albo FTP, a dopóki widać podsumowanie, można zmienić zdanie. */
+function effort(app, out) {
+  if (!asks(out.ride)) return null;
+  const box = h('div.wysilek'), draw = () => box.replaceChildren(
+    options('Jak ciężko było?', EFFORT, out.ride.rpe ?? null, v => { const q = rate(app.p, out.ride, v, out.undo); out.undo = q.undo; out.answer = q.text; app.save(); draw(); }),
+    h('p', { role: 'status' }, out.answer ?? 'Oceń cały trening, a dopasuję do tego następne.'));
+  draw(); return box;
 }
 
 // ---------- ekran trenerki ----------
@@ -179,7 +189,7 @@ export function trainer(app, open = 'plan') {
         h('div.list', list.map((s, i) => row(s, i, i === pickId, tip)))),
       pickId < 0 && list.some(s => !s.ride) ? h('div.note', h('b', `Na dziś: ${tip.title}. `), tip.why, h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn.dark', { onclick: () => app.startSuggested(tip) }, 'Jedź'))) : null,
       goal ? h('div.sec', h('h2', `Cel cyklu: ${num(goal.target)} W`), h('p', `Zaczęło się od ${num(goal.from)} W, teraz masz ${num(p.ftp)} W. Sprawdzimy to w tygodniu od ${shortDay(goal.testWeek)}. To kierunek, a nie obietnica: ciało rośnie we własnym tempie.`), h('div', { style: { maxWidth: '42rem', marginTop: '.6rem' } }, meter(goal.share, 'ok'))) : null,
-      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Większość jazd jest spokojna, a mocne są najwyżej dwie w tygodniu i nigdy dzień po dniu.', 'Trzy tygodnie pracy, a w czwartym odpoczynek i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Zaliczam też jazdy spoza planu, jeśli wysiłek był podobny.', 'Samopoczucie i liczby wpisane przed jazdą mogą zamienić mocną jazdę na lekką.'].map(t => h('li', t)))),
+      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Mocne jazdy są najwyżej dwie w tygodniu i nigdy dzień po dniu, a reszta jest spokojna.', 'Trzy tygodnie pracy, a w czwartym krótsze jazdy i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Po treningu pytam, jak ciężko było. Dwa za łatwe albo za ciężkie z rzędu poprawiają też FTP.', 'Zaliczam też jazdy spoza planu, jeśli wysiłek był podobny.', 'Samopoczucie i liczby wpisane przed jazdą mogą zamienić mocną jazdę na lekką.'].map(t => h('li', t))), h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn', { onclick: () => app.show('science') }, 'Na czym to się opiera'))),
     ];
   }
   function row(s, i, pick, tip) {

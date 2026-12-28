@@ -1,12 +1,13 @@
 // Wirtualny trener: układa tydzień, dobiera stopień treningu, wymyśla zadania i ocenia postępy.
 // Same zasady i teksty, bez ekranu. Wszystko, co trener wie o osobie, leży w jej profilu: p.coach.
 //
-// Zasady planu: większość jazd spokojna, najwyżej dwie mocne w tygodniu i nigdy dzień po dniu,
-// trzy tygodnie pracy, a czwarty lżejszy i zakończony testem. Stopień rośnie po udanym treningu i spada po nieudanym.
+// Zasady planu: najwyżej dwie mocne jazdy w tygodniu i nigdy dzień po dniu, reszta spokojna, trzy tygodnie pracy, a czwarty
+// krótszy i zakończony testem. Stopień rośnie po udanym treningu i spada po nieudanym. Skąd te zasady, mówi badania.js.
 
 import { clamp, clock, count, dayKey, hash, num, plural, rng, shiftWeek, weekKey } from './util.js';
 import { FORMS, LADDERS, daysBetween, fitnessLevel, isKey, kindOfId, rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
 import { current, judge, knows } from './gotowosc.js';
+import { heartLine, lastTest, noteHeart, tune, tuneLine } from './wysilek.js';
 import { BIOMES, KINDS, getRoute, specFromKey } from './route.js';
 import { CITIES, LANDMARKS, isCity } from './miasta.js';
 import { leagueRivals } from './rivals.js';
@@ -15,8 +16,8 @@ import * as P from './profile.js';
 
 export const NAME = 'Halina';
 export const GOALS = {
-  kondycja: { name: 'Kondycja i zdrowie', note: 'głównie spokojne jazdy', key: ['tempo', 'vo2', 'tempo'], second: ['kadencja', 'podjazdy', 'kadencja'], terrain: ['plaska', 'pagorki', 'wyprawa'], likes: ['dlugo', 'minuty', 'spokoj', 'kadencja', 'rowno', 'kraina'] },
-  moc: { name: 'Mocniejsze nogi', note: 'progi i minutówki', key: ['prog', 'vo2', 'prog'], second: ['vo2', 'tempo', 'sprinty'], terrain: ['pagorki', 'wyprawa', 'pagorki'], likes: ['moc60', 'moc300', 'moc1200', 'celnie', 'split'] },
+  kondycja: { name: 'Kondycja i zdrowie', note: 'głównie spokojne jazdy', key: ['tempo', 'vo2', 'vo2'], second: ['kadencja', 'podjazdy', 'tempo'], terrain: ['plaska', 'pagorki', 'wyprawa'], likes: ['dlugo', 'minuty', 'spokoj', 'kadencja', 'rowno', 'kraina'] },
+  moc: { name: 'Mocniejsze nogi', note: 'progi i interwały', key: ['prog', 'vo2', 'prog'], second: ['vo2', 'tempo', 'sprinty'], terrain: ['pagorki', 'wyprawa', 'pagorki'], likes: ['moc60', 'moc300', 'moc1200', 'celnie', 'split'] },
   gory: { name: 'Góry', note: 'długie podjazdy', key: ['podjazdy', 'prog', 'podjazdy'], second: ['tempo', 'podjazdy', 'tempo'], terrain: ['gory', 'serpentyny', 'gory'], likes: ['wspinaczka', 'wieza', 'moc1200', 'trasa', 'rowno'] },
   wyscigi: { name: 'Wyścigi', note: 'zrywy i liga', key: ['vo2', 'sprinty', 'vo2'], second: ['wyscig', 'wyscig', 'wyscig'], terrain: ['wyprawa', 'pagorki', 'scianki'], likes: ['rywal', 'medal', 'rewanz', 'moc60', 'dom'] },
 };
@@ -25,7 +26,7 @@ export const PHASES = [
   { name: 'Wejście w rytm', note: 'Zaczynamy cykl od tego, co już dobrze znasz.' },
   { name: 'Budowanie', note: 'Trochę więcej pracy niż tydzień temu.' },
   { name: 'Mocny tydzień', note: 'Najwięcej pracy w całym cyklu, a potem nagroda.' },
-  { name: 'Odpoczynek i test', note: 'Mniej jazdy, świeże nogi i sprawdzenie, ile przybyło.' },
+  { name: 'Odpoczynek i test', note: 'Krótsze jazdy, świeże nogi i sprawdzenie, ile przybyło.' },
 ];
 export const SKILLS = { baza: 'Wytrzymałość', kadencja: 'Płynna noga', tempo: 'Długi wysiłek', podjazdy: 'Podjazdy', prog: 'Próg', vo2: 'Moc tlenowa', sprinty: 'Zryw' };
 const HARD = new Set(['tempo', 'podjazdy', 'prog', 'vo2', 'sprinty', 'test', 'wyscig']);
@@ -47,12 +48,13 @@ const minutesOf = list => sum(list, r => r.sec) / 60;
 // ---------- co trener wie o osobie ----------
 /** Stan trenera. Przy pierwszym użyciu powstaje z historii jazd, więc osoba z dorobkiem nie zaczyna od zera. */
 export function coach(p) {
-  if (p.coach) return p.coach;
+  if (p.coach) { if (!p.coach.ladder) newLadder(p.coach); return p.coach; }
   const usual = p.rides.slice(-10).map(r => r.sec / 60).sort((a, b) => a - b), middle = usual[Math.floor(usual.length / 2)] ?? 30;
   const level = p.ftpSource === 'szacunek' ? 1 : clamp(1 + fitnessLevel(P.wkgOf(p)).index, 1, 4), longest = top(p.rides.slice(-15), r => r.sec / 60);
   const base = Math.max(1, BASE_MINUTES.filter(m => m <= longest + 1).length);
   p.coach = {
     met: false,          // czy już się poznaliście
+    ladder: 2,           // wersja drabinek, z której pochodzą stopnie
     goal: 'kondycja', minutes: MINUTES.reduce((a, m) => (Math.abs(m - middle) < Math.abs(a - middle) ? m : a), 30), hints: true,
     skill: { baza: Math.min(base, 6), kadencja: level, tempo: level, podjazdy: level, prog: level, vo2: level, sprinty: level },
     weeks: 0,            // przepracowane tygodnie, z nich wynika faza cyklu
@@ -63,6 +65,9 @@ export function coach(p) {
   };
   return p.coach;
 }
+
+/** Interwały mają teraz na każdym stopniu więcej mocnej jazdy, więc dawny stopień zamienia się na ten z podobną jej ilością. */
+function newLadder(c) { c.skill.vo2 = [1, 1, 1, 2, 2, 3, 3, 4, 5, 6][c.skill.vo2 - 1] ?? 1; c.ladder = 2; }
 
 // ---------- plan tygodnia ----------
 export const kindName = kind => LABEL[kind] ?? rung(kind, 1).name.replace(/ \d.*/, '');
@@ -84,14 +89,16 @@ export function workoutFor(p, kind, minutes = coach(p).minutes, form = nextForm(
 }
 
 function compose(p, c, phase, now) {
-  const g = GOALS[c.goal], n = clamp(p.goal, 2, 6), m = c.minutes, today = dayKey(now);
-  const make = kind => (kind === 'trasa' ? { kind, minutes: near5(m * [1.1, 1.25, 1.4, 0.8][phase]), terrain: phase === 3 ? 'plaska' : g.terrain[phase] } : { kind, minutes: m });
+  const g = GOALS[c.goal], n = clamp(p.goal, 2, 6), m = c.minutes, today = dayKey(now), light = phase === 3;
+  // W lżejszym tygodniu jazd jest tyle samo, ale są krótsze mniej więcej o połowę.
+  const make = kind => (kind === 'trasa' ? { kind, minutes: Math.max(15, near5(m * [1.1, 1.25, 1.4, 0.6][phase])), terrain: light ? 'plaska' : g.terrain[phase] } : { kind, minutes: light ? Math.max(20, near5(m * 0.6)) : m });
   if (p.ftpSource === 'szacunek') return [p.rides.length ? null : 'start', 'test', 'baza', 'trasa', 'kadencja', 'baza', 'trasa'].filter(Boolean).slice(0, n).map(make);
-  const age = daysBetween(p.ftpDate, today);
+  const age = daysBetween(lastTest(p)?.day ?? p.ftpDate, today); // poprawki po treningach nie odsuwają testu
   const [key, second] = [age >= 42 && phase !== 3 ? 'test' : g.key[phase], g.second[phase]];
   const list = phase === 3
-    ? { 2: ['kadencja', 'test'], 3: ['baza', 'kadencja', 'test'], 4: ['baza', 'kadencja', 'luz', 'test'], 5: ['baza', 'kadencja', 'trasa', 'luz', 'test'], 6: ['baza', 'kadencja', 'luz', 'trasa', 'baza', 'test'] }[n].map(k => (k === 'test' && age < 14 ? 'trasa' : k))
-    : { 2: [key, 'trasa'], 3: [key, 'baza', 'trasa'], 4: [key, 'baza', second, 'trasa'], 5: [key, 'baza', second, 'kadencja', 'trasa'], 6: [key, 'baza', second, 'luz', 'baza', 'trasa'] }[n];
+    ? { 2: ['kadencja', 'test'], 3: ['baza', 'kadencja', 'test'], 4: ['baza', 'kadencja', 'luz', 'test'], 5: ['baza', 'kadencja', 'trasa', 'luz', 'test'], 6: ['baza', 'kadencja', 'luz', 'trasa', 'baza', 'test'] }[n].map(k => (k === 'test' && age < 14 ? g.key[0] : k)) // świeży wynik już jest, więc zamiast testu krótki mocny trening
+    : { 2: [key, 'trasa'], 3: phase ? [key, 'trasa', second] : [key, 'baza', 'trasa'], // przy trzech jazdach druga mocna daje więcej niż druga spokojna
+         4: [key, 'baza', second, 'trasa'], 5: [key, 'baza', second, 'kadencja', 'trasa'], 6: [key, 'baza', second, 'luz', 'baza', 'trasa'] }[n];
   return list.map(make);
 }
 
@@ -325,7 +332,8 @@ export function another(p, m, now = new Date(), others = []) { const c = coach(p
 // ---------- po jeździe ----------
 /** Ocenia jazdę: zmienia stopnie, zalicza zadania i dopisuje punkty. Wołane z finishRide przed podliczeniem. */
 export function debrief(p, ride, out, xp, now = new Date(), others = []) {
-  const c = coach(p), plan = weekPlan(p, now), res = (out.coach = { skill: null, tasks: [], plan: false, stars: 0 });
+  const c = coach(p), plan = weekPlan(p, now), res = (out.coach = { skill: null, tasks: [], plan: false, stars: 0, tuned: null });
+  noteHeart(p, ride, out.result);
   const kind = kindOf(ride), before = p.rides.at(-2), pause = before ? daysBetween(before.day, ride.day) : 0;
   if (pause >= 14) for (const k of Object.keys(c.skill)) c.skill[k] = Math.max(1, c.skill[k] - (pause >= 28 ? 2 : 1));
   if (LADDERS[kind] && ride.accuracy !== undefined && !ride.eased) {
@@ -337,6 +345,7 @@ export function debrief(p, ride, out, xp, now = new Date(), others = []) {
   if (kind === 'trasa' && ride.sec / 60 >= (BASE_MINUTES[c.skill.baza] ?? Infinity)) { res.skill = { kind: 'baza', from: c.skill.baza, to: ++c.skill.baza }; }
   // Po wyraźnym wzroście FTP te same stopnie są cięższe, więc mocne schodzą o jeden.
   if (out.ftp && !out.ftp.first && out.ftp.after >= out.ftp.before * 1.04) for (const k of ['tempo', 'podjazdy', 'prog', 'vo2']) c.skill[k] = Math.max(1, c.skill[k] - 1);
+  if (!out.ftp && ride.accuracy !== undefined) { const from = p.ftp, t = tune(p, out, ride.day); if (t) res.tuned = tuneLine(t, from, p.ftp); }
 
   const star = n => { c.stars += n; res.stars += n; };
   for (const m of [...c.tasks]) {
@@ -376,6 +385,9 @@ function verdict(p, ride, out, now) {
     else if (last > first + 7) say.push('Końcówka mocniejsza od początku, czyli siły rozłożone wzorowo.');
     else if (acc >= 80 && Math.max(...q) - Math.min(...q) <= 5) say.push('Wszystkie odcinki prawie identyczne, a to najtrudniejsza sztuka.');
   }
+  const beat = acc !== null && heartLine(p, ride); if (beat) say.push(beat);
+  if (ride.mode === 'test' && p.heart?.day === ride.day) say.push(`Tętno maksymalne z testu: ${p.heart.max}. Odtąd sprawdzę po nim, czy mocne odcinki są dość mocne.`);
+  if (res.tuned) say.push(res.tuned);
   const power = out.records.find(x => x.kind === 'moc' && x.window >= 60);
   if (power && ride.mode !== 'test') say.push(`Do tego rekord: ${power.value} W przez ${{ 60: 'minutę', 300: '5 minut', 1200: '20 minut' }[power.window]}.`);
   if (res.skill) say.push(res.skill.to > res.skill.from ? `${SKILLS[res.skill.kind]} wchodzi na stopień ${res.skill.to}, więc następnym razem będzie trochę trudniej.` : `Schodzimy na stopień ${res.skill.to}: ${SKILLS[res.skill.kind].toLowerCase()}. Szybciej wrócisz na górę z pewnej podstawy.`);
@@ -410,12 +422,12 @@ export function insights(p, now = new Date()) {
   if (span >= 14 && p.rides.length > 6 && week > usual * 1.5) add('troska', 'Za dużo naraz', 'Ten tydzień jest o ponad połowę cięższy niż Twoja średnia. Zrób dzień przerwy, wtedy praca zamieni się w siłę.');
   const missed = month.filter(r => r.accuracy !== undefined && HARD.has(kindOf(r)) && !r.eased && r.miss !== 'mocno').slice(-2);
   if (missed.length === 2 && missed.every(r => r.accuracy < 0.6)) add('troska', 'Mocne treningi są za ciężkie', 'Dwa ostatnie mocne treningi poszły słabo. Zrób test poziomu, bo FTP może być ustawione za wysoko.');
-  if (p.firstFtp && p.ftp !== p.firstFtp) { const d = Math.round((p.ftp / p.firstFtp - 1) * 100); if (d) add(d > 0 ? 'duma' : 'spokoj', d > 0 ? `FTP w górę o ${d}%` : `FTP niżej o ${-d}%`, d > 0 ? `Od pierwszego testu z ${p.firstFtp} na ${p.ftp} W. Ta sama góra jest teraz łatwiejsza.` : 'Po przerwie to normalne. Forma wraca szybciej, niż się ją buduje pierwszy raz.'); }
+  if (p.firstFtp && p.ftp !== p.firstFtp) { const d = Math.round((p.ftp / p.firstFtp - 1) * 100); if (d) add(d > 0 ? 'duma' : 'spokoj', d > 0 ? `FTP w górę o ${d}%` : `FTP niżej o ${-d}%`, d > 0 ? `Od pierwszego testu z ${p.firstFtp} na ${p.ftp} W. Ta sama góra jest teraz łatwiejsza.` : p.ftpSource === 'trening' ? 'Dwa mocne treningi z rzędu były za ciężkie, więc cele są teraz niższe. Najbliższy test pokaże, czy tak zostanie.' : 'Po przerwie to normalne. Forma wraca szybciej, niż się ją buduje pierwszy raz.'); }
   else if (p.ftpSource === 'szacunek') add('spokoj', 'Nie znam jeszcze Twojej mocy', 'FTP jest na razie szacunkiem z wagi. Po teście treningi będą trafiać w punkt.');
   if (prior.length >= 3 && month.length) { const a = minutesOf(month), b = minutesOf(prior), d = Math.round((a / b - 1) * 100); if (Math.abs(d) >= 10) add(d > 0 ? 'duma' : 'spokoj', d > 0 ? `O ${d}% więcej jazdy` : `O ${-d}% mniej jazdy`, `${num(a)} minut w ostatnich czterech tygodniach, a w poprzednich ${num(b)}.${d > 60 ? ' Uważaj, żeby nie dokładać za szybko.' : d < 0 ? ' Jedna krótka jazda więcej w tygodniu odwróci ten trend.' : ''}`); }
   const heart = p.rides.filter(r => r.eff && r.sec >= 900), late = heart.filter(r => daysBetween(r.day, day) < 21), early = heart.filter(r => { const a = daysBetween(r.day, day); return a >= 21 && a < 84; });
   if (late.length >= 2 && early.length >= 3) { const d = Math.round(((sum(late, r => r.eff) / late.length) / (sum(early, r => r.eff) / early.length) - 1) * 100); if (Math.abs(d) >= 2) add(d > 0 ? 'duma' : 'spokoj', d > 0 ? 'Serce pracuje oszczędniej' : 'Tętno wyższe niż zwykle', d > 0 ? `Przy tym samym tętnie masz o ${d}% więcej mocy niż wcześniej.` : `Przy tym samym tętnie masz o ${-d}% mniej mocy. Zwykle to zmęczenie, upał albo słaby sen.`); }
-  if (month.length >= 6) { const share = month.filter(wasHard).length / month.length; if (share > 0.55) add('troska', 'Za mało spokojnych jazd', `Mocnych jazd jest ${Math.round(share * 100)}%. Najlepiej działa, gdy większość jest lekka, a mocne są naprawdę mocne.`); }
+  if (month.length >= 6) { const share = month.filter(wasHard).length / month.length; if (share > (p.goal > 3 ? 0.55 : 0.75)) add('troska', 'Za mało spokojnych jazd', `Mocnych jazd jest ${Math.round(share * 100)}%. Najlepiej działa, gdy większość jest lekka, a mocne są naprawdę mocne.`); }
   const best = inDays(p, now, 70), shape = Object.keys(TYPICAL).map(w => ({ w, v: top(best, r => r[`p${w}`]) / p.ftp / TYPICAL[w] })).filter(x => x.v > 0.3).sort((a, b) => b.v - a.v);
   if (shape.length >= 3 && p.ftpSource !== 'szacunek' && shape[0].v - shape.at(-1).v > 0.08) add('spokoj', `Twój atut: ${WINDOW[shape[0].w]}`, `Najwięcej do odkrycia ma u Ciebie ${WINDOW[shape.at(-1).w]}. Będę podsuwać zadania, które to sprawdzą.`);
   const weeks = [-1, -2, -3, -4].filter(i => span >= -i * 7), kept = weeks.filter(i => p.weeksDone[shiftWeek(weekKey(now), i)]).length;

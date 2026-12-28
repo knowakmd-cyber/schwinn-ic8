@@ -112,7 +112,7 @@ export function sampleProfile(now = new Date()) {
   const names = ['Dolina Rudego Lisa', 'Hala Orlich Piór', 'Klify Dziewiątej Fali', 'Łąki Siedmiu Wiatraków', 'Szlak Białej Sowy', 'Zatoka Dwóch Kotwic'];
   Object.assign(p, { ftp: 186, ftpSource: 'test', firstFtp: 158, coins: 240, xp: 9300, created: shiftWeek(week, -10) });
   p.ftpHistory = [[-10, 158, 'test'], [-7, 166, 'jazda'], [-4, 175, 'test'], [-1, 186, 'test']].map(([w, ftp, source]) => ({ day: shiftWeek(week, w), ftp, source }));
-  p.ftpDate = p.ftpHistory.at(-1).day;
+  p.ftpDate = p.ftpHistory.at(-1).day; p.heart = { max: 186, day: p.ftpDate };
   for (let w = -10; w <= 0; w++) {
     // W bieżącym tygodniu jedna jazda w poniedziałek, o ile już minął.
     const n = w === 0 ? (dayKey(now) > week ? 1 : 0) : w === -6 ? 2 : r.int(3, 4), form = 158 + (w + 10) * 2.9;

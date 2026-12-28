@@ -63,6 +63,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     opor: null, // kalibracja pokrętła: { points: [{ r, p, c }], day }
     shape: null, // ostatni odczyt sił, opis w gotowosc.js
     rests: [], // wpisane tętna spoczynkowe z ostatnich dni: { day, v }
+    heart: null, // tętno maksymalne z testu z opaską: { max, day }, opis w wysilek.js
     coach: null, // plan, stopnie i zadania od trenera, opis w trener.js
     owned: [jersey, 'r-czarny', 'k-bialy', ...START_PARTS], kit: { jersey, bike: 'r-czarny', helmet: 'k-bialy', ...startKit() },
     tour: null, tours: [], tourNo: 0, trophies: [], // wyścig wieloetapowy: bieżąca edycja, ukończone i zdobyte koszulki, opis w etapy.js
@@ -465,6 +466,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   // Dla trenera: który trening, czy był przycięty, średnia kadencja i siła drugiej połowy względem pierwszej.
   if (result.workout) ride.workout = result.workout;
   if (result.eased) ride.eased = true;
+  if (result.softened) ride.softened = true;
   const turning = samples.filter(s => s.c > 0), half = Math.floor(samples.length / 2), mean = list => list.reduce((a, s) => a + s.p, 0) / Math.max(1, list.length);
   if (turning.length) ride.cad = Math.round(turning.reduce((a, s) => a + s.c, 0) / turning.length);
   if (half > 300) ride.split = Math.round((mean(samples.slice(half)) / Math.max(1, mean(samples.slice(0, half)))) * 100) / 100;

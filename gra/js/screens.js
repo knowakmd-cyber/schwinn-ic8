@@ -17,6 +17,7 @@ import { MODES, askMode, current, fit, judge, knows, mayAdd, setAskMode } from '
 import { silyPlate } from './sily.js';
 import { coach, skillLine, today as pickToday, workoutFor } from './trener.js';
 import { coachNote, coachPlate } from './trenerka.js';
+import { EFFORT } from './wysilek.js';
 import { partsLine, partsTable } from './trening.js';
 import { MEDALS } from './ride.js';
 import { LEADERS, leaderById, tempoOf } from './grupa.js';
@@ -33,7 +34,7 @@ export { watch } from './zegarek.js';
 export { cloud } from './zapis.js';
 export { before, sily } from './sily.js';
 export { trainer } from './trenerka.js';
-export { workout } from './trening.js';
+export { science, workout } from './trening.js';
 
 const css = c => `#${c.toString(16).padStart(6, '0')}`;
 export const shortDay = day => { const [, m, d] = day.split('-').map(Number); return `${d}.${String(m).padStart(2, '0')}`; };
@@ -222,7 +223,7 @@ export function training(app) {
   return sheet(app, 'Treningi', null,
     h('div.stack', { style: { maxWidth: '66rem' } },
       h('div.sec', h('h2', 'Test poziomu'), h('p', `Ok. 15 minut. Zaczynasz lekko od ${ramp[1].watts} W, a co minutę robi się o ${ramp[2].watts - ramp[1].watts} W ciężej. Wynik ustawia trasy, rywali i treningi.`), h('div.actions', { style: { marginTop: '.8rem' } }, h('button.btn.main', { onclick: () => app.askTest() }, p.ftpSource === 'szacunek' ? 'Zmierz swój poziom' : 'Powtórz test'))),
-      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'} Stopnie zmieniają się razem z Tobą, po każdej jeździe czeka inna wersja treningu, a długość pasuje do ${minutes} minut, które podajesz trenerce.`), p.opor ? null : h('div.actions', { style: { margin: '.7rem 0' } }, h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór')),
+      h('div.sec', h('h2', 'Jazdy z planem'), h('p', `Moce są policzone z Twojego FTP: ${num(p.ftp)} W${p.ftpSource === 'szacunek' ? ' (na razie szacunek)' : ''}. ${p.opor ? 'Opór ustawiasz pokrętłem, a gra podpowiada liczbę z konsoli.' : 'Opór ustawiasz pokrętłem. Po kalibracji gra podpowie konkretną liczbę z konsoli.'} Stopnie zmieniają się razem z Tobą, po każdej jeździe czeka inna wersja treningu, a długość pasuje do ${minutes} minut, które podajesz trenerce.`), h('div.actions', { style: { margin: '.7rem 0' } }, p.opor ? null : h('button.btn.dark', { onclick: () => app.show('resistance') }, 'Kalibruj opór'), h('button.btn', { onclick: () => app.show('science') }, 'Na czym to się opiera')),
         h('div.list', list.map(w => h('div.row.workout', stepBars(w.steps), h('span', h('b', w.name), h('small', `${w.kind ? `Stopień ${skill[w.kind]} z 10. ` : ''}${w.why}`)), h('span.big', `${Math.round(workoutSeconds(w) / 60)} min`), h('span.actions', h('button.btn', { onclick: () => app.show('workout', w.id) }, 'Plan'), h('button.btn.dark', { onclick: () => app.startRide({ mode: 'trening', workout: w.id }) }, 'Start'))))))));
 }
 export function askTest(app) {
@@ -260,7 +261,7 @@ export function progress(app, open) {
   const body = tab === 'kalendarz' ? calendar(app) : tab === 'forma' ? fitness(app) : tab === 'wyzwania' ? challenges(app) : tab === 'odznaki' ? badges(p) : tab === 'album' ? album(app) : tab === 'zdjecia' ? gallery(app.album()) : rides(app);
   return sheet(app, 'Postęp', h('div.opts', tabs.map(([id, name]) => h(`button.btn${id === tab ? '.main' : ''}`, { 'aria-pressed': String(id === tab), onclick: () => app.show('progress', id) }, name))), body);
 }
-const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', reczne: 'Wpisane ręcznie' };
+const SOURCE = { szacunek: 'Na razie to szacunek z wagi. Zrób test, żeby poznać prawdziwy poziom.', test: 'Wynik testu', jazda: 'Podniesione po mocnej jeździe', trening: 'Poprawione po treningach', reczne: 'Wpisane ręcznie' };
 function fitness(app) {
   const { p } = app, wkg = P.wkgOf(p), lv = fitnessLevel(wkg), now = new Date(), week = weekKey(now);
   const recent = p.rides.filter(r => (now - new Date(`${r.day}T12:00`)) / 864e5 < 28);
@@ -340,7 +341,7 @@ function dayPanel(app, d, today) {
   const tip = d.day === today && !d.n ? pickToday(app.p, new Date()) : null;
   const ride = r => {
     const medals = Object.values(r.medals ?? {}).reduce((a, n) => a + n, 0);
-    const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : ''].filter(Boolean).join(', ');
+    const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : '', r.rpe ? `wysiłek: ${EFFORT.find(x => x.id === r.rpe).name.toLowerCase()}` : ''].filter(Boolean).join(', ');
     return h('div.dayride', h('h3', r.name), h('p', notes), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', num(r.km, 1)), fact('metrów w górę', num(r.up)), fact('średnia moc', `${num(r.avg)} W`), r.hr ? fact('tętno', num(r.hr)) : null, r.body ? fact('Body Battery na starcie', num(r.body)) : null));
   };
   return h('aside.daypanel', h('h2', longDay(d.day)), d.n ? d.rides.map(ride) : h('p', d.day > today ? 'Ten dzień jest jeszcze przed Tobą.' : tip ? `Dziś jeszcze bez jazdy. Propozycja: ${tip.title}.` : 'Dzień bez jazdy.'), tip ? h('div.actions', h('button.btn.main', { onclick: () => app.startSuggested(tip) }, 'Jedź teraz')) : null);

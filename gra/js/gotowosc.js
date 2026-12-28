@@ -51,7 +51,9 @@ export function judge(r) {
   if (battery !== null && battery !== undefined) {
     level = battery >= need + 15 ? 3 : battery >= need ? 2 : battery >= need - 15 ? 1 : 0;
     why.push(`Body Battery ${battery} to ${['bardzo mało', 'niewiele', 'w sam raz', 'dużo'][level]} jak na tę porę dnia.`);
-    if (r.feel < 2 && r.feel < level) { level = r.feel; why.push('Czujesz się jednak słabiej, a to ważniejsze niż liczby.'); }
+    // Samopoczucie pokazuje zmęczenie lepiej niż pomiary, więc waży więcej niż Body Battery.
+    if (r.feel < level) { level = r.feel; why.push(r.feel < 2 ? 'Czujesz się jednak słabiej, a to ważniejsze niż liczby.' : 'Czujesz się normalnie, więc jedziesz według planu, bez dokładania.'); }
+    else if (r.feel === 3 && level < 2) { level++; why.push('Czujesz się jednak świetnie, a to mówi więcej niż sama liczba.'); }
   } else if (r.feel !== undefined) {
     level = r.feel;
     why.push(['Bez sił najlepiej odpocząć albo pokręcić całkiem lekko.', 'Na zmęczone nogi najlepsza jest krótsza i lżejsza jazda.', 'Jedziesz według planu.', 'Dobry dzień, żeby dać z siebie trochę więcej.'][level]);
@@ -60,10 +62,11 @@ export function judge(r) {
   if (hrv?.status === 'LOW' || hrv?.status === 'POOR') { level = Math.min(level - 1, 1); why.push(`Stan HRV jest ${HRV[hrv.status]}, więc ciało jeszcze się regeneruje.`); }
   else if (hrv?.status === 'UNBALANCED') {
     const above = hrv.week && hrv.high && hrv.week > hrv.high;
-    level = Math.min(level, above ? 2 : 1); why.push(above ? 'HRV jest powyżej Twojej normy, więc bez dokładania obciążenia.' : 'HRV wypada poza Twoją normę.');
+    level = Math.min(level, above || r.feel >= 2 ? 2 : 1); why.push(above ? 'HRV jest powyżej Twojej normy, więc bez dokładania obciążenia.' : r.feel >= 2 ? 'HRV wypada trochę poza normę, ale czujesz się dobrze, więc tylko bez dokładania.' : 'HRV wypada poza Twoją normę.');
   } else if (hrv?.status === 'BALANCED') why.push('HRV w normie.');
   if (r.rest && r.usual && r.rest - r.usual >= 7) { level = Math.min(level, 1); why.push(`Tętno spoczynkowe wyższe niż zwykle o ${r.rest - r.usual}. Jeśli czujesz, że bierze Cię choroba, odpuść.`); }
-  if (sleep && ((sleep.score && sleep.score < 60) || (sleep.sec && sleep.sec < 5 * 3600))) { level = Math.min(level, 2); why.push('Noc była słaba.'); }
+  if (sleep?.sec && sleep.sec < 4 * 3600) { level = Math.min(level, 1); why.push('Po tak krótkiej nocy mocny trening niewiele da.'); }
+  else if (sleep && ((sleep.score && sleep.score < 60) || (sleep.sec && sleep.sec < 6 * 3600))) { level = Math.min(level, 2); why.push('Noc była słaba, więc bez dokładania.'); }
   level = Math.max(level, 0);
   if (!why.length) why.push('Nic nie każe zwalniać, więc jedziesz według planu.');
   return { level, name: LEVELS[level], why: why.join(' ') };

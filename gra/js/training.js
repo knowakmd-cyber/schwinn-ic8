@@ -15,7 +15,10 @@ const primer = (pct, after) => [step(1, pct, 'Przetarcie', 92), rest(after)];
 const cool = [step(2, 0.5, 'Schłodzenie', 80), step(2, 0.42, 'Schłodzenie', 75)];
 /** Ten sam odcinek podzielony na równe części. */
 const thirds = (min, cad, ...parts) => parts.map(([pct, label]) => step(min / parts.length, pct, label, cad));
-/** Zmienia długość listy od środka, żeby piramida została piramidą. */
+/** Długie interwały: powtórzenia, minuty i moc. Im dłuższy odcinek, tym bliżej progu, a na końcu drabinki są cztery po osiem minut. */
+const LONG = [[4, 2, 1.12], [5, 2, 1.12], [4, 3, 1.1], [5, 3, 1.1], [4, 4, 1.09], [5, 4, 1.09], [4, 6, 1.06], [5, 5, 1.07], [4, 7, 1.05], [4, 8, 1.04]];
+const pause = m => rest(m > 5 ? 3 : m > 3 ? 2.5 : 2);
+/** Zmienia długość listy od środka, żeby drabina została drabiną. */
 const resize = (list, n) => { const out = [...list], mid = () => Math.floor(out.length / 2); while (out.length > n) out.splice(mid(), 1); while (out.length < n) out.splice(mid(), 0, out[mid()]); return out; };
 
 /**
@@ -49,7 +52,7 @@ export const LADDERS = {
     focus: 'Technika', zone: 2,
     forms: {
       a: {
-        tag: 'Dwa biegi', why: 'Mały opór i szybkie obroty. Uczy płynnego kręcenia i oszczędza kolana.', tip: 'Liczą się obroty, nie waty. Gdy zaczynasz podskakiwać w siodle, zwolnij o pięć.', name: () => 'Lekka noga',
+        tag: 'Dwa biegi', why: 'Mały opór i szybkie obroty. Uczy płynnego kręcenia, a przy małym oporze kolana mają lżej.', tip: 'Liczą się obroty, nie waty. Gdy zaczynasz podskakiwać w siodle, zwolnij o pięć.', name: () => 'Lekka noga',
         rungs: [[3, 90], [3, 95], [4, 95], [4, 97], [5, 95], [5, 98], [6, 98], [6, 100], [7, 100], [8, 100]],
         make: ([, cad], n) => ({ warm: gentle, sets: times(n, () => [step(1.5, 0.62, 'Szybciej', cad, { spin: true }), step(1, 0.62, 'Najszybciej', cad + 10, { spin: true })]), rest: () => rest(2), cool }),
       },
@@ -86,22 +89,22 @@ export const LADDERS = {
     },
   },
   podjazdy: {
-    focus: 'Siła', zone: 3,
+    focus: 'Podjazdy', zone: 3,
     forms: {
       a: {
-        tag: 'Długi podjazd', why: 'Większy opór i spokojniejsze obroty, jak na długim podjeździe w siodle.', tip: 'Zostań w siodle i pchaj z bioder. Jeśli odezwą się kolana, zmniejsz opór i kręć szybciej.', name: ([, m], n) => `Podjazdy ${n} × ${m} min`,
+        tag: 'Długi podjazd', why: 'Długi, równy wysiłek jak na podjeździe w siodle. Tu liczy się moc, a nie duży opór.', tip: 'Obroty wybierz takie, przy których nogi kręcą lekko. Jeśli odezwą się kolana, zmniejsz opór i kręć szybciej.', name: ([, m], n) => `Podjazdy ${n} × ${m} min`,
         rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [5, 5], [4, 7], [3, 10], [4, 8], [5, 8]],
-        make: ([, m], n) => ({ warm, sets: times(n, () => [step(m, 0.88, 'Pod górę', 70)]), rest: () => rest(m > 5 ? 3 : 2, 85), cool }),
+        make: ([, m], n) => ({ warm, sets: times(n, () => [step(m, 0.88, 'Pod górę', 80)]), rest: () => rest(m > 5 ? 3 : 2, 85), cool }),
       },
       b: {
         tag: 'Z atakami', why: 'Równy podjazd, a w nim dwudziestosekundowe ataki, jak wtedy, gdy ktoś ucieka z grupy.', tip: 'Atakuj nogami, a nie pokrętłem: przyspiesz obroty i wróć do swojego tempa.', name: ([, m], n) => `Podjazdy z atakami ${n} × ${m} min`,
         rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [5, 5], [4, 7], [3, 10], [4, 8], [5, 8]],
-        make: ([, m], n) => { const k = Math.round(m / 2); return { warm, sets: times(n, () => times(k, () => [step(m / k - 1 / 3, 0.85, 'Pod górę', 70), step(1 / 3, 1.05, 'Atak', 80, { keep: true })]).flat()), rest: () => rest(m > 5 ? 3 : 2, 85), cool }; },
+        make: ([, m], n) => { const k = Math.round(m / 2); return { warm, sets: times(n, () => times(k, () => [step(m / k - 1 / 3, 0.85, 'Pod górę', 78), step(1 / 3, 1.05, 'Atak', 90, { keep: true })]).flat()), rest: () => rest(m > 5 ? 3 : 2, 85), cool }; },
       },
       c: {
         tag: 'Serpentyny', why: 'Raz łagodniej, raz stromiej, jak na górskiej drodze z zakrętami. Nogi uczą się zmieniać rytm.', tip: 'Na stromym dokręć opór i zwolnij nogi, ale nie schodź poniżej sześćdziesięciu obrotów.', name: ([, m], n) => `Serpentyny ${n} × ${m} min`,
         rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [5, 5], [4, 7], [3, 10], [4, 8], [5, 8]],
-        make: ([, m], n) => { const k = 2 * Math.max(1, Math.round(m / 3)); return { warm, sets: times(n, () => times(k, i => step(m / k, i % 2 ? 0.92 : 0.84, i % 2 ? 'Stromo' : 'Łagodnie', i % 2 ? 66 : 76))), rest: () => rest(m > 5 ? 3 : 2, 85), cool }; },
+        make: ([, m], n) => { const k = 2 * Math.max(1, Math.round(m / 3)); return { warm, sets: times(n, () => times(k, i => step(m / k, i % 2 ? 0.92 : 0.84, i % 2 ? 'Stromo' : 'Łagodnie', i % 2 ? 72 : 82))), rest: () => rest(m > 5 ? 3 : 2, 85), cool }; },
       },
     },
   },
@@ -109,19 +112,19 @@ export const LADDERS = {
     focus: 'Próg (FTP)', zone: 4,
     forms: {
       a: {
-        tag: 'Równo', why: 'Jazda na granicy możliwości przez kilka minut. Najszybciej podnosi FTP.', tip: 'Pierwsza minuta ma być odrobinę za łatwa. Oddech uspokoi się dopiero po dwóch.', name: ([, m], n) => `Progi ${n} × ${m} min`,
+        tag: 'Równo', why: 'Jazda tuż przy granicy, którą da się długo utrzymać. Uczy trzymać mocne tempo coraz dłużej.', tip: 'Pierwsza minuta ma być odrobinę za łatwa. Oddech uspokoi się dopiero po dwóch.', name: ([, m], n) => `Progi ${n} × ${m} min`,
         rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [3, 8], [4, 6], [3, 10], [4, 8], [3, 12]],
-        make: ([, m], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => [step(m, m > 7 ? 0.95 : m > 4 ? 0.96 : 0.98, 'Próg', 90)]), rest: () => rest(m > 7 ? 4 : m > 3 ? 3 : 2), cool }),
+        make: ([, m], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => [step(m, m > 7 ? 0.95 : m > 4 ? 0.96 : 0.98, 'Próg', 90)]), rest: () => rest(m > 7 ? 3 : 2), cool }),
       },
       b: {
         tag: 'Nad i pod', why: 'Trochę pod progiem i na chwilę ponad nim, bez odpoczynku w środku. Uczy odzyskiwać oddech bez zwalniania.', tip: 'Po minucie nad progiem nie odpuszczaj całkiem. Zejdź tylko odrobinę i uspokój oddech.', name: ([, k, u], n) => `Nad i pod progiem ${n} × ${dec(k * (u + 1))} min`,
         rungs: [[3, 1, 2], [2, 2, 2], [3, 2, 1.75], [3, 2, 2], [4, 2, 1.5], [4, 2, 2], [3, 3, 1.75], [3, 3, 2.25], [4, 3, 1.75], [3, 4, 2]],
-        make: ([, k, u], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => times(k, () => [step(u, 0.92, 'Pod progiem', 88), step(1, 1.04, 'Nad progiem', 93)]).flat()), rest: () => rest(k > 2 ? 4 : k > 1 ? 3 : 2), cool }),
+        make: ([, k, u], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => times(k, () => [step(u, 0.92, 'Pod progiem', 88), step(1, 1.04, 'Nad progiem', 93)]).flat()), rest: () => rest(k > 2 ? 3 : 2), cool }),
       },
       c: {
         tag: 'Rosnąco', why: 'Każdy odcinek zaczyna się pod progiem, a kończy dokładnie na nim. Mocna końcówka na życzenie.', tip: 'W pierwszej części oszczędzaj siły. Ostatnia trzecia ma być najmocniejsza.', name: ([, m], n) => `Rosnący próg ${n} × ${m} min`,
         rungs: [[3, 3], [3, 4], [4, 4], [3, 6], [4, 5], [3, 8], [4, 6], [3, 10], [4, 8], [3, 12]],
-        make: ([, m], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => thirds(m, 90, [0.91, 'Próg'], [0.96, 'Mocniej'], [1, 'Końcówka'])), rest: () => rest(m > 7 ? 4 : m > 3 ? 3 : 2), cool }),
+        make: ([, m], n) => ({ warm: [...warm, ...primer(0.88, 1)], sets: times(n, () => thirds(m, 90, [0.91, 'Próg'], [0.96, 'Mocniej'], [1, 'Końcówka'])), rest: () => rest(m > 7 ? 3 : 2), cool }),
       },
     },
   },
@@ -129,19 +132,19 @@ export const LADDERS = {
     focus: 'Moc tlenowa', zone: 5,
     forms: {
       a: {
-        tag: 'Równe odcinki', why: 'Krótkie mocne odcinki z równie długim odpoczynkiem.', tip: 'Nie zaczynaj od sprintu. Pierwsze dziesięć sekund tylko dochodź do mocy.', name: ([, m], n) => (m === 1 ? `Minutówki ${n} × 1 min` : `Interwały ${n} × ${dec(m)} min`),
-        rungs: [[5, 1, 1.15], [6, 1, 1.17], [8, 1, 1.17], [5, 2, 1.1], [10, 1, 1.17], [6, 2, 1.12], [5, 2.5, 1.12], [5, 3, 1.1], [6, 3, 1.1], [5, 4, 1.08]],
-        make: ([, m, pct], n) => ({ warm: [...warm, ...primer(0.92, 1.5)], sets: times(n, () => [step(m, pct, 'Mocno', 95)]), rest: () => rest(m), cool }),
+        tag: 'Długie odcinki', why: 'Kilka minut mocno, krótki odpoczynek i jeszcze raz. W badaniach takie odcinki najbardziej podnosiły wydolność.', tip: 'Pierwszą minutę jedź z zapasem. Ostatni odcinek ma być tak samo mocny jak pierwszy.', name: ([, m], n) => `Interwały ${n} × ${m} min`,
+        rungs: LONG,
+        make: ([, m, pct], n) => ({ warm: [...warm, ...primer(0.92, 1.5)], sets: times(n, () => [step(m, pct, 'Mocno', 92)]), rest: () => pause(m), cool }),
       },
       b: {
-        tag: 'Trzydziestki', why: 'Pół minuty mocno i krótki oddech, w seriach. Dużo pracy na wysokim tętnie, a koniec odcinka zawsze blisko.', tip: 'W krótkich przerwach nie ruszaj pokrętła. Zwolnij nogi, a przed kolejną trzydziestką znów je rozkręć.', name: ([, sets, off], n) => `Trzydziestki ${sets} × ${n}${off < 30 ? ', krótki oddech' : ''}`,
-        rungs: [[5, 2, 30, 1.15], [6, 2, 30, 1.17], [8, 2, 30, 1.17], [9, 2, 30, 1.17], [10, 2, 30, 1.17], [12, 2, 30, 1.16], [8, 3, 30, 1.17], [10, 3, 15, 1.12], [12, 3, 15, 1.12], [13, 3, 15, 1.13]],
-        make: ([, sets, off, pct], n) => ({ warm: [...warm, ...primer(0.92, 1.5)], sets: times(sets, () => times(n, i => [step(0.5, pct, 'Mocno', 95, { no: [i + 1, n] }), step(off / 60, 0.5, 'Zwolnij', 60, { keep: true })]).flat().slice(0, -1)), rest: () => rest(3), cool }),
+        tag: 'Trzydziestki', why: 'Pół minuty mocno, piętnaście sekund lżej i od nowa. Dużo pracy na wysokim tętnie, a koniec odcinka zawsze blisko.', tip: 'W krótkich przerwach nie ruszaj pokrętła. Zwolnij nogi, a przed kolejną trzydziestką znów je rozkręć.', name: ([, sets], n) => `Trzydziestki ${sets} × ${n}`,
+        rungs: [[8, 2, 1.12], [10, 2, 1.14], [11, 2, 1.16], [13, 2, 1.16], [9, 3, 1.16], [11, 3, 1.17], [12, 3, 1.17], [13, 3, 1.17], [13, 3, 1.19], [13, 3, 1.2]],
+        make: ([, sets, pct], n) => ({ warm: [...warm, ...primer(0.92, 1.5)], sets: times(sets, () => times(n, i => [step(0.5, pct, 'Mocno', 95, { no: [i + 1, n] }), step(0.25, 0.5, 'Zwolnij', 60, { keep: true })]).flat().slice(0, -1)), rest: () => rest(3), cool }),
       },
       c: {
-        tag: 'Piramida', why: 'Odcinki rosną do środka treningu, a potem maleją. Najtrudniejszy moment jest w połowie, dalej już z górki.', tip: 'Oszczędzaj się na pierwszych odcinkach. Szczyt piramidy jest dopiero w środku.', name: ([list], n) => `Piramida ${resize(list, n).map(dec).join('-')} min`,
-        rungs: [[[1, 1.5, 1.5, 1]], [[1, 2, 2, 1]], [[1, 2, 2, 2, 1]], [[1, 2, 3, 2, 1]], [[1, 2, 3, 3, 1]], [[1, 2, 3, 3, 2, 1]], [[1, 2, 3, 4, 2, 1]], [[2, 3, 4, 3, 2]], [[1, 2, 3, 4, 3, 2, 1]], [[1, 2, 3, 4, 4, 3, 2, 1]]],
-        make: ([list], n) => { const L = resize(list, n); return { warm: [...warm, ...primer(0.92, 1.5)], sets: L.map(m => [step(m, { 1: 1.17, 1.5: 1.15, 2: 1.12, 3: 1.1, 4: 1.07 }[m], 'Mocno', 95)]), rest: i => rest(Math.min(L[i], 3)), cool }; },
+        tag: 'Mocny start', why: 'Pierwsza ćwiartka odcinka mocniej, a reszta trochę lżej. Oddech szybciej wchodzi na wysokie obroty.', tip: 'Na sygnał zejdź z mocy tylko odrobinę. Reszta odcinka dalej ma być ciężka.', name: ([, m], n) => `Mocny start ${n} × ${m} min`,
+        rungs: LONG,
+        make: ([, m, pct], n) => ({ warm: [...warm, ...primer(0.92, 1.5)], sets: times(n, () => [step(m / 4, Math.round((pct + 0.09) * 100) / 100, 'Mocny start', 96), step(m * 0.75, Math.round((pct - 0.03) * 100) / 100, 'Trzymaj', 90)]), rest: () => pause(m), cool }),
       },
     },
   },
@@ -149,26 +152,28 @@ export const LADDERS = {
     focus: 'Szybkość', zone: 6,
     forms: {
       a: {
-        tag: 'Równe zrywy', why: 'Krótkie sprinty z długim odpoczynkiem. Dużo zabawy, mało czasu.', tip: 'Dokręć opór tuż przed zrywem i ruszaj nogami. Długa przerwa jest po to, żeby następny był tak samo mocny.', name: ([, s], n) => `Zrywy ${n} × ${s} s`,
-        rungs: [[5, 15], [6, 15], [8, 15], [10, 15], [12, 15], [10, 20], [12, 20], [10, 30], [12, 30], [14, 30]],
+        tag: 'Równe zrywy', why: 'Kilka sprintów na całego z długim odpoczynkiem. Więcej powtórzeń nie daje więcej, liczy się jakość.', tip: 'Cel to najmniej, ile ma wyjść. Dokręć opór tuż przed zrywem i ruszaj nogami. Długa przerwa jest po to, żeby następny był tak samo mocny.', name: ([, s], n) => `Zrywy ${n} × ${s} s`,
+        rungs: [[4, 10], [5, 10], [6, 10], [5, 15], [6, 15], [5, 20], [6, 20], [5, 25], [5, 30], [6, 30]],
         make: ([, s], n) => ({ warm: [...warm, ...spurts], sets: times(n, () => [sprint(s)]), rest: () => rest(BREATH[s]), cool }),
       },
       b: {
         tag: 'Drabina', why: 'Każdy zryw trochę dłuższy od poprzedniego, a od połowy znów coraz krótsze.', tip: 'Krótkie zrywy na maksa, przy długich zostaw sobie zapas na ostatnie dziesięć sekund.', name: ([list], n) => `Drabina: ${count(n, 'zryw', 'zrywy', 'zrywów')} do ${Math.max(...resize(list, n))} s`,
-        rungs: [[10, 15, 20, 15, 10], [10, 15, 20, 20, 15, 10], [10, 15, 20, 25, 20, 15, 10], [10, 15, 20, 30, 30, 20, 15, 10], [15, 20, 25, 30, 30, 25, 20, 15], [15, 20, 25, 30, 30, 30, 25, 20, 15], [15, 20, 25, 30, 30, 30, 30, 25, 20, 15], [20, 25, 30, 30, 30, 30, 30, 30, 30, 25, 20], [20, 25, ...Array(9).fill(30), 25, 20], [20, 25, ...Array(11).fill(30), 25, 20]].map(list => [list]),
+        rungs: [[10, 15, 15, 10], [10, 15, 15, 15, 10], [10, 15, 20, 15, 10], [10, 20, 20, 20, 10], [10, 15, 20, 20, 15, 10], [15, 20, 25, 20, 15], [15, 20, 25, 25, 20, 15], [15, 20, 30, 30, 20, 15], [15, 25, 30, 30, 25, 15], [20, 25, 30, 30, 25, 20]].map(list => [list]),
         make: ([list], n) => { const L = resize(list, n); return { warm: [...warm, ...spurts], sets: L.map(s => [sprint(s)]), rest: i => rest(BREATH[L[i]]), cool }; },
       },
       c: {
         tag: 'W parach', why: 'Dwa zrywy jeden po drugim, a potem długi oddech. Drugi pokazuje, ile naprawdę masz w nogach.', tip: 'W pierwszym zrywie z pary nie oddawaj wszystkiego. Liczy się, żeby drugi był równie mocny.', name: ([, s], n) => `Podwójne zrywy ${n} × 2 × ${s} s`,
-        rungs: [[3, 12], [3, 15], [4, 15], [5, 15], [6, 15], [5, 20], [6, 20], [5, 30], [6, 30], [7, 30]],
+        rungs: [[2, 10], [3, 10], [3, 12], [3, 15], [4, 12], [3, 20], [4, 15], [3, 25], [3, 30], [4, 20]],
         make: ([, s], n) => ({ warm: [...warm, ...spurts], sets: times(n, () => [sprint(s), rest(0.75), sprint(s)]), rest: () => rest(s > 20 ? 4 : 3.5), cool }),
       },
     },
   },
 };
 /** Ile minut odpoczynku po zrywie trwającym tyle sekund. Za krótki zamienia sprint w zwykły mocny odcinek. */
-const BREATH = { 10: 1.75, 12: 2, 15: 2.25, 20: 2.5, 25: 2.75, 30: 3 };
-const sprint = s => step(s / 60, s > 20 ? 1.6 : 1.7, 'Sprint', 105);
+const BREATH = { 10: 1.75, 15: 2.5, 20: 3, 25: 3.5, 30: 4 };
+/** Najmniejsza moc zrywu, bo z góry nic jej nie ogranicza. Im krótszy, tym wyższa. */
+const BURST = { 10: 1.9, 12: 1.85, 15: 1.8, 20: 1.75, 25: 1.75, 30: 1.65 };
+const sprint = s => step(s / 60, BURST[s], 'Sprint', 105);
 const spurts = times(2, () => [step(1 / 6, 1.3, 'Rozpęd', 100), step(5 / 6, 0.5, 'Odpocznij', 80)]).flat();
 export const FORMS = ['a', 'b', 'c'];
 

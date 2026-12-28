@@ -451,7 +451,7 @@ export class Ride {
         this.onTarget = ok;
         if (key) {
           const q = (this.parts[st.block - 1] ??= { name: st.label, spin: Boolean(st.spin), t: 0, hit: 0, goal: 0, got: 0 });
-          q.t += dt; if (ok) q.hit += dt; q.goal += (st.spin ? st.cad : goal) * dt; q.got += (st.spin ? this.me.cadence : p) * dt;
+          q.t += dt; if (ok) q.hit += dt; if (this.input.heartRate > (q.top ?? 0)) q.top = this.input.heartRate; q.goal += (st.spin ? st.cad : goal) * dt; q.got += (st.spin ? this.me.cadence : p) * dt;
         }
       }
     } else if (!st.warm) {
@@ -687,8 +687,8 @@ export class Ride {
       place: this.place ?? null, field: this.mode === 'wyscig' ? this.riders.length : null, order: this.finishers.map(f => ({ id: f.id, name: f.name, time: Math.round(f.time * 10) / 10 })),
       ...(this.gates ? { gates: this.gates.map(g => ({ type: g.seg.type, gain: g.seg.gain, order: g.order })) } : {}),
       ...this.#score(), rampMinute: this.mode === 'test' ? this.minute.best : null, plan: this.steps ? this.plan : null,
-      parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100 })),
-      eased: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.chase ? { chase: this.chase.result() } : {}), ...(this.course ? { course: this.course.result() } : {}), ...(this.crossroads ? { forks: this.crossroads.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
+      parts: this.parts.filter(q => q?.t > 1).map(q => ({ name: q.name, spin: q.spin, goal: Math.round(q.goal / q.t), got: Math.round(q.got / q.t), hit: Math.round((q.hit / q.t) * 100) / 100, ...(q.top ? { top: q.top } : {}) })),
+      eased: this.ease < 1, softened: this.ease < 1, beaten: this.beaten ?? 0, saved: this.#saved(), sights: this.seen, samples: this.samples, ...(this.group ? { group: this.group.result() } : {}), ...(this.chase ? { chase: this.chase.result() } : {}), ...(this.course ? { course: this.course.result() } : {}), ...(this.crossroads ? { forks: this.crossroads.result() } : {}), ...(this.climb ? { climb: { ...this.climb, at: Math.round(Math.min(this.me.s, this.route.length)) } } : {}),
     };
   }
 }

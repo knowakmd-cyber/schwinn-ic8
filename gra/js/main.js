@@ -165,7 +165,7 @@ const app = {
     if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
-    const deep = ['workout', 'climb'].includes(name) || (['route', 'adventures'].includes(name) && ['ranking', name].includes(this.screen)); // z rankingu na trasę i z powrotem do rankingu
+    const deep = ['workout', 'climb', 'science'].includes(name) || (['route', 'adventures'].includes(name) && ['ranking', name].includes(this.screen)); // z rankingu na trasę i z powrotem do rankingu
     if (!deep) this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
     this.screen = name; this.args = args; this.track();
     $('screen').replaceChildren(el);
@@ -386,7 +386,7 @@ const app = {
       const w = cfg.mode === 'trening' ? fit(workoutById(cfg.workout), cfg.level ?? 2, { bonus: mayAdd(p) }) : null, open = P.openBiomes(p);
       opts.steps = w ? w.steps : rampTest(p.ftp);
       if (w) { extra.workout = w.id; tip = w.tip ?? null; }
-      if (w?.change && cfg.level < 2) extra.eased = true;
+      if (w?.change && cfg.level < 2) Object.assign(extra, { eased: true, softened: false }); // łagodniej od początku, a nie dlatego, że nie szło
       extra.title = !w ? 'Test poziomu' : w.change && w.id === cfg.workout ? `${w.name}, ${cfg.level === 3 ? 'dłużej' : 'lżej'}` : w.name;
       // Trasa musi być dłuższa niż trening, żeby meta nie przerwała go wcześniej.
       spec = { v: 2, seed: `t${Date.now().toString(36)}`, kind: 'plaska', biome: open[p.rides.length % open.length], steep: 0.8, km: Math.ceil((w ? workoutSeconds(w) / 60 : 34) * 0.85) + 2 };
