@@ -105,6 +105,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; text-align: l
 .person h2 { font-size: 2.1rem; margin-bottom: .2rem; } .person small { display: block; font-size: 1.05rem; color: var(--ink-2); }
 .person .watch { display: flex; align-items: center; gap: .4rem; margin-top: .25rem; } .person .watch svg { flex: none; width: 1.15rem; height: 1.15rem; }
 .person .usun { color: var(--red); font-weight: 600; }
+.person .postep { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.6rem; align-items: center; border-top: .1rem solid var(--line); padding-top: .8rem; } .person .postep > small { grid-column: 1 / -1; }
+.person .postep b { font: 700 1.9rem/1.15 var(--head); } .person .postep .daty { display: flex; justify-content: space-between; margin-top: .15rem; } .postep > span:last-child:not(:first-child) { width: 100%; max-width: 24rem; justify-self: end; }
+.iskra { display: block; width: 100%; height: auto; overflow: visible; }
 .person.me { box-shadow: inset 0 0 0 .22rem var(--yellow); }
 .shirt { width: 3.4rem; height: 3rem; border-radius: .35rem; } .opts:has(> .shirt) { gap: .7rem; } .shirt[aria-pressed="true"] { box-shadow: 0 0 0 .2rem #fff, 0 0 0 .42rem var(--ink); }
 .person .plus { border-radius: 50%; background: var(--yellow); display: grid; place-items: center; font: 700 3.4rem/1 var(--head); padding-bottom: .4rem; position: static; transform: none; animation: none; color: var(--ink); text-shadow: none; }
