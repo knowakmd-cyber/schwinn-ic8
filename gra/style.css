@@ -247,7 +247,7 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .callegend { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin-top: .9rem; font-size: 1rem; color: var(--ink-2); }
 .callegend span { display: inline-flex; align-items: center; gap: .45rem; } .callegend i { width: 1.2rem; height: 1.2rem; border-radius: .2rem; } .callegend svg { width: 1.2rem; height: 1.2rem; }
 .daypanel { background: var(--field); border-radius: .35rem; padding: 1.2rem 1.35rem 1.4rem; display: grid; gap: 1rem; }
-.daypanel h2 { font-size: 1.9rem; } .daypanel p { color: var(--ink-2); }
+.daypanel h2 { font-size: 1.9rem; } .daypanel .btn:not(.main) { background: #fff; } .daypanel p { color: var(--ink-2); }
 .dayride { display: grid; gap: .5rem; border-top: .1rem solid var(--line); padding-top: .9rem; }
 .dayride h3 { font-size: 1.5rem; }
 .monthsum { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 1.2rem; margin: .4rem 0 .6rem; }
@@ -290,6 +290,8 @@ details summary { min-height: 2.6rem; display: flex; align-items: center; cursor
 .stepper { display: inline-flex; align-items: center; gap: .6rem; }
 .stepper .btn { width: 3.4rem; padding: 0; font-size: 1.8rem; }
 .stepper output { font: 700 2.4rem/1 var(--head); min-width: 7.5rem; text-align: center; }
+.stepper input { font: 700 2.2rem/1 var(--head); width: 7rem; min-height: 3.2rem; text-align: center; border: .13rem solid var(--ink); border-radius: .35rem; background: #fff; user-select: text; }
+.dopisz .small { color: var(--ink-2); max-width: 42rem; } .dopisz .stack.kiedy, .dopisz .stack.trud { gap: .6rem; } .dopisz .pick > label { font-weight: 600; } .dopisz .two .field { flex: 1 1 11rem; max-width: 16rem; } .dopisz .zysk { display: flex; flex-wrap: wrap; gap: .2rem 1.6rem; font-weight: 600; }
 
 /* ---------- przygody ---------- */
 .zrodlo { font-size: .95rem; color: var(--ink-2); } .zrodlo a { color: inherit; } .przygody .sec > .zrodlo { margin: .6rem 0 0; }
@@ -564,6 +566,10 @@ html.jazda { font-size: clamp(12px, min(1.38vw, 2.08vh, 8.9px + 1.04vh), 30px); 
   .droga { padding: .65rem .8rem .6rem 3.2rem; } .droga.prawo { padding: .65rem 3.2rem .6rem .8rem; } .droga .strzalka { width: 2.6rem; }
   .ster i { bottom: 8.4rem; width: 5.6rem; height: 5.6rem; } .ster.lewo i { left: .9rem; } .ster.prawo i { right: .9rem; }
   .bigcount { font-size: 11rem; } .bigcount small { font-size: 2rem; padding: 0 1rem; }
+}
+/* Kalendarz na telefonie w pionie: w kratce zostają dzień i minuty, a kilometry widać po dotknięciu. */
+@media (orientation: portrait) and (max-width: 599px) {
+  .calgrid { grid-template-columns: repeat(7, minmax(0, 1fr)) 5.7rem; gap: .28rem; } .day { height: 4.2rem; padding: .35rem .3rem .4rem .45rem; grid-template: auto 1fr / 1fr auto; } .day em, .day b small { display: none; } .day b { font-size: 1.75rem; } .day svg { width: 1.05rem; height: 1.05rem; } .wk { padding-right: 0; } .wk b { font-size: 1.2rem; }
 }
 /* Bardzo mały telefon: stawka ustępuje miejsca zadaniu, a reszta się spłaszcza. */
 @media (orientation: portrait) and (max-width: 599px) and (max-height: 700px) {
