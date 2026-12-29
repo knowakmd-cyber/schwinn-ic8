@@ -10,6 +10,7 @@ export const shared = {
   uSunFog: { value: new THREE.Color(0xffffff) },
   uSkyTint: { value: new THREE.Color(0xffffff) },   // odblask nieba na krawędziach i na asfalcie
   uNoise: { value: null },
+  uSkyMap: { value: null },                         // gotowe chmury
   uCloud: { value: 0.4 },                           // siła cieni chmur
   uWet: { value: 0.25 },                            // połysk drogi
   uRain: { value: 0 },                              // ile wody stoi w kałużach
@@ -51,13 +52,13 @@ export const DAWN = `
     float u = p.x * 1.5 + p.y * 0.8, a = 0.5 + 0.5 * sin(6.2832 * u - uTime * 1.5 + 1.2 * sin(p.y * 8.0 + uTime * 0.7)), b = 0.5 + 0.5 * sin(3.9 * u + uTime * 0.9 + 2.0);
     return mix(mix(vec3(0.02, 0.78, 0.36), vec3(0.03, 0.36, 0.98), a), vec3(0.33, 0.06, 0.92), b * b) * (0.45 + 0.75 * smoothstep(0.1, 1.0, a * 0.6 + b * 0.6));
   }`;
-/** Końcowa obróbka barw, ta sama dla nieba, ziemi i modeli. */
+/** Końcowa obróbka barw, ta sama dla nieba, ziemi i modeli: kontrast, nasycenie, chłodniejsze cienie i cieplejsze światła. */
 export const GRADE = `
   uniform vec2 uRes; uniform vec3 uGrade;
   vec3 grade(vec3 c) {
     c = clamp(c, 0.0, 1.0);
-    c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, uGrade.x), 0.0);
-    c = mix(c, c * c * (3.0 - 2.0 * c), uGrade.y);
+    c = mix(c, c * c * (3.0 - 2.0 * c), uGrade.y); float l = dot(c, vec3(0.3, 0.59, 0.11));
+    c = max(mix(vec3(l), c, uGrade.x), 0.0) * mix(vec3(0.94, 0.985, 1.08), vec3(1.025, 1.0, 0.965), l);
     vec2 q = gl_FragCoord.xy / uRes - 0.5;
     return c * (1.0 - dot(q, q) * uGrade.z);
   }`;
@@ -513,6 +514,49 @@ export function noiseTexture() {
 }
 
 /**
+ * Chmury policzone raz, przed jazdą: R gęstość, G i B w którą stronę rośnie, A ile dociera słońca.
+ * Niebo czyta je z gotowego obrazu, zamiast składać w każdej klatce z sześciu warstw szumu. Obraz powtarza się co 8 jednostek nieba.
+ */
+export function cloudTexture() {
+  const S = 512, L = S - 1, r = rng(2718), D = new Float32Array(S * S), out = new Uint8Array(S * S * 4);
+  // Gdzie w ogóle są chmury: łagodny szum bez widocznej kratki.
+  const drift = (n, k) => {
+    const turn = Float32Array.from({ length: n * n }, () => r() * 6.283), X = turn.map(Math.cos), Y = turn.map(Math.sin), ease = t => t * t * t * (t * (t * 6 - 15) + 10);
+    for (let y = 0, i = 0; y < S; y++) {
+      const fy = (y / S) * n, iy = Math.floor(fy), v = fy - iy, sv = ease(v), a = iy * n, b = ((iy + 1) % n) * n;
+      for (let x = 0; x < S; x++, i++) { const fx = (x / S) * n, ix = Math.floor(fx), u = fx - ix, su = ease(u), jx = (ix + 1) % n, p = X[a + ix] * u + Y[a + ix] * v, q = X[a + jx] * (u - 1) + Y[a + jx] * v, s = X[b + ix] * u + Y[b + ix] * (v - 1), w = X[b + jx] * (u - 1) + Y[b + jx] * (v - 1), top = p + (q - p) * su; D[i] += k * (top + (s + (w - s) * su - top) * sv); }
+    }
+  };
+  // Kłęby: kopuły wokół rozrzuconych punktów, coraz mniejsze.
+  const lumps = (n, k) => {
+    const w = S / n, reach = w * 1.25, F = new Float32Array(S * S).fill(1.4);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const X = (i + r()) * w, Y = (j + r()) * w; for (let y = Math.ceil(Y - reach); y <= Y + reach; y++) for (let x = Math.ceil(X - reach), row = (y & L) * S; x <= X + reach; x++) { const d = ((x - X) ** 2 + (y - Y) ** 2) / (w * w), o = row + (x & L); if (d < F[o]) F[o] = d; } }
+    for (let o = 0; o < F.length; o++) D[o] -= k * F[o];
+  };
+  drift(4, 0.5); drift(9, 1); lumps(15, 0.5); lumps(33, 0.3); lumps(70, 0.16);
+  let mean = 0, wide = 0; for (const v of D) mean += v; mean /= D.length; for (const v of D) wide += (v - mean) ** 2; wide = Math.sqrt(wide / D.length);
+  for (let o = 0; o < D.length; o++) D[o] = 0.533 + ((D[o] - mean) / wide) * 0.072;
+  const at = (x, y) => D[(y & L) * S + (x & L)], byte = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let y = 0, o = 0; y < S; y++) for (let x = 0; x < S; x++, o += 4) { out[o] = byte((at(x, y) - 0.25) / 0.6); out[o + 1] = byte(0.5 + (at(x + 7, y) - at(x - 7, y)) * 4); out[o + 2] = byte(0.5 + (at(x, y + 7) - at(x, y - 7)) * 4); out[o + 3] = 255; }
+  const t = new THREE.DataTexture(out, S, S);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  /** Światło na chmurach, gdy słońce świeci od strony (sx, sz): kłęby mają jasny bok i ciemny, a wyższe rzucają cień na niższe. */
+  t.light = (sx, sz) => {
+    const key = `${sx.toFixed(2)}/${sz.toFixed(2)}`; if (t.key === key) return; t.key = key;
+    const steps = [4, 8, 13, 19].map(j => [Math.round(sx * j), Math.round(sz * j), j * 0.0012]);
+    for (let y = 0; y < S; y++) {
+      const row = y * S, up = ((y - 2) & L) * S, down = ((y + 2) & L) * S, [[ax, ay, ar], [bx, by, br], [cx, cy, cr], [dx, dy, dr]] = steps, A = ((y + ay) & L) * S, B = ((y + by) & L) * S, C = ((y + cy) & L) * S, E = ((y + dy) & L) * S;
+      for (let x = 0; x < S; x++) {
+        const n = D[row + x], over = Math.max(n, D[A + ((x + ax) & L)] - ar, D[B + ((x + bx) & L)] - br, D[C + ((x + cx) & L)] - cr, D[E + ((x + dx) & L)] - dr) - n, face = 0.72 - ((D[row + ((x + 2) & L)] - D[row + ((x - 2) & L)]) * sx + (D[down + x] - D[up + x]) * sz) * 9;
+        out[(row + x) * 4 + 3] = face <= 0 ? 0 : Math.min(255, 255 * face * Math.exp(-9 * over));
+      }
+    }
+    t.needsUpdate = true;
+  };
+  return t;
+}
+
+/**
  * Kępki liści w czterech polach po ćwiartce tekstury: 0 duże liście, 1 igły sosny, 2 gałąź świerka, 3 drobne liście.
  * Kolor to jasność (połowa skali nic nie zmienia), kanał alfa to kształt. Wiersz 0 leży u nasady kępki.
  */
@@ -627,8 +671,10 @@ export function roadTexture(look) {
   // Pobocze: żwir i ziemia
   for (let i = 0; i < 5200; i++) {
     const x = r() < 0.5 ? r() * m * 0.95 : W - r() * m * 0.95, w = r.range(0.8, 3.4), y = r() * H;
-    g.fillStyle = css(ground.dirt, r.range(0.55, 1.22)); g.beginPath(); g.ellipse(x, y, w, w * 0.75, 0, 0, 7); g.fill();
+    g.fillStyle = css(ground.dirt, r.range(0.66, 1.16)); g.beginPath(); g.ellipse(x, y, w, w * 0.75, 0, 0, 7); g.fill();
   }
+  // Od strony łąki pobocze przechodzi w kolor ziemi, więc nie widać, gdzie kończy się pas drogi.
+  if (!look.city) for (const [x0, x1] of [[0, m * 0.62], [W, W - m * 0.62]]) { const q = g.createLinearGradient(x0, 0, x1, 0), tone = [16, 8, 0].map(k => Math.round((((ground.a >> k) & 255) + ((ground.b >> k) & 255)) * 0.3 + ((ground.dirt >> k) & 255) * 0.4)); [[0, 0.95], [0.3, 0.72], [0.65, 0.25], [1, 0]].forEach(([k, a]) => q.addColorStop(k, `rgba(${tone},${a})`)); g.fillStyle = q; g.fillRect(Math.min(x0, x1), 0, m * 0.62, H); }
   // Brzeg asfaltu jest nierówny. Fale mają okres 12 m, więc pas się powtarza bez szwu.
   const edge = y => Math.sin((y / H) * 6.283 * 3 + 1) * 1.6 + Math.sin((y / H) * 6.283 * 11) * 1.3 + Math.sin((y / H) * 6.283 * 29 + 2) * 0.9;
   g.fillStyle = css(look.road, 0.8);
@@ -636,7 +682,8 @@ export function roadTexture(look) {
   g.beginPath(); g.moveTo(m * 0.62 + edge(0), 0);
   for (let y = 0; y <= H; y += 4) g.lineTo(m * 0.62 + edge(y), y);
   for (let y = H; y >= 0; y -= 4) g.lineTo(m * 7.38 - edge(y + 90), y);
-  g.fill();
+  if (!look.city) { g.shadowColor = 'rgba(16,13,9,.55)'; g.shadowBlur = 7; } // krawędź asfaltu rzuca miękki cień na żwir
+  g.fill(); g.shadowColor = 'transparent'; g.shadowBlur = 0;
   const inside = () => (look.city ? r() * W : r.range(m * 0.66, m * 7.34));
   for (let i = 0; i < 26000; i++) { const v = r(); g.fillStyle = v < 0.5 ? `rgba(20,22,26,${r.range(0.06, 0.26)})` : `rgba(225,225,222,${r.range(0.04, 0.2)})`; g.fillRect(inside(), r() * H, r.range(0.8, 1.7), r.range(0.8, 1.7)); }
   // Jaśniejsze, wyślizgane ślady kół i ciemniejszy środek pasa

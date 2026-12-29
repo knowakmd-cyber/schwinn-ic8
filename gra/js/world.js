@@ -16,7 +16,7 @@ import { EDGE, STOCK, Town, crossRoad, isVehicle, paintStreets, signsTexture } f
 import { Builder, box, model, modelFor, tube } from './props.js';
 import './postacie.js'; // dopisuje modele kibiców i zwierząt
 import './domy.js';     // a ten domy, skały i duże ozdoby
-import { GRADE, bannerTexture, checkerTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, ridgeMaterial, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, streetMaterial, treeMaterial, walkTexture } from './materials.js';
+import { GRADE, bannerTexture, checkerTexture, cloudTexture, gradeUniforms, grassMaterial, groundMaterial, groundTexture, leafTexture, noiseTexture, paintedMaterial, paveTexture, propMaterial, radarTexture, ridgeMaterial, roadMaterial, roadTexture, shared, spotMaterial, spriteTexture, stoneTexture, streetMaterial, treeMaterial, walkTexture } from './materials.js';
 
 const CH = 96;                 // długość kawałka wzdłuż osi X
 const ROWS = 16;               // odstęp wierzchołków 6 m
@@ -84,7 +84,7 @@ export class World {
     this.ambient = new THREE.HemisphereLight(0xffffff, 0x888888, 1.6);
     this.scene.add(this.sun, this.sun.target, this.ambient);
 
-    this.noise = shared.uNoise.value = noiseTexture(); shared.uLeaf.value ??= leafTexture();
+    this.noise = shared.uNoise.value = noiseTexture(); shared.uLeaf.value ??= leafTexture(); shared.uSkyMap.value ??= cloudTexture();
     this.mats = {
       ground: groundMaterial({ vertexColors: true }), road: roadMaterial(), street: streetMaterial(), lane: streetMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), walk: roadMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }), prop: propMaterial(), tree: treeMaterial(), grass: grassMaterial(),
       shade: spotMaterial(false), glow: spotMaterial(true),
@@ -195,16 +195,15 @@ export class World {
   #makeSky() {
     this.skyUniforms = {
       top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunColor: { value: new THREE.Color() },
-      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, veil: { value: 0 }, ...gradeUniforms,
+      sunDir: shared.uSunDir, uTime: shared.uTime, noiseMap: { value: this.noise }, cloudMap: shared.uSkyMap, clouds: { value: 0.5 }, stars: { value: 0 }, aurora: { value: 0 }, night: { value: 0 }, rainbow: { value: 0 }, veil: { value: 0 }, ...gradeUniforms,
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w; }', // najdalej, jak się da
       fragmentShader: `
-        varying vec3 dir; uniform vec3 top, mid, low, sunColor, sunDir; uniform sampler2D noiseMap;
+        varying vec3 dir; uniform vec3 top, mid, low, sunColor, sunDir; uniform sampler2D noiseMap, cloudMap;
         uniform float uTime, clouds, stars, aurora, night, rainbow, veil;
         ${GRADE}
-        float puff(vec2 p) { return texture2D(noiseMap, p * 0.075).r * 0.62 + texture2D(noiseMap, p * 0.27 + 0.3).r * 0.27 + texture2D(noiseMap, p * 0.42 + 0.7).g * 0.11; }
         void main(){
           vec3 d = normalize(dir); float h = max(d.y, 0.0);
           vec3 c = mix(low, mid, smoothstep(0.0, 0.2, h)); c = mix(c, top, smoothstep(0.14, 0.75, h));
@@ -219,11 +218,12 @@ export class World {
           float disc = smoothstep(0.99935, 0.9997, s) * (1.0 - veil);
           c += sunColor * (pow(s, 6.0) * 0.14 + pow(s, 90.0) * 0.35) * (1.0 - night * 0.7);
           vec2 cu = uv + vec2(uTime * 0.014, uTime * 0.004);
-          float n = puff(cu), edge = 0.6 - clouds * 0.22;
-          float k = smoothstep(edge, edge + 0.13, n) * smoothstep(0.02, 0.17, h);
-          // Strona chmury zwrócona do słońca jest jasna, spód i środek ciemniejsze.
-          float lit = clamp((n - puff(cu + sunDir.xz * 0.55)) * 4.5 + 0.55, 0.0, 1.0) * (1.0 - 0.45 * smoothstep(edge + 0.08, edge + 0.3, n));
-          vec3 cloud = mix(mix(mid, low, 0.45) * 0.8, mix(low, vec3(1.02), 0.8), lit) + sunColor * pow(s, 8.0) * 0.25;
+          vec4 puff = texture2D(cloudMap, cu * 0.125);
+          float n = puff.r * 0.6 + 0.25 + (texture2D(noiseMap, cu * 0.83).g - 0.5) * 0.02, over = smoothstep(0.63, 0.84, clouds), edge = 0.665 - clouds * 0.24 - 0.1 * over; // przy pełnym zachmurzeniu obłoki zlewają się w jedną warstwę
+          float k = smoothstep(edge, edge + 0.05, n) * smoothstep(0.02, 0.17, h);
+          // Strona chmury zwrócona do słońca jest jasna. Bliższy brzeg kłębu to na obrazie jego wierzch, a dalszy to spód, więc jest ciemniejszy.
+          float lit = mix(clamp(puff.a + dot(puff.gb - 0.5, d.xz) * 0.9 + 0.05, 0.0, 1.0), 0.35, 0.6 * over);
+          vec3 cloud = mix(mix(mid, low, 0.4) * 0.76, mix(low, vec3(1.03), 0.82 - 0.6 * over), lit) + sunColor * pow(s, 8.0) * (0.42 - 0.3 * k);
           c = mix(c, mix(cloud, mid * 1.5, night), k * mix(0.92, 0.35, night));
           c = mix(c, vec3(1.0, 0.985, 0.94), disc * (1.0 - k * 0.7));
           if (rainbow > 0.0) {
@@ -235,7 +235,7 @@ export class World {
           }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
-          gl_FragColor.rgb = grade(gl_FragColor.rgb);
+          gl_FragColor.rgb = grade(gl_FragColor.rgb) + (fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) - 0.5) / 255.0; // drobne ziarno: przejścia barw bez pasów
         }`,
     });
     this.sky = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 4), mat);
@@ -285,17 +285,18 @@ export class World {
     const bands = look.mesas ? [0xb9502f, 0xd9764a, 0xeba274, 0xc9683f, 0xe08a5c].map(v => new THREE.Color(v)) : null, warm = new THREE.Color(look.sun.color), sky = new THREE.Color(look.ambient.sky), c = new THREE.Color(), lit = new THREE.Color();
     for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) {
       const a = ((i % N) / N) * Math.PI * 2 + (j % 2 ? 0.0078 : 0), r = lerp(R0, R1, (j / M) ** 1.15), x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const y = height(x, z), nx = -(height(x + 16, z) - height(x - 16, z)) / 32, nz = -(height(x, z + 16) - height(x, z - 16)) / 32, L = Math.hypot(nx, 1, nz);
+      const y = height(x, z), e0 = height(x + 16, z), e1 = height(x - 16, z), e2 = height(x, z + 16), e3 = height(x, z - 16), nx = (e1 - e0) / 32, nz = (e3 - e2) / 32, L = Math.hypot(nx, 1, nz);
+      const deep = clamp(1 - ((e0 + e1 + e2 + e3) / 4 - y) * 0.09, 0.62, 1.18); // żleby ciemniejsze, granie jaśniejsze
       pos.push(x, y, z);
       const steep = Math.hypot(nx, nz), spot = noise2(x / 130, z / 130, seed + 8);
       if (bands) c.copy(bands[Math.abs(Math.floor((y + spot * 7) / 21)) % 5]).lerp(rock, steep > 0.5 ? 0.15 : 0.55);
       else {
         c.copy(grass).lerp(wood, smooth(-0.25, 0.3, spot));
         if (look.peaks) c.lerp(rock, Math.max(smooth(0.75, 1.25, steep), smooth(150, 260, y + spot * 40)));
-        if (ground.snow !== undefined) c.lerp(snow, smooth((look.farSnow ?? 230) - 30, (look.farSnow ?? 230) + 60, y + spot * 55) * (1 - 0.7 * smooth(1.15, 1.9, steep)));
+        if (ground.snow !== undefined) c.lerp(snow, smooth((look.farSnow ?? 230) - 30, (look.farSnow ?? 230) + 60, y + spot * 55) * (1 - 0.88 * smooth(0.85, 1.5, steep + noise2(x / 46, z / 46, seed + 12) * 0.3)));
       }
       const sun = Math.max(0, (nx * S.x + S.y + nz * S.z) / L);
-      lit.copy(sky).multiplyScalar(0.42).add(c1.copy(warm).multiplyScalar(0.95 * sun));
+      lit.copy(sky).multiplyScalar(0.4 * deep).add(c1.copy(warm).multiplyScalar(0.86 * sun * deep));
       c.multiply(lit);
       const haze = clamp(lerp(look.peaks ? 0.2 : 0.34, look.peaks ? 0.52 : 0.68, j / M) + (look.haze ?? 0) + 0.6 * (1 - smooth(-20, look.peaks ? 210 : 130, y)), 0, 1);
       c.lerp(c1.copy(air).lerp(fog, 1 - smooth(0, 220, y)), haze);
@@ -388,7 +389,7 @@ export class World {
     if (this.poolBiome !== own) { for (const ch of this.pool) this.#destroy(ch); this.pool.length = 0; this.poolBiome = own; }
 
     const { sun, ground } = look, flat = Math.cos(sun.alt);
-    shared.uSunDir.value.set(flat * Math.cos(sun.az), Math.sin(sun.alt), flat * Math.sin(sun.az)).normalize();
+    shared.uSunDir.value.set(flat * Math.cos(sun.az), Math.sin(sun.alt), flat * Math.sin(sun.az)).normalize(); shared.uSkyMap.value.light(shared.uSunDir.value.x, shared.uSunDir.value.z);
     this.skyUniforms.night.value = look.night ? 1 : 0;
     this.tones = palettes({ ...look, fog }, route.biome, plan).map(q => Object.fromEntries(Object.entries(q).map(([k, v]) => [k, TINTS.has(k) ? new THREE.Color(v) : v])));
     const wet = look.rain ?? 0; Object.assign(this.air, CLEAR, { rain: wet, pool: wet, damp: wet, bow: look.rainbow ?? 0 });
@@ -606,6 +607,7 @@ export class World {
     const { look, colors: C, route } = this, seed = route.seed;
     const blot = noise2(x / 38, z / 38, seed + 3) * 0.5 + 0.5 + noise2(x / 9, z / 9, seed + 4) * 0.22;
     c.copy(C.a).lerp(C.b, clamp(blot, 0, 1));
+    const dry = noise2(x / 21, z / 21, seed + 33) * (look.soil === 'trawa' ? 1 : 0.4); c.r *= 1 + 0.12 * dry; c.g *= 1 + 0.03 * dry; c.b *= 1 - 0.16 * dry; // miejscami soczysta, miejscami przesuszona
     const field = noise2(x / 74 + 40, z / 74, seed + 21);
     if (g.d > 34) {
       if (look.farm) g.farm = smooth(36, 62, g.d) * smooth(-0.22, 0.02, noise2(x / 240, z / 240, seed + 44)) * (1 - smooth(0.32, 0.6, slope));
@@ -850,6 +852,7 @@ export class World {
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (at(m) <= z) lo = m; else hi = m; }
     const a = at(lo), u = clamp((z - a) / (at(hi) - a), 0, 1);
     const y0 = lerp(H[r * NC + lo], H[r * NC + hi], u), y1 = lerp(H[(r + 1) * NC + lo], H[(r + 1) * NC + hi], u);
+    this.under = (r - 1 + (t > 0.5 ? 1 : 0)) * NC + (u > 0.5 ? hi : lo); // najbliższy wierzchołek ziemi
     // Nachylenie zbocza, żeby cienie i kępy lasu leżały na ziemi.
     SLOPE.z = (lerp(H[r * NC + hi], H[(r + 1) * NC + hi], t) - lerp(H[r * NC + lo], H[(r + 1) * NC + lo], t)) / (at(hi) - a || 1);
     SLOPE.x = (y1 - y0 - SLOPE.z * (lerp(I[(r + 1) * NC + lo].z, I[(r + 1) * NC + hi].z, u) - lerp(I[r * NC + lo].z, I[r * NC + hi].z, u))) / (CH / ROWS);
@@ -915,6 +918,8 @@ export class World {
     if (tint !== undefined) { c1.set(tint); const k = 0.9 + r() * 0.2; m.instanceColor.setXYZ(n, c1.r * k, c1.g * k, c1.b * k); }
     return true;
   }
+  /** Kępka trawy bierze część koloru od ziemi, na której rośnie, więc się od niej nie odcina. */
+  #soak(ch, n) { const { array: G } = ch.land.geometry.attributes.color, { array: T } = ch.inst.grass.instanceColor, k = this.under * 3; for (let i = 0; i < 3; i++) T[n * 3 + i] = lerp(T[n * 3 + i], G[k + i], 0.55); }
   #seal(ch, kind, n) {
     const m = ch.inst[kind];
     m.count = n; m.visible = n > 0;
@@ -957,7 +962,7 @@ export class World {
       const half = body ? Math.min(2.5, ((aligned ? body.half : body.far) * (s0 + s1)) / 2) : 0, step = Math.max(0.7, half), edge = !body || chain ? 0 : LEAFY.has(kind) ? 1.5 : Math.min(12, ((aligned ? body.half + 0.8 : body.far) * (s0 + s1)) / 2), tries = !body || chain ? ONCE : lamp || from < 6.6 ? ALONG : AROUND;
       for (let i = 0; i < want; i++) {
         let x = ch.ox + r() * CH;
-        let d = near + (far - near) * r() ** (far > 60 ? 2 : 1.25);
+        let d = near + (far - near) * r() ** (far > 60 ? 2 : GRASSY.has(kind) ? 1.7 : 1.25); // trawa rośnie najgęściej przy samej drodze
         let side = r() < 0.5 ? -1 : 1;
         if (row) { x = ch.ox + (((i >> 1) + 0.5) / Math.ceil(want / 2)) * CH; side = i % 2 ? 1 : -1; }
         if (kind === 'winorosl') { x = ch.ox + ((i % 12) + 0.5) * (CH / 12); side = Math.floor(i / 12) % 2 ? 1 : -1; d = from + Math.floor(i / 24) * 3.3; }
@@ -990,7 +995,7 @@ export class World {
           const size = kind === 'rock' ? clamp(grown, 0.45, Math.max(0.45, (dist - 4.3) / 1.6)) : grown; // wielki głaz nie wchodzi na jezdnię
           if (body && solid.hit(kind, wx, wz, yaw, size, size, size, 0.12, look.city ? 1.4 : 0.35)) continue;
           if (this.#put(ch, kind, n, wx, y, wz, yaw, size, tints && r.pick(tints), r)) {
-            n++; if (body) solid.add(kind, wx, wz, yaw, size);
+            if (kind === 'grass' && !look.city) this.#soak(ch, n); n++; if (body) solid.add(kind, wx, wz, yaw, size);
             if (SPOT[kind]) this.#shade(ch, kind, wx, top, wz, s0 + (s1 - s0) * 0.5);
             const light = look.lamps?.[kind];
             if (light) { const q = (dist - light[2]) / dist, tilt = { x: p.grade * Math.cos(p.heading), z: p.grade * Math.sin(p.heading) }; this.#lamp(ch, lerp(p.x, wx, q), p.y + 0.07 + (look.city ? KERB : 0), lerp(p.z, wz, q), light[1], light[0], tilt); }

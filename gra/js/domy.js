@@ -236,7 +236,9 @@ function boulder(b, R, detail, { at, scale = [1, 1, 1], color, tint = 1, cuts = 
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = planes.reduce((m, [nx, ny, nz, d]) => { const c = x * nx + y * ny + z * nz; return c > 0.05 ? Math.min(m, d / c) : m; }, 1.05) * (1 + 0.05 * noise2(x * 3 + seed, y * 3 + z * 2, 5));
     p.setXYZ(i, x * r, y * r, z * r);
   }
-  b.add(g, color, { at, rot: [0, b.r() * 6, 0], scale: scale.map(v => v * R), tint, grain: 'skala', shade: [0.62, 1.14] });
+  // Cień przy ziemi, jasny wierzch i plamy nalotu, zapisane w kolorach wierzchołków, więc głaz ma rzeźbę także tam, gdzie tablet nie rysuje faktury.
+  const low = at[1] - scale[1] * R, tall = 2 * scale[1] * R;
+  b.add(g, color, { at, rot: [0, b.r() * 6, 0], scale: scale.map(v => v * R), tint, grain: 'skala', shade: (x, y, z) => lerp(0.5, 1.2, clamp((y - low) / tall, 0, 1)) * (1 + 0.17 * noise2((x / R) * 2.1 + seed, (y / R) * 2.6 + (z / R) * 1.7, 7) + 0.1 * noise2((x / R) * 5 + z * 3, (y / R) * 6 + seed, 8)) });
 }
 const rock = d => b => {
   boulder(b, 0.95, d, { at: [0, 0.32, 0], scale: [1.15, 0.86, 1], color: 0xf4f3ef }); boulder(b, 0.66, d - 1, { at: [0.55, 0.42, -0.2], scale: [1, 0.95, 0.95], color: 0xffffff });
@@ -262,7 +264,7 @@ function cliff(b, prof, bands, { around, ribs = 0.12, stretch = 1, shelf = 0.02 
   for (let i = from, tri = 0; i < b.p.length / 3; i += 3, tri++) {
     const row = Math.floor(tri / 2 / around), rim = row >= prof.length - 1, y = rim ? hi : (prof[row][0] + prof[row + 1][0]) / 2, ledge = rim || prof[row + 1][0] - prof[row][0] < 0.7, k = 0.84 + 0.2 * clamp(y / hi, 0, 1);
     c.set(ledge ? bands.at(-1) : bands[Math.floor(clamp(y / hi, 0, 0.999) * (bands.length - 1))]);
-    for (let v = i * 3; v < i * 3 + 9; v += 3) { b.c[v] = c.r * k; b.c[v + 1] = c.g * k; b.c[v + 2] = c.b * k; }
+    for (let v = i * 3; v < i * 3 + 9; v += 3) { const a = Math.atan2(b.p[v + 2], b.p[v]), h = b.p[v + 1] / hi, q = k * (1 + 0.2 * noise2(Math.cos(a) * 3 + seed, Math.sin(a) * 3 + h * 1.4, 11) + 0.13 * noise2(Math.cos(a) * 8 + h * 5, Math.sin(a) * 8 + seed, 12)); b.c[v] = c.r * q; b.c[v + 1] = c.g * q; b.c[v + 2] = c.b * q; } // zacieki i cień w bruzdach
   }
 }
 const RED = [0xc0603a, 0xdb7a4d, 0xb9502f, 0xd9764a, 0xeba274, 0xcc6038, 0xe59a6a];

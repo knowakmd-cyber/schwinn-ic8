@@ -99,6 +99,8 @@ const mix = (a, b, t) => [16, 8, 0].reduce((sum, k) => sum | (Math.round(((a >> 
 /** Trzy palety: pogodna, deszczowa i mglista. Świat miesza je według stanu pogody. */
 export function palettes(look, biome, plan) {
   const one = ({ sky, sun, ambient, fog = [90, 860] }) => ({ top: sky.top, mid: sky.mid, low: sky.low, sun: sun.color, up: ambient.sky, down: ambient.ground, power: sun.power, soft: ambient.power, near: fog[0], far: fog[1], clouds: sky.clouds, stars: sky.stars ?? 0, aurora: sky.aurora ?? 0 }), fair = one(look);
+  // Przy pogodzie słońce jest mocniejsze, a cienie głębsze i chłodniejsze, od błękitu nieba. Kosztuje tyle samo.
+  if (!look.night) Object.assign(fair, { power: fair.power * (plan?.cold ? 1.12 : 1.34), soft: fair.soft * 0.93, up: mix(fair.up, fair.top, 0.18) });
   if (!plan) return [fair, fair, fair];
   const foul = plan.cold ? { ...one(lookFor(biome, 'zamiec')), near: 16, far: 380 } : one(lookFor(biome, 'deszcz'));
   // W zamieci tło jest ciemniejsze niż mgła, bo inaczej białych płatków nie widać.
