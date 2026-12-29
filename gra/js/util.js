@@ -96,6 +96,11 @@ export function shiftWeek(key, weeks) {
   return dayKey(new Date(y, m - 1, d + weeks * 7, 12));
 }
 
+/** Do celu tygodnia liczą się jazdy od 8 minut. */
+export const countsForGoal = r => r.sec >= 480;
+/** Przejazd na innym rowerze, wpisany ręcznie. Opis w poza.js. */
+export const isOutside = r => r.mode === 'poza';
+
 /** Wpisuje do bufora i-ty wektor. Karta graficzna dostaje bufor od nowa tylko wtedy, gdy coś się naprawdę zmieniło. */
 export function put(attr, i, x, y, z, w) {
   const a = attr.array, n = attr.itemSize, o = i * n, f = Math.fround;

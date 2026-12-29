@@ -2,7 +2,7 @@
 // Wszystko liczy się z jazd i rekordów zapisanych w profilach. Nie potrzebuje więc osobnego zapisu i obejmuje też osoby
 // z innych urządzeń połączonych przez serwer. list: [{ id, name, p, me }], tak jak w druzyna.js.
 
-import { count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
+import { count, dayKey, isOutside, num, shiftMonth, shiftWeek, weekKey } from './util.js';
 import { countsForGoal } from './profile.js';
 import { CLIMBS, SCALES, logOf } from './gory.js';
 import { LEVELS } from './tor.js';
@@ -14,7 +14,8 @@ export function span(period, now = new Date(), back = 0) {
   if (period === 'miesiac') { const m = shiftMonth(dayKey(now).slice(0, 7), -back); return [`${m}-01`, `${shiftMonth(m, 1)}-01`]; }
   const w = shiftWeek(weekKey(now), -back); return [w, shiftWeek(w, 1)];
 }
-const ridesIn = (p, [from, to]) => p.rides.filter(r => r.day >= from && r.day < to);
+/** Przejazdy na innych rowerach tu się nie liczą, bo każdy rower mierzy inaczej, a wpisuje się je z pamięci. */
+const ridesIn = (p, [from, to]) => p.rides.filter(r => r.day >= from && r.day < to && !isOutside(r));
 
 const total = f => rides => rides.reduce((a, r) => { const v = f(r); return Number.isFinite(v) ? a + v : a; }, 0);
 const hours = min => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
@@ -40,7 +41,7 @@ export function table(list, measure, period, now = new Date(), back = 0) {
 /** Zwycięzcy poprzednich tygodni albo miesięcy, w których ktokolwiek jechał: { from, to, names, value, me }. */
 export function winners(list, measure, period, now = new Date(), n = 6) {
   if (period === 'zawsze') return [];
-  const first = list.flatMap(x => x.p.rides.map(r => r.day)).sort()[0], out = []; if (!first) return out;
+  const first = list.flatMap(x => x.p.rides.filter(r => !isOutside(r)).map(r => r.day)).sort()[0], out = []; if (!first) return out;
   for (let back = 1; out.length < n; back++) {
     const [from, to] = span(period, now, back); if (to <= first) break;
     const top = table(list, measure, period, now, back).filter(x => x.place === 1); if (top.length) out.push({ from, to, names: top.map(x => x.name), value: top[0].value, me: top.some(x => x.me) });

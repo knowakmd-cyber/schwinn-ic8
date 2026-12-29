@@ -1,7 +1,7 @@
 // Profil gracza: historia jazd, poziom, FTP, odznaki, zadania tygodnia, liga i garaż.
 // Wszystko leży w pamięci przeglądarki na tym urządzeniu, a kopię na serwerze prowadzi chmura.js.
 
-import { clamp, count, dayKey, hash, rng, shiftWeek, weekKey } from './util.js';
+import { clamp, count, countsForGoal, dayKey, hash, rng, shiftWeek, weekKey } from './util.js';
 import { BIOMES, Route, VERSION, specForTime, steepFor, routeKey, getRoute } from './route.js';
 import { bestAverage, normalizedPower } from './ride.js';
 import { ftpFromRamp, guessFtp } from './training.js';
@@ -76,6 +76,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     chases: {}, // ucieczki i pościgi: { 'rola/poziom': { n, won, best } }, opis w pogon.js
     team: null, trips: {}, // wyprawa drużyny domowej { trip, since, past } i odebrane nagrody, opis w druzyna.js
     wish: null, // część, na którą odkłada dukaty
+    dropped: [], // numery usuniętych wpisów o przejazdach na innym rowerze, opis w poza.js
     look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
     settings: { sound: true, voice: false, quality: 'auto', check: true, numbers, photos: true, strap: false },
   };
@@ -237,8 +238,7 @@ export function streak(p, now = new Date()) {
   return n;
 }
 export const ridesInWeek = (p, week = weekKey()) => p.rides.filter(r => weekKey(new Date(`${r.day}T12:00`)) === week);
-/** Do celu tygodnia liczą się jazdy od 8 minut. */
-export const countsForGoal = r => r.sec >= 480;
+export { countsForGoal };
 
 // ---------- kalendarz ----------
 const sumUp = rides => ({ n: rides.length, sec: rides.reduce((a, r) => a + r.sec, 0), km: rides.reduce((a, r) => a + r.km, 0), up: rides.reduce((a, r) => a + r.up, 0) });
@@ -598,30 +598,10 @@ export function finishRide(p, result, now = new Date(), coach = null) {
     }
   }
 
-  // Zadania tygodnia porównujemy przed dopisaniem jazdy i po nim.
   p.rides.push(ride);
-  const done = (p.tasksDone[week] ??= []);
-  for (const task of weeklyTasks(p, week)) {
-    if (task.done && !done.includes(task.id)) {
-      done.push(task.id);
-      xp.push({ label: `Zadanie: ${task.name}`, value: 120 });
-      p.coins += 25;
-      out.news.push({ kind: 'zadanie', name: task.name });
-    }
-  }
-  const month = noteMonth(p, day);
-  if (month) { xp.push({ label: 'Wyzwanie miesiąca', value: month.xp }); p.coins += month.coins; out.news.push({ kind: 'miesiac', ...month, gifts: SHOP.filter(i => i.months === month.n) }); }
   if (result.fest && result.complete) { out.night = noteNight(p, result.fest.year, day); if (out.night.first) { xp.push({ label: 'Jazda sylwestrowa', value: out.night.xp }); p.coins += out.night.coins; } }
   if (result.chase && result.complete) { const c = out.chase = noteChase(p, result.chase); ride.chase = { role: c.role, level: c.level, won: c.won }; if (c.xp) xp.push({ label: c.role === 'ucieczka' ? 'Ucieczka' : 'Pościg', value: c.xp }); p.coins += c.coins; }
-  const inWeek = ridesInWeek(p, week).filter(countsForGoal).length;
-  if (inWeek >= p.goal && !p.weeksDone[week]) {
-    p.weeksDone[week] = true;
-    const n = streak(p, now);
-    t.bestStreak = Math.max(t.bestStreak ?? 0, n);
-    xp.push({ label: 'Cel tygodnia', value: 150 });
-    p.coins += 40;
-    out.news.push({ kind: 'cel', weeks: n });
-  }
+  milestones(p, day, out, xp, now);
 
   coach?.(ride, out, xp);
 
@@ -639,6 +619,21 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   out.wish = wishOf(p);
   out.reach = affordable(p).filter(i => !inReach.includes(i)).sort((a, b) => b.price - a.price)[0] ?? null; // najlepsza część, na którą od teraz wystarcza
   return out;
+}
+
+/** Zadania tygodnia, wyzwanie miesiąca i cel tygodnia, które domknęła jazda z tego dnia. Zwraca, co doszło, żeby pomyłkę we wpisie ręcznym dało się cofnąć. */
+export function milestones(p, day, out, xp, now = new Date()) {
+  const week = weekKey(new Date(`${day}T12:00`)), got = [], done = (p.tasksDone[week] ??= []);
+  const give = (goal, label, news) => { got.push(goal); xp.push({ label, value: goal.xp }); p.coins += goal.coins; out.news.push(news); };
+  for (const task of weeklyTasks(p, week)) if (task.done && !done.includes(task.id)) { done.push(task.id); give({ kind: 'zadanie', id: task.id, xp: 120, coins: 25 }, `Zadanie: ${task.name}`, { kind: 'zadanie', name: task.name }); }
+  const month = noteMonth(p, day);
+  if (month) give({ kind: 'miesiac', id: month.month, xp: month.xp, coins: month.coins }, 'Wyzwanie miesiąca', { kind: 'miesiac', ...month, gifts: SHOP.filter(i => i.months === month.n) });
+  if (!p.weeksDone[week] && ridesInWeek(p, week).filter(countsForGoal).length >= p.goal) {
+    p.weeksDone[week] = true;
+    const n = streak(p, now), best = p.totals.bestStreak ?? 0; p.totals.bestStreak = Math.max(best, n);
+    give({ kind: 'cel', id: week, xp: 150, coins: 40, best }, 'Cel tygodnia', { kind: 'cel', weeks: n });
+  }
+  return got;
 }
 
 export function setFtp(p, out, ftp, source, day = dayKey()) {

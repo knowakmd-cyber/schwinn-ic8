@@ -31,6 +31,7 @@ import { Recorder, Replay } from './powtorka.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
 import { Cloud, readLink } from './chmura.js';
 import { store } from './magazyn.js';
+import { dropOutside, noteOutside } from './poza.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
 
@@ -129,6 +130,14 @@ const app = {
     try { const crew = this.crew(); done.team = noteRide(this.p, done.ride, crew); done.trips = claim(this.p, crew); done.rank = noteRank(this.demo ? withTimes(crew, this.p) : crew, done.ride, now); } catch (e) { console.error(e); }
     return done;
   },
+  /** Przejazd na innym rowerze, wpisany ręcznie. old: wpis, który właśnie poprawiono. */
+  noteOutside(entry, old = null) {
+    const now = new Date(), { p } = this; if (old) dropOutside(p, old.id);
+    const out = noteOutside(p, entry, now, (ride, out, xp) => { out.again = Boolean(old); try { debrief(p, ride, out, xp, now, this.others()); } catch (e) { console.error(e); out.coach = null; } });
+    try { const crew = this.crew(); out.team = noteRide(p, out.ride, crew); out.trips = claim(p, crew); } catch (e) { console.error(e); }
+    this.save(); return out;
+  },
+  dropOutside(ride) { if (dropOutside(this.p, ride.id)) this.save(); if (this.screen === 'outside') this.back(); else this.show(this.screen, ...this.args); },
   /** Pozostałe osoby z tego urządzenia. Demo nie ma z nimi nic wspólnego. */
   others() { return this.demo ? [] : P.people().map((x, i) => ({ ...x, name: P.nameOf(x.p, i) })).filter(x => x.id !== P.current()); },
   /** Ekran, do którego się wraca: dom, a bez wybranej osoby lista profili. Plan treningu wraca tam, skąd go otwarto. */
@@ -165,7 +174,7 @@ const app = {
     if (name === 'home') { this.sync(); this.day = dayKey(); if (this.screen !== 'home') this.leagueNews(P.rollLeague(this.p)); }
     const el = S[name](this, ...args), was = $('screen').firstChild, keep = this.screen === name ? was?.querySelector('.body')?.scrollTop : 0;
     this.inner = name !== 'home' && (name !== 'welcome' || args.length > 0) && (name !== 'people' || Boolean(this.p));
-    const deep = ['workout', 'climb', 'science'].includes(name) || (['route', 'adventures'].includes(name) && ['ranking', name].includes(this.screen)); // z rankingu na trasę i z powrotem do rankingu
+    const deep = ['workout', 'climb', 'science', 'outside'].includes(name) || (['route', 'adventures'].includes(name) && ['ranking', name].includes(this.screen)); // z rankingu na trasę i z powrotem do rankingu
     if (!deep) this.from = null; else if (this.screen !== name) this.from = { name: this.screen, args: this.args, top: was?.querySelector('.body')?.scrollTop ?? 0 };
     this.screen = name; this.args = args; this.track();
     $('screen').replaceChildren(el);

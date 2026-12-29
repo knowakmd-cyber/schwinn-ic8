@@ -1,7 +1,7 @@
 // Zapis osiągów na serwerze: rozmowa z serwerem, łączenie dwóch wersji tej samej osoby i pilnowanie, żeby nic nie zginęło.
 // Nie zna ekranów ani pamięci przeglądarki. Dostaje je z zewnątrz, więc w aplikacji na Androida zostaje bez zmian.
 
-import { hash } from './util.js';
+import { countsForGoal, hash, weekKey } from './util.js';
 
 const TEXT = {
   siec: 'Nie ma połączenia z serwerem. Osiągi czekają na tym urządzeniu i wyślą się same.', kod: 'Ten kod nie pasuje do serwera.',
@@ -53,6 +53,8 @@ const most = (a, b) => (isMap(a) && isMap(b) ? join(a, b, most) : typeof a === '
 const unique = (list, key) => [...new Map(list.map(x => [key(x), x])).values()];
 const byDay = (a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 const mark = v => sign(JSON.stringify(v) ?? '');
+/** Ile jazd liczących się do celu wypada w każdym tygodniu. */
+const perWeek = rides => { const out = new Map(); for (const r of rides) if (countsForGoal(r)) { const w = weekKey(new Date(`${r.day}T12:00`)); out.set(w, (out.get(w) ?? 0) + 1); } return out; };
 /** Liczniki i odciski pól z ostatniej wspólnej wersji. Dzięki nim nic się nie dubluje i widać, po której stronie coś zmieniono. */
 export const baseOf = p => structuredClone({ xp: p.xp, coins: p.coins, totals: p.totals, forks: p.forks, stars: p.coach?.stars ?? 0, marks: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, mark(v)])) });
 /**
@@ -64,13 +66,14 @@ export function merge(mine, theirs, base = null) {
   const sum = (a, b, o) => (isMap(a) || isMap(b) ? Object.fromEntries([...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].map(k => [k, k === 'bestStreak' ? Math.max(a?.[k] ?? 0, b?.[k] ?? 0) : sum(a?.[k], b?.[k], o?.[k])]))
     : base ? Math.max(0, (a ?? 0) + (b ?? 0) - (o ?? 0)) : shared ? Math.max(a ?? 0, b ?? 0) : (a ?? 0) + (b ?? 0));
   const old = main.created <= side.created ? main : side, opor = [side.opor, main.opor].filter(Boolean).sort(byDay).at(-1) ?? null;
+  const dropped = [...new Set([...(side.dropped ?? []), ...(main.dropped ?? [])])].slice(-60), out_ = new Set(dropped); // wpis usunięty na jednym urządzeniu nie wraca z drugiego
   const pick = k => {
     if (base?.marks) { const m = mark(mine[k]) === base.marks[k], t = mark(theirs[k]) === base.marks[k]; if (m !== t) return m ? theirs[k] : mine[k]; }
     return k in main ? main[k] : side[k];
   };
   const out = {
     ...Object.fromEntries([...new Set([...Object.keys(main), ...Object.keys(side)])].map(k => [k, pick(k)])), name: pick('name') || main.name || side.name, created: old.created, firstFtp: old.firstFtp ?? main.firstFtp ?? side.firstFtp, opor, uid: theirs.uid ?? mine.uid,
-    rides: unique([...side.rides, ...main.rides], r => r.id).sort((a, b) => a.id - b.id),
+    dropped, rides: unique([...side.rides, ...main.rides], r => r.id).filter(r => !out_.has(r.id)).sort((a, b) => a.id - b.id),
     xp: sum(mine.xp, theirs.xp, base?.xp), coins: sum(mine.coins, theirs.coins, base?.coins), totals: sum(mine.totals, theirs.totals, base?.totals), forks: sum(mine.forks, theirs.forks, base?.forks),
     bests: join(main.bests, side.bests, (a, b) => (b.v > a.v ? b : a)), segments: join(main.segments, side.segments, Math.min),
     routes: join(main.routes, side.routes, (a, b) => { const top = a.best === null || (b.best !== null && b.best < a.best) ? b : a; return { ...top, count: Math.max(a.count, b.count), last: a.last > b.last ? a.last : b.last }; }),
@@ -83,6 +86,10 @@ export function merge(mine, theirs, base = null) {
     tor: { ...main.tor, ever: most(main.tor.ever, side.tor.ever), runs: Math.max(main.tor.runs, side.tor.runs), gold: Math.max(main.tor.gold, side.tor.gold) },
   };
   if (main.coach && side.coach) out.coach = { ...pick('coach'), stars: sum(mine.coach.stars, theirs.coach.stars, base?.stars) }; else out.coach = main.coach ?? side.coach;
+  // Jazdy z obu urządzeń razem mogą dać cel tygodnia, którego żadne z nich nie widziało samo.
+  const [a, b] = [main, side].map(p => perWeek(p.rides)); for (const [w, n] of perWeek(out.rides)) if (n >= out.goal && Math.max(a.get(w) ?? 0, b.get(w) ?? 0) < out.goal) out.weeksDone[w] = true;
+  // Usunięty wpis zabiera cel, który bez niego nie jest zrobiony, także na urządzeniu, które o usunięciu jeszcze nie wiedziało.
+  for (const r of [...main.rides, ...side.rides]) if (out_.has(r.id)) for (const [k, id] of [['weeksDone', weekKey(new Date(`${r.day}T12:00`))], ['months', r.day.slice(0, 7)]]) if (!(id in main[k] && id in side[k])) delete out[k][id];
   return structuredClone(out);
 }
 

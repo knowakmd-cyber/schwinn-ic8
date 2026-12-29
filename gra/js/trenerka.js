@@ -8,6 +8,7 @@ import { workoutById, workoutSeconds } from './training.js';
 import { GOALS, MINUTES, PHASES, SKILLS, another, asTip, coach, cycleGoal, fitness, hello, insights, kindName, sessions, swap, tasks, today, weekPlan } from './trener.js';
 import { EFFORT, asks, rate } from './wysilek.js';
 import { options, sheet, shortDay, stepBars } from './screens.js';
+import { outsideButton } from './dopisz.js';
 import * as P from './profile.js';
 import { halina } from './halina.js';
 
@@ -186,10 +187,11 @@ export function trainer(app, open = 'plan') {
       p.ftpSource === 'szacunek' ? null : h('ol.cykl', { 'aria-label': 'Cztery tygodnie cyklu' }, PHASES.map((f, i) => h(`li${i === wp.phase ? '.teraz' : i < wp.phase ? '.byl' : ''}`, h('b', f.name), h('small', i === wp.phase ? 'ten tydzień' : i === 3 ? 'test' : ''))),
       ),
       h('div.sec', h('h2', p.ftpSource === 'szacunek' ? 'Pierwszy tydzień' : PHASES[wp.phase].name), h('p', p.ftpSource === 'szacunek' ? 'Zaczynamy od lekkiej jazdy i testu. Potem układam cykl na cztery tygodnie.' : PHASES[wp.phase].note),
-        h('div.list', list.map((s, i) => row(s, i, i === pickId, tip)))),
+        h('div.list', list.map((s, i) => row(s, i, i === pickId, tip))),
+        h('div.actions', { style: { marginTop: '1rem' } }, outsideButton(app))),
       pickId < 0 && list.some(s => !s.ride) ? h('div.note', h('b', `Na dziś: ${tip.title}. `), tip.why, h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn.dark', { onclick: () => app.startSuggested(tip) }, 'Jedź'))) : null,
       goal ? h('div.sec', h('h2', `Cel cyklu: ${num(goal.target)} W`), h('p', `Zaczęło się od ${num(goal.from)} W, teraz masz ${num(p.ftp)} W. Sprawdzimy to w tygodniu od ${shortDay(goal.testWeek)}. To kierunek, a nie obietnica: ciało rośnie we własnym tempie.`), h('div', { style: { maxWidth: '42rem', marginTop: '.6rem' } }, meter(goal.share, 'ok'))) : null,
-      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Mocne jazdy są najwyżej dwie w tygodniu i nigdy dzień po dniu, a reszta jest spokojna.', 'Trzy tygodnie pracy, a w czwartym krótsze jazdy i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Po treningu pytam, jak ciężko było. Dwa za łatwe albo za ciężkie z rzędu poprawiają też FTP.', 'Zaliczam też jazdy spoza planu, jeśli wysiłek był podobny.', 'Samopoczucie i liczby wpisane przed jazdą mogą zamienić mocną jazdę na lekką.'].map(t => h('li', t))), h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn', { onclick: () => app.show('science') }, 'Na czym to się opiera'))),
+      h('details', h('summary', 'Skąd taki plan?'), h('ul.zasady', ['Mocne jazdy są najwyżej dwie w tygodniu i nigdy dzień po dniu, a reszta jest spokojna.', 'Trzy tygodnie pracy, a w czwartym krótsze jazdy i test.', 'Każdy rodzaj treningu ma dziesięć stopni. Udany podnosi Cię o jeden, za ciężki obniża.', 'Po treningu pytam, jak ciężko było. Dwa za łatwe albo za ciężkie z rzędu poprawiają też FTP.', 'Zaliczam też jazdy spoza planu i na innym rowerze, jeśli wysiłek był podobny.', 'Samopoczucie i liczby wpisane przed jazdą mogą zamienić mocną jazdę na lekką.'].map(t => h('li', t))), h('div.actions', { style: { marginTop: '.7rem' } }, h('button.btn', { onclick: () => app.show('science') }, 'Na czym to się opiera'))),
     ];
   }
   function row(s, i, pick, tip) {

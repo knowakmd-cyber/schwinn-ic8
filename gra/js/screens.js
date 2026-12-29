@@ -1,6 +1,6 @@
 // Ekrany poza jazdą. Każda funkcja dostaje app i zwraca element do pokazania.
 
-import { clamp, clock, count, dayKey, num, shiftMonth, shiftWeek, weekKey } from './util.js';
+import { clamp, clock, count, dayKey, isOutside, num, shiftMonth, shiftWeek, weekKey } from './util.js';
 import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, sparkline, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
@@ -25,6 +25,8 @@ import * as P from './profile.js';
 import { shirt, teaser } from './przygody.js';
 import { LEGS, RANKS } from './etapy.js';
 import { cloudState, savedLine } from './zapis.js';
+import { outsideButton, outsideDrop, outsideFix, outsideKm, outsideLine } from './dopisz.js';
+import { mayNote } from './poza.js';
 import { FIRST, MONTHS, MONTH_PRIZE, challenge, daysLeft, monthOf, monthsDone, newYear } from './sezon.js';
 export { adventures, climb, tour } from './przygody.js';
 export { ranking } from './tabela.js';
@@ -32,6 +34,7 @@ export { resistance } from './kalibracja.js';
 export { powtorka } from './powtorka.js';
 export { watch } from './zegarek.js';
 export { cloud } from './zapis.js';
+export { outside } from './dopisz.js';
 export { before, sily } from './sily.js';
 export { trainer } from './trenerka.js';
 export { science, workout } from './trening.js';
@@ -308,10 +311,10 @@ function challenges(app) {
 }
 /** Kolor grochów na koszulce według wzoru. */
 const DOTS = { 4: '#d7263d', 5: '#eda320' };
-const MODE = { wolna: 'Trasa', wyscig: 'Wyścig', trening: 'Trening', test: 'Test' };
+const MODE = { wolna: 'Trasa', wyscig: 'Wyścig', trening: 'Trening', test: 'Test', poza: 'Poza grą' };
 
 // ---------- kalendarz ----------
-const DOW = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'], MODE_ICON = { wyscig: 'flaga', trening: 'tarcza', test: 'strzalka' };
+const DOW = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'], MODE_ICON = { wyscig: 'flaga', trening: 'tarcza', test: 'strzalka', poza: 'kolo' };
 /** Im dłużej w danym dniu, tym ciemniejsza zieleń. */
 const heat = sec => (sec < 1200 ? 1 : sec < 2400 ? 2 : 3);
 const dateOf = day => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12); };
@@ -348,17 +351,19 @@ function monthSum(t, before, goals) {
 function dayPanel(app, d, today) {
   const tip = d.day === today && !d.n ? pickToday(app.p, new Date()) : null;
   const ride = r => {
+    if (isOutside(r)) return h('div.dayride', h('h3', r.name), h('p', outsideLine(r)), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', outsideKm(r)), r.up ? fact('metrów w górę', num(r.up)) : null, fact('punktów wysiłku', num(r.load))), h('div.actions', outsideFix(app, r), outsideDrop(app, r)));
     const medals = Object.values(r.medals ?? {}).reduce((a, n) => a + n, 0);
     const notes = [MODE[r.mode], r.place ? `${r.place}. miejsce` : '', r.newRoute ? 'nowa trasa' : '', medals ? count(medals, 'medal', 'medale', 'medali') : '', r.accuracy ? `trafienie ${Math.round(r.accuracy * 100)}%` : '', r.rpe ? `wysiłek: ${EFFORT.find(x => x.id === r.rpe).name.toLowerCase()}` : ''].filter(Boolean).join(', ');
     return h('div.dayride', h('h3', r.name), h('p', notes), h('dl.facts', fact('czas', clock(r.sec)), fact('kilometrów', num(r.km, 1)), fact('metrów w górę', num(r.up)), fact('średnia moc', `${num(r.avg)} W`), r.hr ? fact('tętno', num(r.hr)) : null, r.body ? fact('Body Battery na starcie', num(r.body)) : null));
   };
-  return h('aside.daypanel', h('h2', longDay(d.day)), d.n ? d.rides.map(ride) : h('p', d.day > today ? 'Ten dzień jest jeszcze przed Tobą.' : tip ? `Dziś jeszcze bez jazdy. Propozycja: ${tip.title}.` : 'Dzień bez jazdy.'), tip ? h('div.actions', h('button.btn.main', { onclick: () => app.startSuggested(tip) }, 'Jedź teraz')) : null);
+  return h('aside.daypanel', h('h2', longDay(d.day)), d.n ? d.rides.map(ride) : h('p', d.day > today ? 'Ten dzień jest jeszcze przed Tobą.' : tip ? `Dziś jeszcze bez jazdy. Propozycja: ${tip.title}.` : 'Dzień bez jazdy.'), tip || mayNote(d.day) ? h('div.actions', tip ? h('button.btn.main', { onclick: () => app.startSuggested(tip) }, 'Jedź teraz') : null, mayNote(d.day) ? outsideButton(app, d.day, 'Dopisz przejazd') : null) : null);
 }
 function rides(app) {
   const list = [...app.p.rides].reverse().slice(0, 60);
-  if (!list.length) return h('p.empty', 'Tu pojawią się Twoje jazdy. Każdą można pobrać jako plik TCX i wgrać na przykład do Stravy.');
-  return h('div', h('p', 'Plik TCX można wgrać na przykład do Stravy albo Garmin Connect.'), h('div.list', { style: { maxWidth: '66rem' } }, list.map(r => h('div.row', h('span.num', { style: { width: '4rem', fontSize: '1.4rem' } }, shortDay(r.day)),
-    h('span', h('b', r.name), h('small', `${MODE[r.mode]}${r.place ? `, ${r.place}. miejsce` : ''}, ${num(r.km, 1)} km, ${num(r.up)} m w górę, średnio ${num(r.avg)} W${r.hr ? `, tętno ${r.hr}` : ''}`)), h('span.big', clock(r.sec)), h('button.btn', { onclick: () => app.exportRide(r) }, 'TCX')))));
+  const add = h('div.actions', { style: { marginBottom: '1rem' } }, outsideButton(app));
+  if (!list.length) return h('div', add, h('p.empty', 'Tu pojawią się Twoje jazdy. Każdą można pobrać jako plik TCX i wgrać na przykład do Stravy.'));
+  return h('div', add, h('p', 'Plik TCX można wgrać na przykład do Stravy albo Garmin Connect.'), h('div.list', { style: { maxWidth: '66rem' } }, list.map(r => h('div.row', h('span.num', { style: { width: '4rem', fontSize: '1.4rem' } }, shortDay(r.day)),
+    ...(isOutside(r) ? [h('span', h('b', r.name), h('small', `${outsideLine(r)}, ${outsideKm(r)} km`)), h('span.big', clock(r.sec)), outsideFix(app, r)] : [h('span', h('b', r.name), h('small', `${MODE[r.mode]}${r.place ? `, ${r.place}. miejsce` : ''}, ${num(r.km, 1)} km, ${num(r.up)} m w górę, średnio ${num(r.avg)} W${r.hr ? `, tętno ${r.hr}` : ''}`)), h('span.big', clock(r.sec)), h('button.btn', { onclick: () => app.exportRide(r) }, 'TCX')])))));
 }
 
 // ---------- garaż ----------

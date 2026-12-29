@@ -4,9 +4,10 @@
 // Zasady planu: najwyżej dwie mocne jazdy w tygodniu i nigdy dzień po dniu, reszta spokojna, trzy tygodnie pracy, a czwarty
 // krótszy i zakończony testem. Stopień rośnie po udanym treningu i spada po nieudanym. Skąd te zasady, mówi badania.js.
 
-import { clamp, clock, count, dayKey, hash, num, plural, rng, shiftWeek, weekKey } from './util.js';
+import { clamp, clock, count, dayKey, hash, isOutside, num, plural, rng, shiftWeek, weekKey } from './util.js';
 import { FORMS, LADDERS, daysBetween, fitnessLevel, isKey, kindOfId, rung, trainingLoad, workoutById, workoutSeconds } from './training.js';
 import { current, judge, knows } from './gotowosc.js';
+import { FELT } from './poza.js';
 import { heartLine, lastTest, noteHeart, tune, tuneLine } from './wysilek.js';
 import { BIOMES, KINDS, getRoute, specFromKey } from './route.js';
 import { CITIES, LANDMARKS, isCity } from './miasta.js';
@@ -73,7 +74,7 @@ function newLadder(c) { c.skill.vo2 = [1, 1, 1, 2, 2, 3, 3, 4, 5, 6][c.skill.vo2
 export const kindName = kind => LABEL[kind] ?? rung(kind, 1).name.replace(/ \d.*/, '');
 /** Rodzaj przejechanej jazdy w języku planu. */
 const kindOf = r => (r.workout ? kindOfId(r.workout) : r.mode === 'wolna' ? 'trasa' : r.mode);
-const wasHard = r => (r.eased ? false : HARD.has(kindOf(r)) || r.intensity >= 0.85);
+const wasHard = r => (isOutside(r) ? r.rpe >= 6 : r.eased ? false : HARD.has(kindOf(r)) || r.intensity >= 0.85); // o przejeździe na innym rowerze mówi tylko odczucie
 /** Trening przerwany przed 60% czasu i test bez wyniku nie zaliczają jazdy z planu. */
 const cutShort = r => Boolean(r.cut) || Boolean(r.workout) && r.accuracy === undefined && r.sec < workoutSeconds(workoutById(r.workout)) * (r.eased ? 0.4 : 0.6);
 
@@ -92,7 +93,7 @@ function compose(p, c, phase, now) {
   const g = GOALS[c.goal], n = clamp(p.goal, 2, 6), m = c.minutes, today = dayKey(now), light = phase === 3;
   // W lżejszym tygodniu jazd jest tyle samo, ale są krótsze mniej więcej o połowę.
   const make = kind => (kind === 'trasa' ? { kind, minutes: Math.max(15, near5(m * [1.1, 1.25, 1.4, 0.6][phase])), terrain: light ? 'plaska' : g.terrain[phase] } : { kind, minutes: light ? Math.max(20, near5(m * 0.6)) : m });
-  if (p.ftpSource === 'szacunek') return [p.rides.length ? null : 'start', 'test', 'baza', 'trasa', 'kadencja', 'baza', 'trasa'].filter(Boolean).slice(0, n).map(make);
+  if (p.ftpSource === 'szacunek') return [p.rides.some(r => !isOutside(r)) ? null : 'start', 'test', 'baza', 'trasa', 'kadencja', 'baza', 'trasa'].filter(Boolean).slice(0, n).map(make);
   const age = daysBetween(lastTest(p)?.day ?? p.ftpDate, today); // poprawki po treningach nie odsuwają testu
   const [key, second] = [age >= 42 && phase !== 3 ? 'test' : g.key[phase], g.second[phase]];
   const list = phase === 3
@@ -104,7 +105,7 @@ function compose(p, c, phase, now) {
 
 /** Plan bieżącego tygodnia. Nowy tydzień zamyka poprzedni, a zmiana celu układa plan od nowa. */
 export function weekPlan(p, now = new Date()) {
-  const c = coach(p), week = weekKey(now), sign = `${c.goal}/${p.goal}/${c.minutes}`;
+  const c = coach(p), week = weekKey(now), sign = `${c.goal}/${p.goal}/${c.minutes}`; relog(p, c);
   if (c.plan && c.plan.week < week) closeWeek(p, c, now);
   if (c.plan?.week !== week || c.plan.sign !== sign) {
     const phase = c.weeks % 4, same = c.plan?.week === week;
@@ -114,6 +115,13 @@ export function weekPlan(p, now = new Date()) {
   // Pierwszy test wypada w środku tygodnia i od niego liczy się cel cyklu.
   if (!c.cycle.ftp && p.ftpSource !== 'szacunek') c.cycle.ftp = p.ftp;
   return c.plan;
+}
+/** Do zamkniętego tygodnia mogły dojść jazdy: wpisane z datą wstecz albo przejechane na urządzeniu, które długo nie miało internetu. */
+function relog(p, c) {
+  for (const e of c.log.slice(-5)) {
+    const end = shiftWeek(e.week, 1), rides = p.rides.filter(r => r.day >= e.week && r.day < end); if (rides.length === e.rides) continue;
+    Object.assign(e, { done: clamp(e.done + rides.length - e.rides, 0, e.planned), rides: rides.length, min: Math.round(minutesOf(rides)), load: Math.round(sum(rides, r => r.load)) });
+  }
 }
 function closeWeek(p, c, now) {
   const { week } = c.plan, rides = P.ridesInWeek(p, week), list = sessions(p, c.plan);
@@ -130,7 +138,7 @@ export function sessions(p, plan = weekPlan(p)) {
   const out = plan.list.map(s => ({ ...s, ride: null }));
   const take = (r, test) => { const s = out.find(x => !x.ride && test(x)); if (s) s.ride = r; return Boolean(s); };
   const rides = P.ridesInWeek(p, plan.week).filter(r => P.countsForGoal(r) && !cutShort(r));
-  for (const r of rides.filter(q => !take(q, s => s.kind === kindOf(q)))) take(r, s => s.kind === 'start' || (s.kind !== 'test' && HARD.has(s.kind) === wasHard(r))); // na poznanie roweru wystarcza dowolna jazda
+  for (const r of rides.filter(q => !take(q, s => s.kind === kindOf(q)))) take(r, s => (s.kind === 'start' ? !isOutside(r) : s.kind !== 'test' && HARD.has(s.kind) === wasHard(r))); // na poznanie roweru wystarcza dowolna jazda, byle na nim
   return out;
 }
 /** Zamienia jazdę z planu na lżejszą. */
@@ -294,7 +302,7 @@ export const IDEAS = {
   },
   rozne: {
     scope: 'tydzien', unit: '', name: () => 'Zrób trening, wyścig i zwykłą trasę', tip: () => 'Trzy różne jazdy w jednym tygodniu, w dowolnej kolejności.',
-    make: ({ p }) => (p.goal >= 3 ? { target: 3 } : null), value: (m, p) => new Set(inWeek(p, m).filter(P.countsForGoal).map(r => r.mode).filter(x => x !== 'test')).size,
+    make: ({ p }) => (p.goal >= 3 ? { target: 3 } : null), value: (m, p) => new Set(inWeek(p, m).filter(P.countsForGoal).map(r => r.mode).filter(x => x !== 'test' && x !== 'poza')).size,
   },
 };
 const daysLeft = now => 7 - ((now.getDay() + 6) % 7);
@@ -334,7 +342,7 @@ export function another(p, m, now = new Date(), others = []) { const c = coach(p
 export function debrief(p, ride, out, xp, now = new Date(), others = []) {
   const c = coach(p), plan = weekPlan(p, now), res = (out.coach = { skill: null, tasks: [], plan: false, stars: 0, tuned: null });
   noteHeart(p, ride, out.result);
-  const kind = kindOf(ride), before = p.rides.at(-2), pause = before ? daysBetween(before.day, ride.day) : 0;
+  const kind = kindOf(ride), at = p.rides.indexOf(ride), before = p.rides[at - 1], pause = before && at === p.rides.length - 1 ? daysBetween(before.day, ride.day) : 0; // po wpisie z datą wstecz mogą już być nowsze jazdy
   if (pause >= 14) for (const k of Object.keys(c.skill)) c.skill[k] = Math.max(1, c.skill[k] - (pause >= 28 ? 2 : 1));
   if (LADDERS[kind] && ride.accuracy !== undefined && !ride.eased) {
     const had = c.skill[kind], level = workoutById(ride.workout).level;
@@ -342,7 +350,7 @@ export function debrief(p, ride, out, xp, now = new Date(), others = []) {
     if (next !== had) { c.skill[kind] = next; res.skill = { kind, from: had, to: next }; }
   }
   // Wytrzymałość rośnie też na zwykłych trasach, gdy jazda trwa tyle, co następny stopień.
-  if (kind === 'trasa' && ride.sec / 60 >= (BASE_MINUTES[c.skill.baza] ?? Infinity)) { res.skill = { kind: 'baza', from: c.skill.baza, to: ++c.skill.baza }; }
+  if ((kind === 'trasa' || (isOutside(ride) && !out.again)) && ride.sec / 60 >= (BASE_MINUTES[c.skill.baza] ?? Infinity)) { res.skill = { kind: 'baza', from: c.skill.baza, to: ++c.skill.baza }; }
   // Po wyraźnym wzroście FTP te same stopnie są cięższe, więc mocne schodzą o jeden.
   if (out.ftp && !out.ftp.first && out.ftp.after >= out.ftp.before * 1.04) for (const k of ['tempo', 'podjazdy', 'prog', 'vo2']) c.skill[k] = Math.max(1, c.skill[k] - 1);
   if (!out.ftp && ride.accuracy !== undefined) { const from = p.ftp, t = tune(p, out, ride.day); if (t) res.tuned = tuneLine(t, from, p.ftp); }
@@ -369,6 +377,7 @@ function verdict(p, ride, out, now) {
   if (ride.cut && !out.ftp) say.push('Test przerwany przed końcem, więc FTP zostaje bez zmian. Test kończy się sam, gdy brakuje Ci sił na kolejny stopień.');
   else if (ride.mode === 'test' && out.ftp) say.push(out.ftp.first ? `Mamy punkt wyjścia: ${out.ftp.after} W. Od dziś plan jest naprawdę Twój.` : out.ftp.after > out.ftp.before ? `Z ${out.ftp.before} na ${out.ftp.after} W. To zasługa każdej spokojnej jazdy, nie tylko tych mocnych.` : 'Wynik nie wzrósł, i to też jest informacja. Najpierw trochę odpoczniemy, potem wrócimy do progów.');
   else if (ride.sec < 480) say.push('Krótko, ale lepiej tak niż wcale. Do planu liczą się jazdy od ośmiu minut.');
+  else if (isOutside(ride)) say.push(`${count(Math.round(ride.sec / 60), 'minuta', 'minuty', 'minut')} na innym rowerze, wysiłek ${FELT[ride.rpe]}. ${r.pick(['Nogi nie wiedzą, czyj to rower, więc forma zostaje z Tobą.', 'Wliczam to do kondycji i do planu.', 'Dobrze, że trening się nie urwał.'])}`);
   else if (ride.workout && acc === null && !cutShort(ride)) say.push(`Zrobione ${Math.min(99, Math.round((ride.sec / workoutSeconds(workoutById(ride.workout))) * 100))}% treningu, więc do planu się liczy.`);
   else if (ride.workout && acc === null) say.push('Przerwany trening to nie porażka. Następnym razem zacznij od niższej mocy, a dokończysz.');
   else if (kind === 'start' && acc !== null) say.push(`Pierwsze kilometry za Tobą. ${acc >= 70 ? `Trafienie ${acc}%, a to dopiero początek.` : 'Trafianie w cel przychodzi z czasem, na razie wystarczy, że znasz już rower.'}`);
@@ -394,7 +403,7 @@ function verdict(p, ride, out, now) {
   const list = sessions(p, p.coach.plan), left = list.filter(s => !s.ride).length, next = nextUp(p, now);
   if (res.plan) say.push('Cały plan tygodnia zrobiony. Odpoczynek jest teraz częścią treningu.');
   else if (!next) say.push('Jutro nowy tydzień i nowy plan.');
-  else if (left) say.push(`W planie ${plural(left, 'zostaje', 'zostają', 'zostaje')} jeszcze ${count(left, 'jazda', 'jazdy', 'jazd')}. Następna: ${next.title}${wasHard(ride) && HARD.has(kind) ? ', ale najpierw daj nogom dzień oddechu' : ''}.`);
+  else if (left) say.push(`W planie ${plural(left, 'zostaje', 'zostają', 'zostaje')} jeszcze ${count(left, 'jazda', 'jazdy', 'jazd')}. Następna: ${next.title}${wasHard(ride) && (HARD.has(kind) || isOutside(ride)) ? ', ale najpierw daj nogom dzień oddechu' : ''}.`);
   return say.join(' ');
 }
 
