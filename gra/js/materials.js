@@ -70,11 +70,13 @@ const SOFT_LIGHT = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
 
 /**
  * Barwienie powyżej 1,5 to numer części ubioru albo ciała, więc każdy w tłumie i w peletonie wygląda inaczej.
- * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi, 11 lakier zorzy, 12 świecący pierścień na kole.
+ * Kolarz: 2 skóra, 3 dodatki (na głowie włosy), 4 zarost, 5–8 pola wzoru koszulki, 9 ręce, 10 nogi, 11 lakier zorzy, 12 świecący pierścień na kole, 13 tęczówka, 14 powieka.
+ * Głowa ma w iSkin.w numer koloru oczu, a w ułamku gęstość zarostu (0,9 to pełna broda).
  * Kibic: 2 skóra, 3 włosy, 4 spodnie, 5 przedramiona, 6 łydki; kolory losuje się z miejsca, w którym stoi. 7 to dach domu, 8 dach chaty.
  */
 const TONES = {
-  kolarz: `if (extra.x > 10.5) tone = instanceColor.rgb; else if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc * (0.72 + 0.56 * fract(sin(dot(position.yz, vec2(1291.7, 7823.3))) * 437.585)), iSkin.w * min(1.0, extra.x * 2.0 - 7.0)); // ułamek numeru to gęstość zarostu
+  kolarz: `if (extra.x > 13.5) tone = iSkin.rgb; else if (extra.x > 12.5) tone = iSkin.w > 1.99 ? vec3(0.11, 0.2, 0.075) : iSkin.w > 0.99 ? vec3(0.095, 0.23, 0.42) : vec3(0.15, 0.06, 0.022);
+    else if (extra.x > 10.5) tone = instanceColor.rgb; else if (extra.x < 2.5) tone = iSkin.rgb; else if (extra.x < 3.5) tone = iAcc; else if (extra.x < 4.5) tone = mix(iSkin.rgb, iAcc * (0.72 + 0.56 * fract(sin(dot(position.yz, vec2(1291.7, 7823.3))) * 437.585)), fract(iSkin.w) * 1.111 * min(1.0, extra.x * 2.0 - 7.0)); // ułamek numeru to gęstość zarostu
 
     else if (extra.x < 8.5) tone = abs(extra.x - 5.0 - iSkin.w) < 0.5 ? iAcc : instanceColor.rgb;
     else tone = uCold < 0.5 ? iSkin.rgb : extra.x < 9.5 ? instanceColor.rgb * 0.8 : vec3(0.012, 0.014, 0.018);`,
@@ -386,10 +388,10 @@ function patch(material, kind) {
           vColor.rgb *= tone;
           ${kind === 'kolarz' ? `float girth = length(position.xz), turns = girth > 0.075 ? 10.0 : 4.0;
           vDot = vec3(atan(position.z, position.x) * turns / 6.28318, position.y * 11.0, iSkin.w > 3.5 && ((extra.x > 0.5 && extra.x < 1.5) || (extra.x > 4.5 && extra.x < 8.5)) ? iSkin.w - 3.0 : 0.0);
-          if (extra.x > 10.5) vDot = vec3(extra.x > 11.5 ? vec2(0.0) : position.xy, -1.0);` : ''}
+          if (extra.x > 10.5 && extra.x < 12.5) vDot = vec3(extra.x > 11.5 ? vec2(0.0) : position.xy, -1.0);` : ''}
           ${rich ? 'if (uCold > 0.5 && surf.z > 1.5 && surf.z < 2.5) vColor.rgb = mix(vColor.rgb, vec3(0.86, 0.91, 1.0), smoothstep(0.45, 0.75, normal.y)); // śnieg na głazach' : ''}
         #endif
-        vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z < 0.0 ? -extra.z * uNight : extra.z, extra.w); // ujemne świecenie włącza się po zmroku`);
+        vMat = vec2(extra.y > 13.5 && extra.y < 25.0 ? 0.0 : extra.z < 0.0 ? -extra.z * uNight : extra.z, extra.w); // ujemne świecenie włącza się po zmroku${kind === 'kolarz' ? '\n        if (extra.x > 13.5) vMat.x = 0.0;' : ''}`);
       // Głowa i nogi zwierząt obracają się wokół stawu. Jego położenie jest zapisane w miejscu świecenia.
       v = v.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float bend = 0.0; vec2 pivot = vec2(floor(extra.z) * 0.05 - 2.0, fract(extra.z) * 4.0);
@@ -401,7 +403,8 @@ function patch(material, kind) {
         #endif
         objectNormal.xy = mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * objectNormal.xy;`);
       v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
-        ${kind === 'kolarz' ? 'if (extra.x > 3.5 && extra.x < 4.5) transformed += objectNormal * iSkin.w * iSkin.w * min(1.0, extra.x * 2.0 - 7.0) * 0.005; // broda ma grubość' : ''}
+        ${kind === 'kolarz' ? `if (extra.x > 3.5 && extra.x < 4.5) { float thick = fract(iSkin.w) * 1.111; transformed += objectNormal * thick * thick * min(1.0, extra.x * 2.0 - 7.0) * 0.005; } // broda ma grubość
+        if (extra.x > 13.5) { float wink = fract(uTime * 0.21 + dot(iAcc, vec3(7.3, 3.1, 5.7)) + iSkin.r * 9.0); transformed.y -= extra.z * smoothstep(0.0, 0.013, wink) * smoothstep(0.036, 0.02, wink); } // mrugnięcie co kilka sekund, każdy w swoim czasie` : ''}
         #ifdef USE_INSTANCING
           if (bend != 0.0) transformed.xy = pivot + mat2(cos(bend), sin(bend), -sin(bend), cos(bend)) * (transformed.xy - pivot);
           if (extra.y > 25.0) { // śmigła wiatraków

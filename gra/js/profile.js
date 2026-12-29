@@ -51,7 +51,7 @@ export const nameOf = (p, i = 0) => p.name || `Kolarz ${i + 1}`;
 /** Najlepsze czasy innych osób na tej trasie, od najszybszego. */
 export const othersOn = (key, others) => others.filter(o => o.p.routes[key]?.best).map(o => ({ name: o.name, best: o.p.routes[key].best, ghost: o.p.routes[key].ghost })).sort((a, b) => a.best - b.best);
 
-export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona', numbers = true } = {}) {
+export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona', numbers = true, sex = 'm' } = {}) {
   const today = dayKey();
   return {
     v: 1, name, kg, goal, created: today,
@@ -77,7 +77,7 @@ export function newProfile({ name = '', kg = 80, goal = 3, jersey = 'j-czerwona'
     team: null, trips: {}, // wyprawa drużyny domowej { trip, since, past } i odebrane nagrody, opis w druzyna.js
     wish: null, // część, na którą odkłada dukaty
     dropped: [], // numery usuniętych wpisów o przejazdach na innym rowerze, opis w poza.js
-    look: { skin: 0, hair: 1, tail: false, beard: 0, design: 0 }, // wygląd postaci: numery z rivals.js
+    look: { sex, skin: 0, hair: 1, tail: false, beard: 0, eyes: 0, glasses: true, design: 0 }, // wygląd postaci: numery z rivals.js, sex: k albo m, tail: false, true (kucyk) albo nazwa fryzury z twarz.js
     settings: { sound: true, voice: false, quality: 'auto', check: true, numbers, photos: true, strap: false },
   };
 }
@@ -203,10 +203,10 @@ const affordable = p => PARTS.filter(i => !i.full && !p.owned.includes(i.id) && 
 /** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera albo za wygraną klasyfikację wyścigu. */
 export const earned = (p, item) => p.demo || (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.months || monthsDone(p) >= item.months) && (!item.full || fullyBuilt(p.owned));
 export function kitColors(p) {
-  const { skin, hair, tail, beard } = p.look, { color, design = p.look.design } = shopItem(p.kit.jersey);
+  const { sex, skin, hair, tail, beard, eyes, glasses } = p.look, woman = sex === 'k', { color, design = p.look.design } = shopItem(p.kit.jersey);
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
   const accent = ['j-biala', 'j-zolta', 'j-zloto', 'j-lider', 'j-rok'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
-  const body = { skin: SKINS[skin], hair: HAIRS[hair], tail, beard, design, accent, girth: clamp(1 + (p.kg - 74) * 0.004, 0.93, 1.12) };
+  const body = { sex, skin: SKINS[skin], hair: HAIRS[hair], tail, beard: woman ? 0 : beard, eyes, glasses, design, accent, girth: clamp(1 + (p.kg - (woman ? 63 : 74)) * 0.004, 0.93, 1.12) };
   return { color, bike: shopItem(p.kit.bike).color, helmet: shopItem(p.kit.helmet).color, body, gear: gearOf(p.kit) };
 }
 export function buyOrWear(p, id) {

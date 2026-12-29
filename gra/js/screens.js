@@ -11,7 +11,7 @@ import { CITIES, LANDMARKS, isCity, suits } from './miasta.js';
 import { album, postcards } from './pocztowki.js';
 import { gallery, photoGrid, viewer } from './zdjecia.js';
 import { forecast } from './pogoda.js';
-import { DIVISIONS, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
+import { DIVISIONS, EYES, HAIRS, POINTS, SKINS, TYPES, leagueRivals } from './rivals.js';
 import { LADDERS, ZONES, daysBetween, zoneOf, workoutById, workoutSeconds, fitnessLevel, rampTest } from './training.js';
 import { MODES, askMode, current, fit, judge, knows, mayAdd, setAskMode } from './gotowosc.js';
 import { silyPlate } from './sily.js';
@@ -60,7 +60,9 @@ export function dialog(title, body, buttons, cancel = null) {
 }
 
 // ---------- osoby ----------
-export const face = p => { const c = P.kitColors(p); return h('span.face', { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin) } }); };
+export const face = p => { const c = P.kitColors(p), { tail } = c.body; return h(`span.face${tail === 'luzne' ? '.luzne' : tail ? '.upiete' : ''}`, { 'aria-hidden': 'true', style: { '--shirt': css(c.color), '--lid': css(c.helmet), '--skin': css(c.body.skin), '--hair': css(c.body.hair) } }); };
+/** Kto jedzie: od tego zależą rysy twarzy i sylwetka modelu. */
+const rider = (value, set) => options('Kto jedzie?', [{ id: 'k', name: 'Kobieta' }, { id: 'm', name: 'Mężczyzna' }], value, set);
 /** Postęp na karcie osoby: kondycja z ostatnich tygodni, ta sama co u Haliny. Bez watów, bo listę widzą wszyscy domownicy. */
 export function trend(p, now = new Date()) {
   if (!p.rides.length) return null;
@@ -95,13 +97,15 @@ export const lossOf = app => `Znikną jazdy, odznaki, poziom i zdjęcia${app.clo
 
 // ---------- nowy profil ----------
 export function welcome(app, { more = false } = {}) {
-  const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, numbers: false, jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
-  const kg = h('output', '80 kg'), goals = h('div'), asks = h('div'), colors = h('div.opts');
+  const shirts = ['j-czerwona', 'j-blekit', 'j-zolta', 'j-zielen', 'j-fiolet'], f = { name: '', kg: 80, goal: 3, numbers: false, sex: 'm', jersey: shirts[(more ? P.people().length : 0) % shirts.length] };
+  const kg = h('output', '80 kg'), goals = h('div'), asks = h('div'), who = h('div'), colors = h('div.opts');
   const drawColors = () => colors.replaceChildren(...shirts.map(id => h('button.shirt', { 'aria-pressed': String(id === f.jersey), 'aria-label': P.shopItem(id).name, style: { background: css(P.shopItem(id).color) }, onclick: () => { f.jersey = id; drawColors(); } })));
   drawColors();
   const step = d => { f.kg = clamp(f.kg + d, 35, 180); kg.textContent = `${f.kg} kg`; };
   const drawGoals = () => goals.replaceChildren(options('Ile jazd w tygodniu?', [2, 3, 4, 5].map(n => ({ id: n, name: String(n) })), f.goal, v => { f.goal = v; drawGoals(); }));
   drawGoals();
+  const drawWho = () => who.replaceChildren(rider(f.sex, v => { f.sex = v; drawWho(); }));
+  drawWho();
   const drawAsks = () => asks.replaceChildren(options('Wpisywać przed treningiem Body Battery, sen albo HRV z zegarka?', [{ id: false, name: 'Nie' }, { id: true, name: 'Tak, wpiszę' }], f.numbers, v => { f.numbers = v; drawAsks(); }));
   drawAsks();
   const go = () => { if (more && !f.name) { const box = document.getElementById('imie'); box.placeholder = 'Wpisz imię lub pseudonim'; box.focus(); return; } app.create(f); };
@@ -112,7 +116,7 @@ export function welcome(app, { more = false } = {}) {
       h('div.two.who', h('div.field', h('label', { for: 'imie' }, more ? 'Imię lub pseudonim' : 'Jak Cię podpisać? (nieobowiązkowe)'), h('input', { id: 'imie', type: 'text', maxlength: '16', autocomplete: 'off', enterkeyhint: 'done', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, oninput: e => { f.name = e.target.value.trim(); } })),
       h('div.field', h('span', 'Ile ważysz?'), stepper(kg, step))),
       h('p.small', 'Od wagi zależy prędkość pod górę. ' + (app.cloud.on ? 'Dane trafią też na Twój serwer.' : 'Dane zostają na tym urządzeniu.')),
-      h('div.two', h('div.pick', h('span', 'Kolor koszulki'), colors), goals), asks,
+      h('div.two', who, h('div.pick', h('span', 'Kolor koszulki'), colors)), h('div.two', goals, asks),
       h('p.note', 'Po długiej przerwie, przy chorobie serca albo bólu w klatce piersiowej zapytaj lekarza, zanim zaczniesz mocno trenować.'),
       h('div.actions', h('button.btn.main', { onclick: go }, 'Zaczynamy'), h('button.btn', { onclick: () => app.show('people') }, 'Wróć'), more ? null : [app.cloud.on ? null : h('button.btn', { onclick: () => app.show('cloud') }, 'Mam zapis na serwerze'), backupButton(app, 'Mam kopię postępu')]))));
 }
@@ -395,10 +399,13 @@ export function garage(app, want = null) {
   };
   // Wygląd postaci jest za darmo, bo z jednej aplikacji korzysta kilka osób.
   const wear = (key, v, see = 'postac') => { p.look[key] = v; app.save(); redraw(see); };
-  const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i, key === 'hair' ? 'wlosy' : 'postac') }))));
-  const looks = () => h('div.stack',
+  const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i, { hair: 'wlosy', eyes: 'twarz' }[key] ?? 'postac') }))));
+  const looks = () => h('div.stack', rider(p.look.sex, v => wear('sex', v, 'twarz')),
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
-    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }], p.look.tail, v => wear('tail', v, 'wlosy')), options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v)));
+    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }, { id: 'warkocz', name: 'warkocz' }, { id: 'kok', name: 'kok' }, { id: 'luzne', name: 'rozpuszczone' }], p.look.tail, v => wear('tail', v, 'wlosy')),
+    p.look.sex === 'k' ? null : options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v, 'twarz')),
+    options('Okulary', [{ id: true, name: 'w okularach' }, { id: false, name: 'bez okularów' }], p.look.glasses, v => wear('glasses', v, 'twarz')),
+    p.look.glasses ? null : tones('Oczy', 'eyes', EYES, ['brązowe', 'niebieskie', 'zielone']));
   const state = i => { const own = p.owned.includes(i.id), lvl = P.levelOf(p.xp).level; return { own, locked: !own && (i.level > lvl || !P.earned(p, i)), short: own ? 0 : Math.max(0, i.price - p.coins) }; };
   const from = i => (i.full ? 'za najlepszą część każdego rodzaju' : i.from ? i.from : i.months ? `za ${count(i.months, 'wyzwanie miesiąca', 'wyzwania miesiąca', 'wyzwań miesiąca')}` : i.trophy ? `za wygraną klasyfikację ${{ lider: 'generalną', sprint: 'sprinterską', gory: 'górską' }[i.trophy]} w wyścigu wieloetapowym` : i.stars ? `za ${count(i.stars, 'gwiazdkę', 'gwiazdki', 'gwiazdek')} od Haliny` : `od poziomu ${i.level}`), price = i => count(i.price, 'dukat', 'dukaty', 'dukatów');
   const mounted = slot => PART_SLOTS.some(s => s.id === slot);

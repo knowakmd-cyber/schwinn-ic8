@@ -80,7 +80,7 @@ export function demoProfile(now = new Date()) {
 
 /** Zmyśleni domownicy z demo. Jeżdżą co kilka dni od początku jego historii, każde na swój sposób, więc jest z kim się porównać. */
 const HOUSE = [
-  { id: 'ania', name: 'Ania', every: 2.6, kg: 60, ftp: 162, jersey: 'j-zolta', snap: 0.95, hills: 14, look: { hair: 2, tail: true } },
+  { id: 'ania', name: 'Ania', every: 2.6, kg: 60, ftp: 162, jersey: 'j-zolta', snap: 0.95, hills: 14, look: { sex: 'k', hair: 2, tail: 'warkocz', eyes: 1, glasses: false } },
   { id: 'tomek', name: 'Tomek', every: 3.7, kg: 88, ftp: 224, jersey: 'j-zielen', snap: 1.25, hills: 8, look: { hair: 0, beard: 1 } },
 ];
 export function demoCrew(p, now = Date.now()) {

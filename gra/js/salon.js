@@ -12,6 +12,7 @@ const PI = Math.PI, FOV = 28, TOP = 0.1, LIFT = TOP + 0.108, SHIFT = -0.08; // r
 const VIEWS = {
   calosc: { at: [0, 0.98], tall: 2.2, wide: 2.4, turn: -0.62 },
   postac: { at: [0.2, 1.5], tall: 1.02, wide: 1.1, turn: -0.98 },
+  twarz: { at: [0.29, 1.5], tall: 0.62, wide: 0.66, turn: -1.05 },
   wlosy: { at: [0.16, 1.52], tall: 1.02, wide: 1.1, turn: 0.42, ahead: true }, // z boku i trochę z tyłu, bo kucyk chowa się za głową
   jersey: { at: [0.08, 1.34], tall: 1.3, wide: 1.35, turn: -0.5 },
   bike: { at: [0, 0.82], tall: 1.7, wide: 2.05, turn: -0.3 },
