@@ -125,9 +125,10 @@ export const tidied = () => localStorage.getItem(TIDY) !== null;
 export function setTidied() { try { localStorage.setItem(TIDY, '1'); } catch { /* najwyżej zapyta jeszcze raz */ } }
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
-  const p = load(id);
+  const ids = [...(load(id)?.rides ?? []).map(r => r.id), ...queue.filter(x => x.who === id).map(x => x.at)];
   for (const key of [KEY, PENDING, WATCH]) localStorage.removeItem(at(key, id));
-  return p ? run('readwrite', s => { for (const r of p.rides) s.delete(r.id); }).catch(() => {}) : Promise.resolve();
+  queue = queue.filter(x => x.who !== id); // numer osoby może wrócić do użycia, a czekające jazdy nie mogą przejść na kogoś innego
+  return Promise.all([run('readwrite', s => { for (const i of ids) s.delete(i); }), run('readwrite', s => s.delete(IDBKeyRange.bound(`${id}/`, `${id}/~`)), WAIT)].map(q => q.catch(() => {})));
 }
 
 /** Kopia trwającej jazdy, na wypadek zamknięcia przeglądarki. Pamięta porę, żeby odzyskana jazda trafiła do właściwego dnia. */
@@ -676,22 +677,42 @@ export const routeFor = spec => getRoute(spec);
 export { routeKey };
 
 // ---------- próbki jazd (IndexedDB), do eksportu ----------
-const db = () => new Promise((ok, fail) => {
-  const q = indexedDB.open('szprycha', 1);
+const db = name => new Promise((ok, fail) => {
+  const q = indexedDB.open(name, 1);
   q.onupgradeneeded = () => q.result.createObjectStore('jazdy');
   q.onsuccess = () => ok(q.result);
   q.onerror = () => fail(q.error);
 });
-const run = async (mode, fn) => {
-  const d = await db();
+const run = async (mode, fn, name = 'szprycha') => {
+  const d = await db(name);
   return new Promise((ok, fail) => {
     const tx = d.transaction('jazdy', mode), q = fn(tx.objectStore('jazdy'));
     tx.oncomplete = () => { d.close(); ok(q?.result); };
-    tx.onerror = () => { d.close(); fail(tx.error); };
+    tx.onerror = tx.onabort = () => { d.close(); fail(tx.error); };
   });
 };
 export const saveSamples = (id, samples) => run('readwrite', s => s.put(samples.map(x => [x.t, Math.round(x.s), x.p, x.c, x.h, Math.round(x.v * 100) / 100, Math.round(x.y * 10) / 10]), id));
 export const loadSamples = id => run('readonly', s => s.get(id));
+
+// ---------- jazdy, na które zabrakło miejsca w profilu ----------
+// Profile leżą w localStorage, gdzie cała strona ma około 5 MB. IndexedDB ma osobny, dużo większy limit, więc kolejka jazd czeka tam.
+const WAIT = 'szprycha-czeka';
+let queue = []; // [{ who, at, text }], at: pora końca, czyli przyszły numer jazdy
+/** Wczytuje kolejkę przy starcie, żeby wybór osoby nie musiał na nią czekać. */
+export const loadQueue = () => run('readonly', s => s.getAll(), WAIT).then(list => { queue = [...queue, ...list.filter(x => !queue.some(q => q.who === x.who && q.at === x.at))]; });
+/** Dopisuje jazdę do kolejki. Obietnica spełnia się dopiero wtedy, gdy jazda jest zapisana. */
+export async function park(copy, id = who) {
+  const item = { who: id, at: copy.at, text: JSON.stringify(copy) };
+  await run('readwrite', s => s.put(item, `${id}/${copy.at}`), WAIT); queue = [...queue.filter(x => x.who !== id || x.at !== copy.at), item];
+}
+/** Czekające jazdy tej osoby, od najstarszej. */
+export const waiting = (id = who) => queue.filter(x => x.who === id).sort((a, b) => a.at - b.at).map(x => JSON.parse(x.text));
+/** Po udanym zapisie profilu zwalnia z kolejki jazdy, które już w nim są. Najpierw zapisują się próbki, a jeśli się nie uda, jazda czeka dalej. */
+export async function unpark(p, id = who) {
+  for (const x of queue.filter(q => q.who === id && p.rides.some(r => r.id === q.at))) try {
+    await saveSamples(x.at, JSON.parse(x.text).samples); await run('readwrite', s => s.delete(`${id}/${x.at}`), WAIT); queue = queue.filter(q => q !== x);
+  } catch (e) { console.error(e); }
+}
 
 // ---------- kopia postępu: wszystkie osoby naraz, na nowy tablet albo do przyszłej aplikacji ----------
 /** Połączeń z zegarkami celowo tu nie ma, bo zawierają kod dostępu. */

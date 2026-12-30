@@ -63,13 +63,22 @@ const app = {
   save() {
     this.applySettings();
     if (this.demo) { P.saveDemo(this.p); return true; }
-    try { P.save(this.p); this.full = false; cloud.touch(); return true; } catch (e) {
+    try { P.save(this.p); this.full = false; cloud.touch(); P.unpark(this.p); return true; } catch (e) {
       console.error(e);
       if (this.full) return false;
       this.full = true; // jedno ostrzeżenie wystarczy
-      S.dialog('Brakuje miejsca na zapis', h('p', 'Przeglądarka nie może zapisać postępu. Zapisz kopię do pliku, zanim zamkniesz grę, i zwolnij trochę pamięci na urządzeniu.'), [['Zapisz kopię', () => this.exportBackup(), 'main'], ['Zamknij']]);
+      S.dialog('Brakuje miejsca na zapis', h('p', 'Przeglądarka nie może zapisać postępu. Przejechane jazdy poczekają i wrócą, gdy znajdzie się miejsce, ale zakupy i ustawienia mogą przepaść. Zapisz kopię do pliku, zanim zamkniesz grę, i zwolnij trochę pamięci na urządzeniu.'), [['Zapisz kopię', () => this.exportBackup(), 'main'], ['Zamknij']]);
       return false;
     }
+  },
+  /** Zapisuje postęp po jeździe. Gdy się nie mieści, jazda czeka w kolejce obok innych, a kopia awaryjna znika dopiero wtedy, gdy jest już zbędna. */
+  hold(copy) {
+    if (this.save()) return P.clearPending();
+    const id = P.current();
+    P.park(copy).then(() => { if (P.current() === id && P.rideOf(this.p, P.readPending())?.id === copy.at) P.clearPending(); }).catch(e => {
+      console.error(e);
+      S.dialog('Na następną jazdę nie ma miejsca', h('p', 'Ta jazda czeka w kopii, która mieści tylko jedną. Zanim pojedziesz dalej albo zamkniesz grę, zapisz kopię do pliku i zwolnij pamięć na urządzeniu.'), [['Zapisz kopię', () => this.exportBackup(), 'main'], ['Zamknij']]);
+    });
   },
   applySettings() { audio.on = this.p.settings.sound; audio.voice = this.p.settings.voice; },
 
@@ -94,23 +103,32 @@ const app = {
   },
 
   // ---------- osoby ----------
-  /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę i jazdę przerwaną zamknięciem przeglądarki. */
+  /** Wczytuje osobę i to, co do niej należy: ustawienia, ligę, jazdy czekające na miejsce i tę przerwaną zamknięciem przeglądarki. */
   enter(id) {
     if (this.demo) this.dropDemo();
     P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; this.strapAsked = false; S.forget();
     this.matchQuality(); this.applySettings();
     // Odzyskana jazda należy do dnia i tygodnia ligi, w którym się odbyła, więc wchodzi przed rozliczeniem tygodnia.
-    // Gra mogła zniknąć tuż po zapisie. Wtedy ta jazda jest już w historii, a z kopii wystarczy uzupełnić próbki.
-    const lost = P.readPending(), known = P.rideOf(this.p, lost); let out = null;
-    if (known) { if (known.sec === lost.samples.length) P.saveSamples(known.id, lost.samples).catch(() => {}); }
-    else if (lost) try { out = this.close(lost); } catch (e) { console.error(e); }
-    if (!out) P.clearPending();
-    const news = P.rollLeague(this.p);
+    // Kolejka idzie przed kopią przerwanej jazdy, bo kopia może być wcześniejszym stanem jazdy, która już czeka w całości.
+    const lost = P.readPending(), back = []; let news = null, held = false;
+    for (const copy of [...P.waiting(), ...(lost ? [lost] : [])]) {
+      const known = P.rideOf(this.p, copy);
+      // Gra mogła zniknąć tuż po zapisie. Wtedy ta jazda jest już w historii, a z kopii wystarczy uzupełnić próbki.
+      if (known) { if (known.sec === copy.samples.length) P.saveSamples(known.id, copy.samples).catch(() => {}); continue; }
+      const before = structuredClone(this.p);
+      try {
+        if (copy.week > this.p.league.week) news = P.rollLeague(this.p, new Date(copy.at - copy.seconds * 1000)) ?? news; // wyścig z późniejszego tygodnia niż zapisany profil
+        back.push(this.close(copy)); held = copy === lost;
+      } catch (e) { console.error(e); this.p = before; }
+    }
+    if (!held) P.clearPending();
+    news = P.rollLeague(this.p) ?? news;
     this.backdrop();
     this.sync(true); // zegarek należy do osoby, więc jego dane pobierają się razem z jej wyborem
-    if (out) {
-      if (this.save()) P.clearPending(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
-      this.show('summary', out, { recovered: true });
+    if (back.length) {
+      if (held) { this.hold(lost); P.saveSamples(lost.at, lost.samples).catch(() => {}); } else this.save();
+      this.show('summary', back.at(-1), { recovered: true });
+      if (back.length > 1 && !this.full) S.dialog('Zaległe jazdy wróciły', h('p', `${count(back.length, 'jazda czekała', 'jazdy czekały', 'jazd czekało')} na miejsce w pamięci i teraz są już w historii.`), [['Super', () => {}, 'main']]);
     } else { this.show('home'); this.teamNews(); }
     this.leagueNews(news);
   },
@@ -514,8 +532,8 @@ const app = {
     if (!this.demo) P.keepPending({ ...result, ...this.extra }, at);
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(result.fest ?? this.extra.fest ? 11000 : 5200); }
     if (this.ride !== ride) return;
-    const { samples } = result, out = this.close({ ...result, ...this.extra, at }); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
-    if (!this.demo) { if (this.save()) P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
+    const { samples } = result, copy = { ...result, ...this.extra, at }, out = this.close(copy); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
+    if (!this.demo) { this.hold(copy); P.saveSamples(out.ride.id, samples).catch(() => {}); }
     this.endRide();
     this.show('summary', out);
     if (out.level.level > out.levelBefore) audio.medal(3);
@@ -704,4 +722,5 @@ function begin() {
   });
   if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-begin();
+// Czekające jazdy muszą być gotowe, zanim ktoś wybierze osobę. Gdy baza nie odpowiada, gra rusza bez nich, a one wrócą następnym razem.
+Promise.race([P.loadQueue().catch(e => console.error(e)), new Promise(r => setTimeout(r, 3000))]).then(begin);
