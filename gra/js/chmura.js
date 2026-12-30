@@ -56,7 +56,17 @@ const mark = v => sign(JSON.stringify(v) ?? '');
 /** Ile jazd liczących się do celu wypada w każdym tygodniu. */
 const perWeek = rides => { const out = new Map(); for (const r of rides) if (countsForGoal(r)) { const w = weekKey(new Date(`${r.day}T12:00`)); out.set(w, (out.get(w) ?? 0) + 1); } return out; };
 /** Liczniki i odciski pól z ostatniej wspólnej wersji. Dzięki nim nic się nie dubluje i widać, po której stronie coś zmieniono. */
-export const baseOf = p => structuredClone({ xp: p.xp, coins: p.coins, totals: p.totals, forks: p.forks, stars: p.coach?.stars ?? 0, marks: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, mark(v)])) });
+export const baseOf = p => structuredClone({ xp: p.xp, coins: p.coins, totals: p.totals, forks: p.forks, stars: p.coach?.stars ?? 0, look: p.look, marks: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, mark(v)])) });
+/** Pola wyglądu, których nie było przed wyborem kobiety i mężczyzny. Dostaje je każdy starszy profil, więc same w sobie nie są zmianą. */
+const NEW_LOOK = { sex: 'm', eyes: 0, glasses: true };
+/** Czy wygląd jest taki sam jak w ostatniej wspólnej wersji, którą pamięta tylko odcisk. */
+const sameLook = (v, sig) => mark(v) === sig || (Object.entries(NEW_LOOK).every(([k, d]) => (v[k] ?? d) === d) && mark({ skin: v.skin, hair: v.hair, tail: v.tail, beard: v.beard, design: v.design }) === sig);
+/** Wygląd łączy się cecha po cesze: każda pochodzi z tego urządzenia, na którym ją zmieniono. */
+function joinLook(mine, theirs, main, base) {
+  if (!base?.look) { const m = base?.marks && sameLook(mine, base.marks.look), t = base?.marks && sameLook(theirs, base.marks.look); return m === t ? main : m ? theirs : mine; }
+  const was = { ...NEW_LOOK, ...base.look };
+  return Object.fromEntries([...new Set([...Object.keys(mine), ...Object.keys(theirs)])].map(k => { const m = mine[k] === was[k], t = theirs[k] === was[k]; return [k, m === t ? main[k] : m ? theirs[k] : mine[k]]; }));
+}
 /**
  * Dwa urządzenia działały osobno: jazdy i zdobycze się sumują, z rekordów zostaje lepszy. Wygląd, plan i ustawienia bierzemy stamtąd,
  * gdzie je zmieniono, a gdy zmieniono po obu stronach, z urządzenia z ostatnią jazdą. base: baseOf z chwili, gdy obie wersje były takie same.
@@ -72,7 +82,7 @@ export function merge(mine, theirs, base = null) {
     return k in main ? main[k] : side[k];
   };
   const out = {
-    ...Object.fromEntries([...new Set([...Object.keys(main), ...Object.keys(side)])].map(k => [k, pick(k)])), name: pick('name') || main.name || side.name, created: old.created, firstFtp: old.firstFtp ?? main.firstFtp ?? side.firstFtp, opor, uid: theirs.uid ?? mine.uid,
+    ...Object.fromEntries([...new Set([...Object.keys(main), ...Object.keys(side)])].map(k => [k, pick(k)])), name: pick('name') || main.name || side.name, look: joinLook(mine.look, theirs.look, main.look, base), created: old.created, firstFtp: old.firstFtp ?? main.firstFtp ?? side.firstFtp, opor, uid: theirs.uid ?? mine.uid,
     dropped, rides: unique([...side.rides, ...main.rides], r => r.id).filter(r => !out_.has(r.id)).sort((a, b) => a.id - b.id),
     xp: sum(mine.xp, theirs.xp, base?.xp), coins: sum(mine.coins, theirs.coins, base?.coins), totals: sum(mine.totals, theirs.totals, base?.totals), forks: sum(mine.forks, theirs.forks, base?.forks),
     bests: join(main.bests, side.bests, (a, b) => (b.v > a.v ? b : a)), segments: join(main.segments, side.segments, Math.min),

@@ -202,8 +202,10 @@ export const wishOf = p => { const item = p.wish && !p.owned.includes(p.wish) ? 
 const affordable = p => PARTS.filter(i => !i.full && !p.owned.includes(i.id) && i.price <= p.coins && i.level <= levelOf(p.xp).level);
 /** Niektórych rzeczy nie da się kupić, dostaje się je za gwiazdki od trenera albo za wygraną klasyfikację wyścigu. */
 export const earned = (p, item) => p.demo || (!item.stars || (p.coach?.stars ?? 0) >= item.stars) && (!item.trophy || p.trophies.includes(item.trophy)) && (!item.months || monthsDone(p) >= item.months) && (!item.full || fullyBuilt(p.owned));
+/** Fryzura, którą widać. W jeździe kolarza ogląda się od tyłu, więc kobieta ma długie włosy, dopóki ktoś sam nie wybierze krótkich (look.short). */
+export const hairOf = look => look.tail || (look.sex === 'k' && !look.short ? 'luzne' : false);
 export function kitColors(p) {
-  const { sex, skin, hair, tail, beard, eyes, glasses } = p.look, woman = sex === 'k', { color, design = p.look.design } = shopItem(p.kit.jersey);
+  const { sex, skin, hair, beard, eyes, glasses } = p.look, tail = hairOf(p.look), woman = sex === 'k', { color, design = p.look.design } = shopItem(p.kit.jersey);
   // Dodatki są białe, a na jasnych koszulkach ciemne, żeby wzór było widać.
   const accent = ['j-biala', 'j-zolta', 'j-zloto', 'j-lider', 'j-rok'].includes(p.kit.jersey) ? 0x23303b : 0xffffff;
   const body = { sex, skin: SKINS[skin], hair: HAIRS[hair], tail, beard: woman ? 0 : beard, eyes, glasses, design, accent, girth: clamp(1 + (p.kg - (woman ? 63 : 74)) * 0.004, 0.93, 1.12) };

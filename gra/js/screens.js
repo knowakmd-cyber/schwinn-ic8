@@ -402,7 +402,7 @@ export function garage(app, want = null) {
   const tones = (label, key, list, names) => h('div.pick', h('span', label), h('div.opts', list.map((c, i) => h('button.shirt', { 'aria-pressed': String(p.look[key] === i), 'aria-label': names[i], title: names[i], style: { background: css(c) }, onclick: () => wear(key, i, { hair: 'wlosy', eyes: 'twarz' }[key] ?? 'postac') }))));
   const looks = () => h('div.stack', rider(p.look.sex, v => wear('sex', v, 'twarz')),
     tones('Karnacja', 'skin', SKINS, ['bardzo jasna', 'jasna', 'śniada', 'ciemna', 'bardzo ciemna']), tones('Włosy', 'hair', HAIRS, ['czarne', 'ciemny brąz', 'jasny brąz', 'blond', 'rude', 'siwe']),
-    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }, { id: 'warkocz', name: 'warkocz' }, { id: 'kok', name: 'kok' }, { id: 'luzne', name: 'rozpuszczone' }], p.look.tail, v => wear('tail', v, 'wlosy')),
+    options('Fryzura', [{ id: false, name: 'krótka' }, { id: true, name: 'kucyk' }, { id: 'warkocz', name: 'warkocz' }, { id: 'kok', name: 'kok' }, { id: 'luzne', name: 'rozpuszczone' }], P.hairOf(p.look), v => { p.look.short = v === false && p.look.sex === 'k'; wear('tail', v, 'wlosy'); }),
     p.look.sex === 'k' ? null : options('Zarost', [{ id: 0, name: 'bez' }, { id: 0.45, name: 'krótki' }, { id: 1, name: 'broda' }], p.look.beard, v => wear('beard', v, 'twarz')),
     options('Okulary', [{ id: true, name: 'w okularach' }, { id: false, name: 'bez okularów' }], p.look.glasses, v => wear('glasses', v, 'twarz')),
     p.look.glasses ? null : tones('Oczy', 'eyes', EYES, ['brązowe', 'niebieskie', 'zielone']));
