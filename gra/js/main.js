@@ -59,14 +59,16 @@ const app = {
   p: null, stage: null, ride: null, demo: null, audio, strap, cloud,
   link: OFF, bikeLink: OFF, held: false, covered: false, inner: false, last: null, movedAt: Date.now(), day: dayKey(),
 
+  /** Zwraca, czy postęp naprawdę się zapisał. */
   save() {
     this.applySettings();
-    if (this.demo) return P.saveDemo(this.p);
-    try { P.save(this.p); this.full = false; cloud.touch(); } catch (e) {
+    if (this.demo) { P.saveDemo(this.p); return true; }
+    try { P.save(this.p); this.full = false; cloud.touch(); return true; } catch (e) {
       console.error(e);
-      if (this.full) return;
+      if (this.full) return false;
       this.full = true; // jedno ostrzeżenie wystarczy
       S.dialog('Brakuje miejsca na zapis', h('p', 'Przeglądarka nie może zapisać postępu. Zapisz kopię do pliku, zanim zamkniesz grę, i zwolnij trochę pamięci na urządzeniu.'), [['Zapisz kopię', () => this.exportBackup(), 'main'], ['Zamknij']]);
+      return false;
     }
   },
   applySettings() { audio.on = this.p.settings.sound; audio.voice = this.p.settings.voice; },
@@ -98,13 +100,16 @@ const app = {
     P.choose(id); this.p = P.load(); this.last = null; this.syncAt = 0; this.trouble = ''; this.strapAsked = false; S.forget();
     this.matchQuality(); this.applySettings();
     // Odzyskana jazda należy do dnia i tygodnia ligi, w którym się odbyła, więc wchodzi przed rozliczeniem tygodnia.
-    const lost = P.takePending(); let out = null;
-    if (lost) try { out = this.close(lost); } catch (e) { console.error(e); }
+    // Gra mogła zniknąć tuż po zapisie. Wtedy ta jazda jest już w historii, a z kopii wystarczy uzupełnić próbki.
+    const lost = P.readPending(), known = P.rideOf(this.p, lost); let out = null;
+    if (known) { if (known.sec === lost.samples.length) P.saveSamples(known.id, lost.samples).catch(() => {}); }
+    else if (lost) try { out = this.close(lost); } catch (e) { console.error(e); }
+    if (!out) P.clearPending();
     const news = P.rollLeague(this.p);
     this.backdrop();
     this.sync(true); // zegarek należy do osoby, więc jego dane pobierają się razem z jej wyborem
     if (out) {
-      this.save(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
+      if (this.save()) P.clearPending(); P.saveSamples(out.ride.id, lost.samples).catch(() => {});
       this.show('summary', out, { recovered: true });
     } else { this.show('home'); this.teamNews(); }
     this.leagueNews(news);
@@ -499,17 +504,18 @@ const app = {
   },
   /** Zamyka okno pauzy bez wybierania czegokolwiek. */
   unpause() { const box = this.pauseBox; this.pauseBox = null; box?.shut(); },
-  leave() { if (!this.demo) P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
+  /** Odrzucona jazda znika razem z kopią. Kopia poprzedniej, która czeka na miejsce w pamięci, zostaje. */
+  leave() { if (!this.demo && !P.rideOf(this.p, P.readPending())) P.clearPending(); this.endRide(); this.backdrop(); this.show('home'); },
   endRide() { this.unpause(); this.ride = this.guide = this.lens = this.tape = null; this.stage.wish = null; this.held = false; this.hud.close(); audio.setWind(0); audio.setRain(0); this.track(); },
 
   async finish(result) {
-    const { ride } = this, quick = result.reason === 'przerwana';
+    const { ride } = this, quick = result.reason === 'przerwana', at = Date.now(); // jedna pora końca dla kopii i dla historii, więc po awarii to wciąż ta sama jazda
     // Na mecie jest chwila fajerwerków. Gdyby ktoś wtedy zamknął grę, wynik już czeka zapisany.
-    if (!this.demo) P.keepPending({ ...result, ...this.extra });
+    if (!this.demo) P.keepPending({ ...result, ...this.extra }, at);
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(result.fest ?? this.extra.fest ? 11000 : 5200); }
     if (this.ride !== ride) return;
-    const { samples } = result, out = this.close({ ...result, ...this.extra }); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
-    if (!this.demo) { this.save(); P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
+    const { samples } = result, out = this.close({ ...result, ...this.extra, at }); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
+    if (!this.demo) { if (this.save()) P.clearPending(); P.saveSamples(out.ride.id, samples).catch(() => {}); }
     this.endRide();
     this.show('summary', out);
     if (out.level.level > out.levelBefore) audio.medal(3);

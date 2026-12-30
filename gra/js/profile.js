@@ -94,11 +94,18 @@ export function load(id = who) {
 function write(key, text) {
   try { localStorage.setItem(key, text); } catch (e) { if (!localStorage.getItem(DEMO)) throw e; clearDemo(); localStorage.setItem(key, text); }
 }
-/** Potem ustępują kopia przerwanej jazdy i starsze duchy tras. Dopiero jeśli to nie pomoże, leci wyjątek. */
+/** Potem ustępują starsze duchy tras, a na końcu kopia jazdy, ale tylko takiej, która jest już w tym zapisie. Gdy i to nie pomoże, kopia wraca i leci wyjątek. */
 export function save(p) {
   if (p.demo) return saveDemo(p); // demo nigdy nie może trafić w miejsce prawdziwej osoby
   const put = () => write(at(KEY, who), JSON.stringify(p));
-  try { put(); } catch { clearPending(); trimGhosts(p, 8); trimPace(p, 20); put(); }
+  try { put(); } catch {
+    trimGhosts(p, 8); trimPace(p, 20);
+    try { put(); } catch (full) {
+      const key = at(PENDING, who), copy = localStorage.getItem(key); if (!rideOf(p, readPending())) throw full;
+      localStorage.removeItem(key);
+      try { put(); } catch (e) { localStorage.setItem(key, copy); throw e; }
+    }
+  }
   if (p.opor) localStorage.setItem(BRAKE, JSON.stringify(p.opor));
 }
 /** Zapisuje osobę bez przełączania na nią. Tak wchodzą dane z serwera. Kalibracja oporu ustępuje tylko nowszej. */
@@ -133,9 +140,12 @@ function asText(list) {
   return `[${memo.text}]`;
 }
 export function clearPending() { memo = null; localStorage.removeItem(at(PENDING, who)); }
-export function takePending() {
-  try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); clearPending(); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
+/** Odczyt nie usuwa kopii. Znika dopiero wtedy, gdy jej jazda jest zapisana w profilu. */
+export function readPending() {
+  try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
 }
+/** Jazda z historii, z której pochodzi ta kopia. Kopia mogła powstać przed końcem jazdy, a jedna osoba nie jedzie dwa razy naraz. */
+export const rideOf = (p, copy) => (copy && p.rides.find(r => r.mode === copy.mode && r.route === copy.routeKey && copy.at <= r.id && copy.at > r.id - r.sec * 1000)) || null;
 
 /** Kolarz razem z rowerem, tak jak liczy go physics.js. kit: części do porównania, domyślnie te zamontowane. */
 export const bodyOf = (p, kit = p.kit) => bikeBody(p.kg, kit);
