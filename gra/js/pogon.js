@@ -44,6 +44,8 @@ export class Chase {
     const { route, rider, random } = ride, info = effortById(level), L = route.length;
     Object.assign(this, { ride, role, info, flee: role === 'ucieczka', watts: Math.round((rider.ftp * info.pct) / 5) * 5, clock: 0, gone: false, state: 'ucieka', caught: 0, calm: 0, again: 0, longest: 0, surge: null, surges: [...SURGES], trend: 0, was: null, sampleAt: 0 });
     const own = { mass: rider.base }, mine = s => timeTo(route, this.watts, own, 0, s), cast = random.shuffle(RIVALS).slice(0, this.flee ? PLACES.length : RUNNERS.length);
+    // Pierwszy do złapania jest najlżejszy z trójki. Ktoś bardzo ciężki uciekałby na zjazdach i ktoś o włos słabszy nie złapałby nikogo.
+    if (!this.flee) cast.unshift(...cast.splice(cast.indexOf(cast.reduce((a, r) => (r.kg < a.kg ? r : a))), 1));
     const put = (r, s, lane, more) => ({ ...r, mass: r.kg + BIKE_KG, s, v: 0, lane, laneTo: lane, cadence: 0, crank: random() * 6, draft: 0, phase: random() * 100, now: 0, ...more });
     if (this.flee) {
       const body = { mass: 78, ...PACK }; this.power = wattsFor(route, body, 0, L, mine(L) - HEAD);

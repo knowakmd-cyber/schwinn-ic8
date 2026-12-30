@@ -88,6 +88,29 @@ export function medal(level) {
   return box.firstChild;
 }
 
+// ---------- portret ----------
+const mix = (a, b, t) => [16, 8, 0].reduce((v, s) => v + (Math.round(lerp((a >> s) & 255, (b >> s) & 255, t)) << s), 0), tone = c => `#${c.toString(16).padStart(6, '0')}`;
+/** Mały portret osoby: ten sam kask, koszulka, twarz i fryzura, co na rowerze. Upięte włosy mają pasma i czerwoną gumkę, żeby nikt nie wziął ich za kropkę. */
+export function portrait({ color, helmet, body: { sex, skin, hair, tail, beard = 0, glasses = true, accent = 0xffffff } }, eyes = 0x6b4529) {
+  const style = tail === true ? 'kucyk' : tail || 'krotka', woman = sex === 'k', H = tone(hair), S = tone(skin), low = tone(mix(skin, 0x3a1a10, 0.24)), light = ((hair >> 16) + ((hair >> 8) & 255) + (hair & 255)) / 3, line = tone(light < 120 ? mix(hair, 0xffd9b0, 0.32) : mix(hair, 0x3a2412, 0.38));
+  const thin = `fill="none" stroke="${line}" stroke-width="1.700" stroke-linecap="round"`, TIE = '#d7263d', both = d => `${d}<g transform="matrix(-1 0 0 1 100 0)">${d}</g>`;
+  const back = { luzne: `<path d="M30 38C20 54 21 74 23 91H77C79 74 80 54 70 38Z" fill="${H}"/>${both(`<path d="M28 52C25 64 25.500 78 27 89M32.500 60C31 70 31 80 32 88" ${thin}/>`)}`,
+    kok: `<path d="M60 40C70 42 75 45 77 49L70 68 60 62Z" fill="${H}"/><path d="M69 49C76 44 86 48 87.500 57 88.500 66 80 71.500 72 68.500 68 64 67 54 69 49Z" fill="${H}"/><path d="M71.500 52C78 48 85 53 84.500 60M71 57.500C76 53.500 81.500 57.500 80.500 63.500M71.500 63C74.500 60.500 77.500 62.500 76.500 66.500" ${thin}/>` }[style] ?? '';
+  const front = { kucyk: `<path d="M65 50C78 44 89 52 90 66 91 78 86 87 78 94 80 83 79 74 74 67 71 63 68 61 65 60Z" fill="${H}"/><path d="M73 53C82 56 86 66 83.500 82M72 58C78 62 82 70 81.500 80" ${thin}/><path d="M70.500 48.500 69.500 61.500" stroke="${TIE}" stroke-width="4" stroke-linecap="round"/>`,
+    warkocz: `${[0, 1, 2, 3, 4].map(i => { const x = 69 + i * 1.6, y = 58 + i * 6.6, r = 6.6 - i * 0.55, s = i % 2 ? 1 : -1; return `<ellipse cx="${(x + s * 1.6).toFixed(1)}" cy="${y.toFixed(1)}" rx="${r.toFixed(1)}" ry="4.900" transform="rotate(${s * -32} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${H}" stroke="${line}" stroke-width="1.300"/>`; }).join('')}<path d="M73 91.500 77.500 90.300" stroke="${TIE}" stroke-width="4" stroke-linecap="round"/><path d="M73.500 93.500 78.500 92.200 79 101H75Z" fill="${H}"/>`,
+    kok: `<path d="M68.500 48.500C72 53 72 60 68.500 65.500" fill="none" stroke="${TIE}" stroke-width="3" stroke-linecap="round"/>` }[style] ?? '';
+  const side = style === 'krotka' ? `<path d="M32 38V53L35.300 48.500 37 38Z" fill="${H}"/>` : `<path d="M31 38C28.500 47 29 57 32.500 63 34.500 55 36.500 47 41 40Z" fill="${H}"/>`;
+  const look = glasses ? `<path d="M32 45.500Q50 42 68 45.500C68 55 59 56.500 53.500 55.500 51.500 51.500 48.500 51.500 46.500 55.500 41 56.500 32 55 32 45.500Z" fill="#17384a"/><path d="M37 47.300 43.500 46.600 40 53.200Z" fill="#7fd0dc" opacity=".55"/>`
+    : both(`<path d="M38 45.500Q42 43.500 46 45.500" fill="none" stroke="${tone(mix(hair, 0x201510, 0.3))}" stroke-width="1.600" stroke-linecap="round"/><ellipse cx="42.300" cy="50.500" rx="3.200" ry="2.400" fill="#fff"/><circle cx="42.300" cy="50.500" r="2" fill="${tone(eyes)}"/>`);
+  const box = document.createElement('div');
+  box.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${back}<path d="M8 102C9 85 22 79 41 76H59C78 79 91 85 92 102Z" fill="${tone(color)}"/><path d="M42 62V78Q50 87 58 78V62Z" fill="${low}"/><path d="M40.500 75Q50 88 59.500 75L62.500 78Q50 94 37.500 78Z" fill="${tone(accent)}" stroke="rgba(20,33,29,.18)" stroke-width=".8"/>`
+    + `${both(`<ellipse cx="32.500" cy="51" rx="3" ry="4.800" fill="${low}"/>`)}<path d="M33 38C32 ${woman ? '58 40 72.500 50 72.500 60 72.500 68 58' : '60 38 73.500 50 73.500 62 73.500 68 60'} 67 38Z" fill="${S}"/>${both(`<path d="M33.500 46 41.500 70.500" stroke="#1c1f22" stroke-width="1.300" opacity=".75"/>${side}`)}`
+    + `${beard > 0 && !woman ? `<path d="M33.300 52C34.500 67 40.500 74.500 50 74.500 59.500 74.500 65.500 67 66.700 52 63.500 60 57.500 60.500 50 60.500 42.500 60.500 36.500 60 33.300 52Z" fill="${H}" opacity="${(0.35 + 0.6 * beard).toFixed(2)}"/>` : ''}<path d="M48.300 58.300Q50 59.600 51.700 58.300" fill="none" stroke="${low}" stroke-width="1.500" stroke-linecap="round"/>`
+    + `${woman ? `<path d="M45 64.300Q47.500 62.700 50 63.700 52.500 62.700 55 64.300 50 68.800 45 64.300Z" fill="${tone(mix(skin, 0xb5283c, 0.62))}"/>` : `<path d="M45.800 65Q50 67.200 54.200 65" fill="none" stroke="${tone(mix(skin, 0x6a2a22, 0.6))}" stroke-width="1.800" stroke-linecap="round"/>`}`
+    + `${look}<path d="M27 43C25 22 36 11 50 11S75 22 73 43C66 38.800 58 37 50 37S34 38.800 27 43Z" fill="${tone(helmet)}" stroke="rgba(20,33,29,.32)" stroke-width="1.200"/><path d="M47.700 14.500h4.600l-.500 17h-3.600Z" fill="#25302d"/>${both('<path d="M39 17.500 43.500 15.400 43.800 31.800 37.400 33.200C36.300 27 37 21.500 39 17.500Z" fill="#25302d"/>')}${front}</svg>`;
+  return box.firstChild;
+}
+
 // ---------- trasa ----------
 /** Stromość jednym kolorem, od jasnego do ciemnego. Zjazdy i płaskie są neutralne. */
 const GRADES = [[0.015, '#8fa39b'], [0.03, '#ffc9a3'], [0.045, '#ff9f66'], [0.06, '#f2703a'], [0.08, '#cf4720'], [0.1, '#96270f'], [0.13, '#6d1736'], [1, '#3f1038']];
