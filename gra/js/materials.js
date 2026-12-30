@@ -90,7 +90,7 @@ const TONES = {
  * Faktury modeli liczone w metrach z atrybutu surf: (wzdłuż, w górę, rodzaj). Zmieniają kolor i załamują światło.
  * Dzięki nim ściana z kilku trójkątów ma dachówki, deski i cegły. Znikają, gdy są mniejsze niż piksel.
  */
-export const GRAIN = { kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, cegielka: 10.7, warstwy: 11, okna: 12, gladka: 12.3, biuro: 13, szklo: 14, witryna: 15, lisc: 20, cegla: 21, ciosy: 22, szyld: 23, plakat: 24, napis: 25, nazwa: 26 };
+export const GRAIN = { brzoza: 0.7, kora: 1, skala: 2, deski: 3, pion: 4, dachowka: 5, tynk: 6, mur: 7, gont: 8, siano: 9, gaszcz: 10, cegielka: 10.7, warstwy: 11, okna: 12, gladka: 12.3, biuro: 13, szklo: 14, witryna: 15, lisc: 20, cegla: 21, ciosy: 22, szyld: 23, plakat: 24, napis: 25, nazwa: 26 };
 const SURFACE = `
   varying vec3 vSurf; uniform float uGrain; float bump = 0.0, dot1 = 1.0;
   float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -188,6 +188,28 @@ const SURFACE = `
     }
   }`;
 
+/**
+ * Kora brzozy, namalowana na pniu: białe płaty, cienkie poziome kreski, ciemne blizny i spękany dół. Nic nie odstaje od pnia.
+ * q: obrót wokół pnia (0-1) i wysokość nad ziemią w metrach. Każde drzewo dostaje inny kawałek kory, a numer kawałka siedzi w `kind`.
+ */
+const BIRCH = `
+  float streak(vec2 q, float blur, float high, float n, vec4 size, float many) {
+    float row = floor(q.y / high), x = q.x * n + rnd(vec2(row, 5.0)) * n, i = mod(floor(x), n);
+    float a = rnd(vec2(i + 11.0, row)), b = rnd(vec2(i * 3.7 + 2.0, row + 9.0)), c = rnd(vec2(i * 1.9 + 7.0, row + 23.0)), w = mix(size.x, size.y, b * b);
+    float dx = (fract(x) - 0.5 - (c - 0.5) * (1.0 - 2.0 * w)) / w, dy = (fract(q.y / high) - 0.5 - (b - 0.5) * 0.5) * high, thick = mix(size.z, size.w, c) * max(1.0 - dx * dx, 0.0);
+    return step(a, many) * (clamp((dy + thick) / blur + 0.5, 0.0, 1.0) - clamp((dy - thick) / blur + 0.5, 0.0, 1.0));
+  }
+  void birch(inout vec3 c, vec2 q, float kind, vec2 gx, vec2 gy) {
+    float high = q.y, blur = max(abs(gx.y) + abs(gy.y), 0.0005), id = floor((kind - 0.55) * 50.0), near = smoothstep(0.03, 0.008, blur) * uGrain; q += id * vec2(0.37, 3.17);
+    float fleck = SPECK(vec2(1.0, 0.9)).g, patchy = SPECK(vec2(1.0, 0.45)).r, ragged = fleck - 0.5;
+    float foot = smoothstep(0.75, 0.12, high + (patchy - 0.5) * 1.1), crack = smoothstep(0.62, 0.4, SPECK(vec2(3.0, 0.5)).g + (1.0 - foot) * 0.45);
+    float scar = streak(q + vec2(0.04, 0.045) * ragged, blur, 0.4, 2.0, vec4(0.14, 0.4, 0.01, 0.034), 0.6), line = 0.0;
+    if (near > 0.0) line = max(streak(q + vec2(0.0, 0.012) * ragged, blur, 0.061, 3.0, vec4(0.07, 0.42, 0.002, 0.0055), 0.62), streak(q + vec2(0.31, 0.03), blur, 0.113, 2.0, vec4(0.1, 0.34, 0.003, 0.008), 0.4)) * near;
+    float ink = max(max(scar * 0.94, line * 0.72), crack * foot * 0.9);
+    c *= 0.8 + 0.34 * patchy + 0.12 * ragged; c *= mix(vec3(1.0), vec3(0.96, 0.84, 0.72), smoothstep(0.5, 0.72, fleck * 0.5 + patchy * 0.5) * 0.6);
+    c = mix(c, vec3(0.034, 0.029, 0.027), ink); bump = -(scar * 0.004 + line * 0.0015 + crack * foot * 0.012) * near;
+  }`;
+
 /** Oznakowanie ulic. vStreet: metry od osi i metry wzdłuż, vPlan: gdzie jest najbliższe skrzyżowanie i numer rodzaju ulicy. uStreet: dwa wektory na rodzaj, opisane w ulice.js. */
 const STREET = `
   varying vec2 vStreet; flat varying vec2 vPlan; uniform vec4 uStreet[16];
@@ -246,12 +268,13 @@ function patch(material, kind) {
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>
       ${rich ? `vSurf = surf;
       #ifdef USE_INSTANCING
-        if (surf.z < 11.5) vSurf.xy *= length(instanceMatrix[0].xyz); // faktura ma stałą wielkość także na dużych egzemplarzach
+        if (surf.z < 11.5) { if (surf.z > 0.9) vSurf.xy *= length(instanceMatrix[0].xyz); } // faktura ma stałą wielkość także na dużych egzemplarzach
         else if (surf.z < 19.0 || (surf.z > 20.5 && surf.z < 22.5)) vSurf.xy += floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * vec2(43758.5, 9341.7)) * 64.0); // w każdym domu świecą inne okna
         float own = fract(sin(dot(instanceMatrix[3].xz, vec2(39.346, 11.135))) * 24634.63);
       #else
         float own = 0.37;
       #endif
+      if (surf.z > 0.5 && surf.z < 0.9) vSurf.z = 0.56 + 0.02 * floor(own * 16.0);
       // Szyldy i plakaty losują pole atlasu, więc każdy dom ma własne. W surf.x siedzi numer szyldu na domu i miejsce w polu.
       if (surf.z > 22.5) {
         float slot = floor(surf.x * 0.5 + 0.0001), u = 0.008 + 0.984 * (surf.x - slot * 2.0);
@@ -265,7 +288,7 @@ function patch(material, kind) {
       ${props ? 'varying vec2 vMat;' : ''}${kind === 'kolarz' ? `varying vec3 vDot; ${DAWN}` : ''}${kind === 'teren' ? 'varying float vFarm; uniform vec3 uCrop[4];' : ''}${plot ? 'flat varying float vLayer; varying vec2 vFlat; uniform sampler2DArray uPlot;' : ''}
       uniform vec3 uMist; ${kind === 'teren' ? 'uniform float uDamp;' : ''}${road || plot ? POOLS : ''}
       ${road ? 'varying float vPave; uniform sampler2D uPave; uniform vec2 uSnow;' : ''}${street ? STREET : ''}
-      ${rich ? `${SURFACE} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
+      ${rich ? `${SURFACE}${BIRCH} uniform sampler2D uSigns;` : ''}${tree ? 'uniform sampler2D uLeaf;' : ''}
       #define WRAP ${props ? '(max(-vMat.y, 0.0) * 0.5)' : '0.0'}
       ${GRADE}`);
     f = f.replace('#include <lights_lambert_pars_fragment>', SOFT_LIGHT);
@@ -307,7 +330,8 @@ function patch(material, kind) {
         if (cover < 0.12) discard;
         diffuseColor.a = cover; if (vSurf.z > 19.5) diffuseColor.rgb *= leafy.rgb * 2.0;` : ''}
         ${tree ? '' : 'if (vSurf.z > 22.5) { vec3 sign = texture2DGradEXT(uSigns, vSurf.xy, gx, gy).rgb; diffuseColor.rgb *= sign; if (vSurf.z < 24.5) lit = sign * uNight * 0.6; } else if (vSurf.z > 20.5) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy); else'}
-        if (vSurf.z > 11.5 && vSurf.z < 19.0) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy);
+        if (vSurf.z > 0.5 && vSurf.z < 0.9) birch(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy);
+        else if (vSurf.z > 11.5 && vSurf.z < 19.0) facade(diffuseColor.rgb, vSurf.xy, vSurf.z, gx, gy);
         else if (vSurf.z > 0.5 && vSurf.z < 19.0 && uGrain > 0.0) diffuseColor.rgb *= surface(vSurf.xy, vSurf.z, gx, gy);`);
       f = f.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         if (vSurf.z > 0.5 && vSurf.z < 11.5) {

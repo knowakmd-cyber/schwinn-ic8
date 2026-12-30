@@ -87,6 +87,7 @@ export class Builder {
     const uv = geo.attributes.uv?.array, size = geo.parameters, at2 = i => (I ? I[i] : i) * 2;
     if (!grain) for (let i = 0; i < count; i++) this.s.push(0, 0, 0);
     else if (cells) for (let i = 0; i < count; i++) this.s.push(uv[at2(i)] * cells[0], uv[at2(i) + 1] * cells[1], GRAIN[grain]); // fasada: ile okien wokół i ile pięter
+    else if (grain === 'brzoza') for (let i = 0; i < count; i++) this.s.push(uv[at2(i)], outP[(from + i) * 3 + 1], GRAIN.brzoza); // obrót wokół pnia i wysokość nad ziemią
     else if (uv && size?.radiusTop !== undefined && grain !== 'dachowka' && grain !== 'gont') {
       // Pień i kłoda: faktura owija się wokół, a na szwie spotyka się sama ze sobą.
       const around = Math.max(1, Math.round(Math.PI * (size.radiusTop + size.radiusBottom) * s[0] * 1.1)) / 1.1, high = size.height * s[1];
@@ -337,12 +338,10 @@ const linden = (leaves, size, core, cut) => b => {
 const LINDEN = [[0, 9, 0, 3.7, 3.2], [2.5, 7.6, 0.8, 2.5, 2.2], [-2.4, 7.9, -1.1, 2.6, 2.3], [0.3, 12, -0.2, 2.7, 2.5], [-0.9, 7.3, 2.4, 2.3, 2], [1, 7.4, -2.5, 2.2, 1.9], [1.5, 10.6, 1.7, 2.1, 1.9], [-1.8, 10.8, 1, 2, 1.9]];
 const poplar = (leaves, size, core, cut) => b => { tube(b, [0, 0, 0], [0, 1.9, 0], 0.2, 0.13, 0x6f5138, { sides: cut ? 8 : 6, grain: 'kora' }); if (cut) roots(b, 0.2, 0x6f5138); canopy(b, POPLAR, { leaves, size, core, cut, aim: 1, hollow: 0.86, light: cut ? [0.45, 1.06] : [0.55, 1.12] }); };
 const birch = (leaves, size, core, cut) => b => {
-  tube(b, [0, 0, 0], [0.08, 4.6, 0], 0.15, 0.07, 0xf2efe8, { sides: cut ? 9 : 7, shade: [0.82, 1] }); tube(b, [0.02, 2.3, 0], [0.66, 4.2, 0.28], 0.06, 0.03, 0xe9e5dc, { sides: 5 }); tube(b, [0.02, 2, 0], [-0.6, 3.9, -0.33], 0.06, 0.03, 0xe9e5dc, { sides: 5 });
-  for (const [y, a] of [[0.5, 0.4], [0.95, 2.4], [1.5, 4.1], [2.1, 1.1], [2.7, 3.2]]) b.add(box(0.13, 0.05, 0.1), 0x2f2c2a, { at: [Math.cos(a) * 0.085, y, Math.sin(a) * 0.085], rot: [0, -a, 0.2] });
+  // Pień to jedna gładka bryła, która rozszerza się przy ziemi. Kreski i blizny na korze są namalowane (materials.js).
+  b.add(new THREE.LatheGeometry((cut ? [[0.29, -0.12], [0.212, 0.03], [0.172, 0.2], [0.152, 0.46], [0.068, 4.6]] : [[0.21, -0.08], [0.153, 0.34], [0.068, 4.6]]).map(p => new THREE.Vector2(...p)), cut ? 12 : 7), 0xf2efe8, { rot: [0, 0, -0.0174], soft: 'gladko', shade: [0.86, 1], grain: 'brzoza' }); tube(b, [0.02, 2.3, 0], [0.66, 4.2, 0.28], 0.06, 0.03, 0xe9e5dc, { sides: cut ? 6 : 5, grain: 'brzoza' }); tube(b, [0.02, 2, 0], [-0.6, 3.9, -0.33], 0.06, 0.03, 0xe9e5dc, { sides: cut ? 6 : 5, grain: 'brzoza' });
   if (cut) {
-    // Ciemne pręgi obejmują pień z różnych stron, a u dołu kora pęka.
-    for (let i = 0; i < 15; i++) { const y = 0.25 + i * 0.24 + b.r() * 0.1, a = b.r() * 6.283, r = 0.152 - y * 0.0172; b.add(new THREE.CylinderGeometry(r, r, 0.025 + b.r() * 0.035, 5, 1, true, a, 0.7 + b.r()), 0x35302d, { at: [0.0174 * y, y, 0], soft: 'gladko' }); }
-    for (const [p, c] of [[[0.05, 3, 0], [0.4, 4.1, -0.55]], [[0.06, 3.4, 0], [-0.35, 4.6, 0.45]]]) tube(b, p, c, 0.035, 0.015, 0xd9d3c8, { sides: 4 });
+    for (const [p, c] of [[[0.05, 3, 0], [0.4, 4.1, -0.55]], [[0.06, 3.4, 0], [-0.35, 4.6, 0.45]]]) tube(b, p, c, 0.035, 0.015, 0xd9d3c8, { sides: 4, grain: 'brzoza' });
   }
   canopy(b, BIRCH, { leaves, size, core, cut, sway: 0.03, light: cut ? [0.5, 1.02] : [0.6, 1.14] });
 };
@@ -514,7 +513,7 @@ const far = { tint: 1, soft: true, gloss: LEAF, warm: 1 };
 Object.assign(MODELS, {
   'roundTree~'(b) { b.add(cyl(0.2, 0.26, 2.6, 4, true), BARK, { at: [0, 1.3, 0] }).add(ball(2.25, 1), 0xffffff, { at: [0.05, 4, 0], scale: [1, 0.86, 1], shade: [0.5, 1.12], jitter: 0.2, ...far }); },
   'poplar~'(b) { b.add(ball(1, 1), 0xffffff, { at: [0, 5.3, 0], scale: [1.05, 4.6, 1.05], shade: [0.55, 1.12], jitter: 0.06, ...far }); },
-  'birch~'(b) { b.add(cyl(0.1, 0.15, 4, 4, true), 0xf2efe8, { at: [0, 2, 0] }).add(ball(1.15, 1), 0xffffff, { at: [0, 4.9, 0], scale: [1.05, 1.45, 1.05], shade: [0.6, 1.1], jitter: 0.1, ...far }); },
+  'birch~'(b) { b.add(cyl(0.1, 0.15, 4, 4, true), 0xf2efe8, { at: [0, 2, 0], grain: 'brzoza' }).add(ball(1.15, 1), 0xffffff, { at: [0, 4.9, 0], scale: [1.05, 1.45, 1.05], shade: [0.6, 1.1], jitter: 0.1, ...far }); },
   'spruce~'(b) { [[1.9, 3.6, 2.5], [1.35, 4.9, 5.2]].forEach(([r, h, y], i) => b.add(cone(r, h, 6, true), 0xffffff, { at: [0, y, 0], rot: [0, i, 0], shade: [1.1, 0.7 + i * 0.2], tint: 1 })); },
   'snowSpruce~'(b) { [[1.9, 3.6, 2.5], [1.35, 4.9, 5.2]].forEach(([r, h, y], i) => { b.add(cone(r, h, 6, true), 0x2b5661, { at: [0, y, 0], rot: [0, i, 0], shade: [0.9, 0.75] }); b.add(cone(r * 0.85, h * 0.86, 6, true), 0xf6f9ff, { at: [0, y + h * 0.13, 0], rot: [0, i + 0.4, 0], shade: [0.86, 1.05], tint: 1 }); }); },
   'pine~'(b) { b.add(cyl(0.16, 0.24, 4.6, 4, true), 0x8a5a3c, { at: [0, 2.3, 0] }).add(ball(2.1, 1), 0xffffff, { at: [0.1, 5.2, 0], scale: [1.2, 0.45, 1.1], shade: [0.45, 1.08], jitter: 0.12, ...far }); },
