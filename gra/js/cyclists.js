@@ -116,6 +116,8 @@ function bone(m, ax, ay, az, bx, by, bz, fat = 1) {
   const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx;
   m.set(xx * fat, yx, zx * fat, ax, xy * fat, yy, zy * fat, ay, xz * fat, yz, zz * fat, az, 0, 0, 0, 1);
 }
+/** Głowa względem barków (do przodu, w górę, pochylenie) i dłonie na kierownicy, gdy ktoś jedzie. */
+const NECK_ON = [0.115, 0.115, -0.12], GRIP = [0.6, 1.0];
 /** Kolano lub łokieć w płaszczyźnie roweru. sign: w którą stronę zgina się staw. */
 function joint(ax, ay, bx, by, l1, l2, sign) {
   const dx = bx - ax, dy = by - ay, d = Math.min(Math.hypot(dx, dy), l1 + l2 - 0.002);
@@ -127,7 +129,7 @@ function joint(ax, ay, bx, by, l1, l2, sign) {
 const sharedParts = [];
 export class Peloton {
   constructor(scene, material, { max = MAX_RIDERS, blobs = true, fine = false } = {}) {
-    this.max = max; this.scene = scene; this.material = material; this.fine = fine; this.bare = false; // bare: sam rower, bez kolarza
+    this.max = max; this.scene = scene; this.material = material; this.fine = fine; this.bare = false; this.only = ''; // bare: sam rower, bez kolarza, only 'postac': sama osoba, bez roweru
     // Zestaw 0 jest dokładny i rzuca cień, zestaw 1 to ci dalej niż NEAR metrów od kamery i nadmiar w tłoku (many).
     // fine: jeden kolarz oglądany z bliska dostaje dokładniejsze ciało i głowę.
     this.sets = (blobs ? [0, 1] : [0]).map(k => { const all = (sharedParts[k] ??= parts(k === 1)); return this.#makeSet(scene, material, fine ? { ...all, ...(sharedParts.fine ??= people(false, true)) } : all, blobs && k === 0); });
@@ -201,13 +203,13 @@ export class Peloton {
       this.mesh = M;
 
       const bob = Math.sin(phase * 2) * (0.006 + stand * 0.02), sway = Math.sin(phase) * (0.012 + stand * 0.03);
-      const hx = -0.14 + stand * 0.2, hy = 1.03 + stand * 0.1 + bob, tilt = 0.88 - stand * 0.22;
+      const { pose } = r, hx = -0.14 + stand * 0.2, hy = 1.03 + stand * 0.1 + bob, tilt = pose?.tilt ?? 0.88 - stand * 0.22, [nx, ny, nod] = pose?.neck ?? NECK_ON; // pose: ustawienie do zdjęcia profilowego
       const sx = hx + Math.sin(tilt) * build.long, sy = hy + Math.cos(tilt) * build.long;
       local.makeRotationZ(-tilt); local.setPosition(hx, hy, sway); local.scale(pos.set(fat, build.long / 0.52, fat)); this.#set(trunk, ti);
-      local.makeRotationFromEuler(eul.set(0, -(r.look ?? 0), -0.12)); local.setPosition(sx + 0.115, sy + 0.115, sway * 0.7); if (woman) local.scale(pos.setScalar(build.head)); this.#set(head, hi);
+      local.makeRotationFromEuler(eul.set(0, -(r.look ?? 0), nod)); local.setPosition(sx + nx, sy + ny, sway * 0.7); if (woman) local.scale(pos.setScalar(build.head)); this.#set(head, hi);
       if (body.glasses ?? true) this.#set('shades', own1.shades++);
       const style = body.tail === true ? 'tail' : body.tail;
-      if (style) { local.multiply(M4.makeRotationFromEuler(eul.set(sway * (style === 'kok' ? 0 : style === 'luzne' ? 2 : 6), 0, -0.35 - (style === 'kok' ? 0 : Math.sin(phase * 2) * (style === 'tail' ? 0.07 : 0.03))))); this.#set(style, own1[style]); col.set(body.hair ?? BODY.hair); put(M[style].instanceColor, own1[style]++, col.r, col.g, col.b); }
+      if (style) { local.multiply(pose ? pose.hair[style] : M4.makeRotationFromEuler(eul.set(sway * (style === 'kok' ? 0 : style === 'luzne' ? 2 : 6), 0, -0.35 - (style === 'kok' ? 0 : Math.sin(phase * 2) * (style === 'tail' ? 0.07 : 0.03))))); this.#set(style, own1[style]); col.set(body.hair ?? BODY.hair); put(M[style].instanceColor, own1[style]++, col.r, col.g, col.b); }
 
       for (let k = 0; k < 2; k++) {
         const side = k ? -1 : 1, a = phase + (k ? Math.PI : 0), z = side * 0.095;
@@ -218,9 +220,9 @@ export class Peloton {
         bone(local, hx + 0.02, hy - 0.04, z + sway, kx, ky, z * 1.05 + sway * 0.5, fat * build.leg); this.#set('thigh', i * 2 + k);
         bone(local, kx, ky, z * 1.05 + sway * 0.5, ax, ay, side * 0.11, fat * build.leg); this.#set('shin', i * 2 + k);
         local.makeRotationZ(dip); local.setPosition(ax, ay, side * 0.112); this.#set('foot', i * 2 + k);
-        const gx = 0.6, gy = 1.0, ox = sx - 0.02, oy = sy - 0.035;
+        const [gx, gy] = pose?.hands ?? GRIP, ox = sx - 0.02, oy = sy - 0.035;
         const [ex, ey] = joint(ox, oy, gx, gy, UPPER, FORE, -1);
-        bone(local, ox, oy, side * build.wide + sway, ex, ey, side * build.elbow + sway * 0.5, fat * build.arm); this.#set('upper', i * 2 + k);
+        bone(local, ox, oy, side * (build.wide - (pose?.tuck ?? 0)) + sway, ex, ey, side * build.elbow + sway * 0.5, fat * build.arm); this.#set('upper', i * 2 + k);
         bone(local, ex, ey, side * build.elbow + sway * 0.5, gx, gy, side * 0.2, fat * build.arm); this.#set('fore', i * 2 + k);
       }
       col.set(r.color ?? 0xffffff); skin.set(body.skin ?? BODY.skin); acc.set(body.accent ?? BODY.accent);
@@ -228,7 +230,7 @@ export class Peloton {
       acc.set(body.hair ?? BODY.hair); col.set(r.helmet ?? r.color ?? 0xffffff); this.#dress(head, hi, col, (body.eyes ?? 0) + (woman ? 0 : body.beard ?? 0) * 0.9);
       if (this.blob) { qA.setFromEuler(eul.set(0, -r.heading, 0)); qB.setFromEuler(eul.set(0, 0, r.pitch)); qA.multiply(qB); out.compose(pos.set(r.x, r.y - (r.up ?? 0) + 0.02, r.z), qA, one); this.blob.setMatrixAt(j, out); }
     }
-    this.sets.forEach((set, k) => { for (const name in set) { const m = set[name]; m.count = name in some[k] ? some[k][name] : (BIKE.includes(name) ? bikes[k] : counts[k]) * PER[name]; m.visible = m.count > 0 && !(this.bare && !BIKE.includes(name)); if (k) m.castShadow = tight && name !== 'shades'; m.instanceMatrix.needsUpdate = true; } });
+    this.sets.forEach((set, k) => { for (const name in set) { const m = set[name]; m.count = name in some[k] ? some[k][name] : (BIKE.includes(name) ? bikes[k] : counts[k]) * PER[name]; m.visible = m.count > 0 && !(this.bare && !BIKE.includes(name)) && !(this.only && BIKE.includes(name)); if (k) m.castShadow = tight && name !== 'shades'; m.instanceMatrix.needsUpdate = true; } });
     if (this.own) for (const m of Object.values(this.own.set)) { m.visible = Boolean(own); m.instanceMatrix.needsUpdate = true; }
     if (this.blob) { this.blob.count = n; this.blob.instanceMatrix.needsUpdate = true; }
   }

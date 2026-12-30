@@ -30,6 +30,14 @@ const VIEWS = {
 /** Światło w garażu nie zależy od pogody i pory dnia na trasie, więc na czas rysowania podmienia wspólne wartości. */
 const AIR = { uTime: 0, uCloud: 0, uCold: 0, uNight: 0, uGrain: 1, uMist: new THREE.Vector3(), uSnow: new THREE.Vector2() }, SKY = new THREE.Color(0xc9dcea), GRADE = new THREE.Vector3(1.04, 0.2, 0);
 
+/** Podmienia wspólne światło na garażowe na czas `job` i oddaje je w tym samym stanie. */
+export function studio({ shadowMap }, job) {
+  const was = Object.keys(AIR).map(k => shared[k].value), sky = shared.uSkyTint.value, grade = shared.uGrade.value, shade = shadowMap.enabled;
+  for (const k in AIR) shared[k].value = AIR[k];
+  shared.uSkyTint.value = SKY; shared.uGrade.value = GRADE; shadowMap.enabled = true;
+  try { return job(); } finally { Object.keys(AIR).forEach((k, i) => { shared[k].value = was[i]; }); shared.uSkyTint.value = sky; shared.uGrade.value = grade; shadowMap.enabled = shade; }
+}
+
 /** Ściana z desek, tablica z narzędziami, zapasowe koła i stół. Jedna siatka, jedno polecenie rysowania. */
 function room() {
   const b = new Builder(12), r = rng(5), Z = -2.4, glow = (x, y, z) => clamp(1.16 - Math.hypot(x * 0.8, (y - 1.5) * 0.9, (z + 0.6) * 0.55) * 0.23, 0.3, 1.1);
@@ -99,7 +107,7 @@ export class Salon {
     this.eye = { x: 0, y: 0, tall: 0, wide: 0 }; this.time = 0; this.tilt = 0.11;
     // Barwniki kompilują się w tle, a do tego czasu okno jest zasłonięte.
     const ready = () => { this.ready = true; };
-    this.riders.update([this.rider]); this.#light(() => stage.renderer.compileAsync(scene, this.camera).then(ready, ready));
+    this.riders.update([this.rider]); studio(stage.renderer, () => stage.renderer.compileAsync(scene, this.camera).then(ready, ready));
   }
 
   /** Wstawia model w okno `box`. Rysowanie kończy się samo, gdy okno zniknie z ekranu. */
@@ -167,15 +175,8 @@ export class Salon {
     if (this.lift > 1) c.setViewOffset(at.width, at.height, 0, this.lift / 2, at.width, at.height); else c.clearViewOffset(); // model stoi na środku wolnego miejsca
     c.updateProjectionMatrix();
     renderer.setViewport(at.left, h - at.bottom, at.width, at.height); renderer.setScissor(at.left, h - at.bottom, at.width, at.height); renderer.setScissorTest(true);
-    this.#light(() => renderer.render(this.scene, c));
+    studio(renderer, () => renderer.render(this.scene, c));
     renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h);
-  }
-  /** Podmienia wspólne światło na garażowe na czas `job` i oddaje je w tym samym stanie. */
-  #light(job) {
-    const { shadowMap } = this.stage.renderer, was = Object.keys(AIR).map(k => shared[k].value), sky = shared.uSkyTint.value, grade = shared.uGrade.value, shade = shadowMap.enabled;
-    for (const k in AIR) shared[k].value = AIR[k];
-    shared.uSkyTint.value = SKY; shared.uGrade.value = GRADE; shadowMap.enabled = true;
-    try { return job(); } finally { Object.keys(AIR).forEach((k, i) => { shared[k].value = was[i]; }); shared.uSkyTint.value = sky; shared.uGrade.value = grade; shadowMap.enabled = shade; }
   }
 }
 const S = Math.sin;

@@ -1,7 +1,8 @@
 // Ekrany poza jazdą. Każda funkcja dostaje app i zwraca element do pokazania.
 
 import { clamp, clock, count, dayKey, isOutside, num, shiftMonth, shiftWeek, weekKey } from './util.js';
-import { h, icon, pin, medal, portrait, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, sparkline, popup, stepper } from './ui.js';
+import { face as faceOf } from './portret.js';
+import { h, icon, pin, medal, blaze, meter, drawMap, drawProfile, lineChart, barChart, pairChart, sparkline, popup, stepper } from './ui.js';
 import { BIOMES, KINDS, getRoute, routeKey, specFromKey } from './route.js';
 import { FLAT, estimateTime, rolling, steadySpeed } from './physics.js';
 import { PART_SLOTS, SPECIAL, fullyBuilt, topSlots, wattsOf } from './czesci.js';
@@ -60,7 +61,7 @@ export function dialog(title, body, buttons, cancel = null) {
 }
 
 // ---------- osoby ----------
-export const face = p => h('span.face', { 'aria-hidden': 'true' }, portrait(P.kitColors(p), EYES[p.look.eyes]));
+export const face = p => faceOf(P.kitColors(p), EYES[p.look.eyes]);
 /** Kto jedzie: od tego zależą rysy twarzy i sylwetka modelu. */
 const rider = (value, set) => options('Kto jedzie?', [{ id: 'k', name: 'Kobieta' }, { id: 'm', name: 'Mężczyzna' }], value, set);
 /** Postęp na karcie osoby: kondycja z ostatnich tygodni, ta sama co u Haliny. Bez watów, bo listę widzą wszyscy domownicy. */

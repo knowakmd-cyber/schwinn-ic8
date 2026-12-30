@@ -26,6 +26,7 @@ import { clamp, count, dayKey, num } from './util.js';
 import { h, icon, topWindow, watchWindows } from './ui.js';
 import { RideCoach, debrief } from './trener.js';
 import { prepareHeads } from './trenerka.js';
+import * as portraits from './portret.js';
 import { halina, spare } from './halina.js';
 import { Recorder, Replay } from './powtorka.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
@@ -627,6 +628,7 @@ function frame(now) {
   const rest = !app.ride && (!app.film || app.film.over) && Date.now() - app.movedAt > 20e3; if (rest && (odd = !odd)) return;
   const ms = now - last; last = now;
   if (document.hidden) return;
+  if (!app.ride && !app.film) portraits.develop(); // zdjęcia profilowe, zanim klatka ekranu przykryje płótno
   if (app.covered) return app.stage.salon?.tick(clamp(ms / 1000, 0.001, 0.1));
   app.stage.salon?.close();
   const dt = clamp(ms / 1000, 0.001, 0.5), { ride, stage } = app, pace = app.demo?.pace ?? 1;
@@ -655,6 +657,7 @@ function begin() {
     $('veilText').textContent = 'Nie udało się uruchomić grafiki 3D. Zamknij inne karty i odśwież stronę.';
     return;
   }
+  portraits.attach(app.stage);
   app.hud = new Hud($('hud'), $('labels'), $('toasts'), {
     audio, camera: () => app.hud.toast('Kamera', app.stage.nextCamera(), { sec: 1.6 }), pause: () => app.pause(), photo: () => app.snap(), celebrate: () => app.stage.celebrate(app.ride.me.s + 9),
     effort: d => { app.demo.effort = clamp(Math.round((app.demo.effort + d) * 10) / 10, 0.4, 1.5); app.hud.toast('Siła nóg', `${Math.round(app.demo.effort * 100)}% FTP`, { sec: 1.6 }); },
