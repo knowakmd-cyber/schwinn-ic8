@@ -29,7 +29,7 @@ export function topHeart(samples, hold = 10) {
 }
 /** Tętno maksymalne poznajemy dopiero w teście jechanym do końca. Potem może je podnieść każda jazda. */
 export function noteHeart(p, ride, result) {
-  const peak = topHeart(result.samples ?? []);
+  const peak = topHeart(result.samples ?? []); if (peak > 40) ride.maxHr = peak;
   if (peak >= 100 && (p.heart ? peak > p.heart.max : result.reason === 'test')) p.heart = { max: peak, day: ride.day };
   const tops = (result.parts ?? []).filter(q => !q.spin && q.top).map(q => q.top), late = tops.length > 1 ? tops.slice(1) : tops; // w pierwszym odcinku tętno dopiero się rozpędza
   if (late.length && tops.length >= result.parts.length * 0.6) ride.beat = Math.round(late.reduce((a, b) => a + b, 0) / late.length);

@@ -152,6 +152,7 @@ ol.kroki { list-style: decimal; padding-left: 1.4rem; display: grid; gap: .5rem;
 .ludzie { display: grid; max-width: 28rem; } .ludzie li { display: flex; justify-content: space-between; gap: 1.5rem; padding: .55rem 0; border-top: 1px solid var(--field); } .ludzie span { color: var(--ink-2); }
 .dostep { display: grid; gap: 1rem; } .dostep dd { font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; user-select: text; }
 .zapisana { color: var(--ink-2); margin-top: -.8rem; }
+.tempo { display: grid; gap: .25rem; justify-items: start; color: var(--ink-2); margin-top: -.8rem; max-width: 48rem; } .tempo .btn { margin-top: .4rem; } .note .btn { margin-top: .6rem; }
 
 .wsteps { display: flex; align-items: flex-end; gap: 1px; height: 3.4rem; width: 13rem; }
 .wsteps i { display: block; background: var(--c); }

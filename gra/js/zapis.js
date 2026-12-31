@@ -8,7 +8,8 @@ import { dialog, sheet } from './screens.js';
 import * as P from './profile.js';
 
 const MAKE = 'https://deploy.workers.cloudflare.com/?url=https://github.com/knowakmd-cyber/schwinn-ic8/tree/main/gra/serwer';
-const when = at => { const d = new Date(at), hour = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }); return dayKey(d) === dayKey() ? `dziś o ${hour}` : `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' })} o ${hour}`; };
+/** Dzień i godzina słowami. */
+export const when = at => { const d = new Date(at), hour = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }); return dayKey(d) === dayKey() ? `dziś o ${hour}` : `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' })} o ${hour}`; };
 /** Jedno zdanie o stanie zapisu, to samo w ustawieniach i na ekranie zapisu. */
 export function cloudState({ state, at, text }) {
   if (state === 'off') return 'Osiągi są tylko na tym urządzeniu.';
@@ -19,7 +20,7 @@ export function cloudState({ state, at, text }) {
 const linkOf = ({ host, code }) => `${location.origin}${location.pathname}#zapis=${host}~${code}`;
 
 /** Nowe zdanie przy każdej zmianie stanu, dopóki element jest na ekranie. */
-function follow(c, el, draw) { draw(); const on = () => (el.isConnected ? draw() : c.removeEventListener('change', on)); c.addEventListener('change', on); return el; }
+export function follow(c, el, draw) { draw(); const on = () => (el.isConnected ? draw() : c.removeEventListener('change', on)); c.addEventListener('change', on); return el; }
 /** Zdanie pod wynikiem jazdy: czy jest już bezpieczna na serwerze. */
 export function savedLine({ cloud: c }) {
   if (!c.on) return null;

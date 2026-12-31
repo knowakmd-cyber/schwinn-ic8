@@ -28,6 +28,8 @@ const DEMO = 'szprycha.demo.v1'; // użytkownik demo leży osobno, więc nie ma 
 const TIDY = 'szprycha.porzadki.v1'; // pytanie o usunięcie starych profili pada tylko raz
 const WATCH = 'szprycha.zegarek.v1'; // adres i kod pośrednika trzymamy poza profilem, żeby nie trafiły do kopii postępu
 
+const TEMPO = 'szprycha.tempo.v1'; // losowy identyfikator połączenia z dziennikiem Tempo. Klucz dostępu leży osobno, opis w skrytka.js
+
 // Każda osoba ma własny zapis. Pierwsza zostaje pod kluczem bez dopisku, tak jak w wersji dla jednej osoby.
 let who = localStorage.getItem(WHO) ?? '1';
 const at = (key, id) => (id === '1' ? key : `${key}.${id}`);
@@ -37,6 +39,9 @@ export const brake = () => { try { return JSON.parse(localStorage.getItem(BRAKE)
 /** Połączenie z zegarkiem tej osoby: { url, code }. Sam kod bez adresu to połączenie dopiero zakładane. */
 export function watch(draft = false, id = who) { if (!GARMIN.on) return null; try { const link = JSON.parse(localStorage.getItem(at(WATCH, id))); return link?.url || draft ? link : null; } catch { return null; } }
 export function setWatch(link, id = who) { link ? localStorage.setItem(at(WATCH, id), JSON.stringify(link)) : localStorage.removeItem(at(WATCH, id)); }
+/** Połączenie tej osoby z Tempo albo null. Nie jest częścią profilu, więc nie włączy go ani kopia postępu, ani serwer. */
+export const tempoId = (id = who) => localStorage.getItem(at(TEMPO, id));
+export function setTempoId(v, id = who) { v ? localStorage.setItem(at(TEMPO, id), v) : localStorage.removeItem(at(TEMPO, id)); }
 /** Imię innej osoby, która ma już przypisany ten sam zegarek. */
 export function watchTwin(url, id = who) { const all = people(), i = all.findIndex(x => x.id !== id && watch(false, x.id)?.url === url); return i < 0 ? null : nameOf(all[i].p, i); }
 /** Wszystkie osoby z tego urządzenia, w kolejności dodania: [{ id, p }]. */
@@ -126,7 +131,7 @@ export function setTidied() { try { localStorage.setItem(TIDY, '1'); } catch { /
 /** Usuwa osobę razem z zapisanymi szczegółami jej jazd. */
 export function erase(id = who) {
   const ids = [...(load(id)?.rides ?? []).map(r => r.id), ...queue.filter(x => x.who === id).map(x => x.at)];
-  for (const key of [KEY, PENDING, WATCH]) localStorage.removeItem(at(key, id));
+  for (const key of [KEY, PENDING, WATCH, TEMPO]) localStorage.removeItem(at(key, id));
   queue = queue.filter(x => x.who !== id); // numer osoby może wrócić do użycia, a czekające jazdy nie mogą przejść na kogoś innego
   return Promise.all([run('readwrite', s => { for (const i of ids) s.delete(i); }), run('readwrite', s => s.delete(IDBKeyRange.bound(`${id}/`, `${id}/~`)), WAIT)].map(q => q.catch(() => {})));
 }
@@ -145,8 +150,8 @@ export function clearPending() { memo = null; localStorage.removeItem(at(PENDING
 export function readPending() {
   try { const r = JSON.parse(localStorage.getItem(at(PENDING, who))); return r?.samples?.length >= 120 ? r : null; } catch { return null; }
 }
-/** Jazda z historii, z której pochodzi ta kopia. Kopia mogła powstać przed końcem jazdy, a jedna osoba nie jedzie dwa razy naraz. */
-export const rideOf = (p, copy) => (copy && p.rides.find(r => r.mode === copy.mode && r.route === copy.routeKey && copy.at <= r.id && copy.at > r.id - r.sec * 1000)) || null;
+/** Jazda z historii, z której pochodzi ta kopia. Starsze jazdy nie mają własnego znaku, więc tam decyduje pora: kopia mogła powstać przed końcem jazdy, a jedna osoba nie jedzie dwa razy naraz. */
+export const rideOf = (p, copy) => (copy && p.rides.find(r => (copy.rideId && r.rideId) ? r.rideId === copy.rideId : r.mode === copy.mode && r.route === copy.routeKey && copy.at <= r.id && copy.at > r.id - r.sec * 1000)) || null;
 
 /** Kolarz razem z rowerem, tak jak liczy go physics.js. kit: części do porównania, domyślnie te zamontowane. */
 export const bodyOf = (p, kit = p.kit) => bikeBody(p.kg, kit);
@@ -476,6 +481,11 @@ export function finishRide(p, result, now = new Date(), coach = null) {
     hr: hr && Math.round(hr), eff: hr ? np / hr : null, intensity, load, flow: result.flowBest, place: result.place, medals, newRoute, complete: result.complete,
   };
   if (result.body) ride.body = result.body; // Body Battery tuż przed jazdą
+  // Metryczka z chwili startu, opis w tempo.js: własny znak jazdy, prawdziwy początek, strefa czasowa i wydanie gry.
+  for (const k of ['rideId', 'startedAt', 'timeZone', 'offsetMin', 'version', 'tempo']) if (result[k] !== undefined) ride[k] = result[k];
+  ride.ftp = p.ftp; // ta wartość dała intensywność i obciążenie, zanim jazda mogła ją zmienić
+  if (result.reason === 'zapis') ride.recovered = true; // odtworzona z kopii, więc może jej brakować ostatnich sekund
+  if (result.tempo && result.parts?.length) ride.segments = result.parts; // odcinki idą do dziennika, a w samej grze starcza z nich procent
   // Dla trenera: który trening, czy był przycięty, średnia kadencja i siła drugiej połowy względem pierwszej.
   if (result.workout) ride.workout = result.workout;
   if (result.eased) ride.eased = true;
@@ -577,7 +587,7 @@ export function finishRide(p, result, now = new Date(), coach = null) {
   // FTP: z testu albo z długiego mocnego odcinka
   // Test przerwany w połowie mógłby mocno zaniżyć FTP, dlatego liczy się tylko wtedy, gdy je podnosi.
   const tested = result.mode === 'test' && result.rampMinute > 60 ? ftpFromRamp(result.rampMinute) : 0;
-  if (tested && (result.reason === 'test' || tested > p.ftp)) setFtp(p, out, tested, 'test', day);
+  if (tested && (result.reason === 'test' || tested > p.ftp)) { setFtp(p, out, tested, 'test', day); ride.ftpResult = p.ftp; }
   else {
     if (result.mode === 'test') ride.cut = true;
     const hint = Math.round(Math.max(ride.p1200 * 0.93, ride.p300 * 0.8));
@@ -691,7 +701,10 @@ const run = async (mode, fn, name = 'szprycha') => {
     tx.onerror = tx.onabort = () => { d.close(); fail(tx.error); };
   });
 };
-export const saveSamples = (id, samples) => run('readwrite', s => s.put(samples.map(x => [x.t, Math.round(x.s), x.p, x.c, x.h, Math.round(x.v * 100) / 100, Math.round(x.y * 10) / 10]), id));
+let saving = Promise.resolve();
+export function saveSamples(id, samples) { const job = run('readwrite', s => s.put(samples.map(x => [x.t, Math.round(x.s), x.p, x.c, x.h, Math.round(x.v * 100) / 100, Math.round(x.y * 10) / 10]), id)); saving = Promise.allSettled([saving, job]); return job; }
+/** Spełnia się, gdy skończą się rozpoczęte zapisy próbek, udane albo nie. */
+export const samplesSaved = () => saving;
 export const loadSamples = id => run('readonly', s => s.get(id));
 
 // ---------- jazdy, na które zabrakło miejsca w profilu ----------
@@ -707,6 +720,8 @@ export async function park(copy, id = who) {
 }
 /** Czekające jazdy tej osoby, od najstarszej. */
 export const waiting = (id = who) => queue.filter(x => x.who === id).sort((a, b) => a.at - b.at).map(x => JSON.parse(x.text));
+/** Czy ta jazda jeszcze czeka w kolejce razem ze swoimi próbkami. */
+export const parked = ride => queue.some(x => x.at === ride);
 /** Po udanym zapisie profilu zwalnia z kolejki jazdy, które już w nim są. Najpierw zapisują się próbki, a jeśli się nie uda, jazda czeka dalej. */
 export async function unpark(p, id = who) {
   for (const x of queue.filter(q => q.who === id && p.rides.some(r => r.id === q.at))) try {

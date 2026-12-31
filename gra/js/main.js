@@ -32,6 +32,8 @@ import { Recorder, Replay } from './powtorka.js';
 import { Photographer, describe, develop, photos, placeOf } from './zdjecia.js';
 import { Cloud, readLink } from './chmura.js';
 import { store } from './magazyn.js';
+import { Tempo, stamp } from './tempo.js';
+import { vault } from './skrytka.js';
 import { dropOutside, noteOutside } from './poza.js';
 import * as P from './profile.js';
 import * as S from './screens.js';
@@ -47,6 +49,11 @@ const cloud = new Cloud({
   store, live: () => { const p = app.demo ? app.real : app.p; return p ? { id: P.current(), p } : null; },
   free: () => !app.ride && !app.demo && !topWindow() && ['home', 'people', 'settings', 'welcome', 'cloud', 'ranking'].includes(app.screen), swap: x => app.swap(x),
 });
+/** Dziennik Tempo. Wysyła tylko jazdy otwartej osoby i tylko wtedy, gdy nikt nie jedzie. Oceny wysiłku pilnuje, dopóki na podsumowaniu można ją zmienić. */
+const tempo = new Tempo({
+  store: vault, live: () => (app.demo || !app.p ? null : { id: P.current(), p: app.p }), free: () => !app.ride && !app.starting,
+  editing: () => (app.report ?? (app.screen === 'summary' ? app.args[0] : null))?.ride.id ?? null,
+});
 let veilTimer = 0;
 /** Zasłona na czas budowania świata. Po zniknięciu jest wyłączana, żeby nie obciążała obrazu. */
 function veil(on) {
@@ -56,14 +63,14 @@ function veil(on) {
 }
 
 const app = {
-  p: null, stage: null, ride: null, demo: null, audio, strap, cloud,
+  p: null, stage: null, ride: null, demo: null, audio, strap, cloud, tempo,
   link: OFF, bikeLink: OFF, held: false, covered: false, inner: false, last: null, movedAt: Date.now(), day: dayKey(),
 
   /** Zwraca, czy postęp naprawdę się zapisał. */
   save() {
     this.applySettings();
     if (this.demo) { P.saveDemo(this.p); return true; }
-    try { P.save(this.p); this.full = false; cloud.touch(); P.unpark(this.p); return true; } catch (e) {
+    try { P.save(this.p); this.full = false; cloud.touch(); P.unpark(this.p); tempo.poke(); return true; } catch (e) {
       console.error(e);
       if (this.full) return false;
       this.full = true; // jedno ostrzeżenie wystarczy
@@ -88,6 +95,7 @@ const app = {
     const mine = Boolean(this.p) && id === P.current();
     if (mine) { this.p = kind === 'gone' ? null : P.load(id); this.last = null; S.forget(); if (this.p) this.applySettings(); }
     else if (this.p) this.p.opor = P.brake() ?? this.p.opor; // kalibracja jest wspólna dla wszystkich osób
+    if (kind === 'gone') tempo.tidy(); else if (mine) tempo.sync(); // czy pod tym numerem jest nadal ta sama osoba
     if (this.screen === 'cloud') return;
     if (!this.p) { this.from = null; this.back(); } else if (mine || ['people', 'ranking'].includes(this.screen)) this.show(this.screen);
   },
@@ -130,7 +138,7 @@ const app = {
       this.show('summary', back.at(-1), { recovered: true });
       if (back.length > 1 && !this.full) S.dialog('Zaległe jazdy wróciły', h('p', `${count(back.length, 'jazda czekała', 'jazdy czekały', 'jazd czekało')} na miejsce w pamięci i teraz są już w historii.`), [['Super', () => {}, 'main']]);
     } else { this.show('home'); this.teamNews(); }
-    this.leagueNews(news);
+    this.leagueNews(news); tempo.turn();
   },
   leagueNews(news) {
     if (news) S.dialog(news.move > 0 ? 'Awans!' : news.move < 0 ? 'Spadek do niższej ligi' : 'Tydzień ligi zakończony', h('p', `Twoje miejsce: ${news.place}. ${news.move > 0 ? 'W nowej lidze czekają nowi rywale.' : news.move < 0 ? 'Tu łatwiej o podium, a stąd o powrót.' : 'Nowe etapy już czekają.'}`), [['Zobacz ligę', () => this.show('league'), 'main'], ['Zamknij']]);
@@ -204,7 +212,7 @@ const app = {
     $('screen').replaceChildren(el);
     if (keep && args.length === 0) el.querySelector('.body').scrollTop = keep;
     this.covered = el.matches('.sheet, .sum');
-    cloud.poke();
+    cloud.poke(); tempo.poke();
   },
   /** Dane z zegarka wybranej osoby. Naraz trwa jedno pobieranie, a ekran przed treningiem czeka na to samo. */
   readWatch() {
@@ -345,7 +353,7 @@ const app = {
       this.link = { state: 'on', text: 'Demo' };
       this.matchQuality();
     }
-    this.from = null; this.backdrop(); this.show('home');
+    tempo.turn(); this.from = null; this.backdrop(); this.show('home');
     if (!saved) S.dialog('Użytkownik Demo', h('div.stack', h('p', 'Rower jedzie sam, a wszystko jest otwarte: krainy, tory, etapy i cały warsztat. Próbuj śmiało, bo nic stąd nie zmienia statystyk innych osób.'), h('p', 'Podczas jazdy − i + zmieniają siłę nóg, a przycisk „czas” przyspiesza jazdę.')), [['Zaczynamy', null, 'main']]);
   },
   newDemo() { const p = demoProfile(); p.settings.quality = this.stage.mode; return p; },
@@ -355,6 +363,7 @@ const app = {
     this.save(); this.demo.disconnect(); this.demo = this.input = null; this.p = this.real; this.real = null; this.last = null; this.screen = ''; S.forget();
     this.link = this.bikeLink; // prawdziwy rower mógł być połączony przez cały ten czas
     if (this.p) this.matchQuality();
+    tempo.turn();
   },
   stopDemo() { this.dropDemo(); this.from = null; if (this.p) this.backdrop(); this.back(); },
   matchQuality() { if (this.p.settings.quality !== this.stage.mode) this.stage.setQuality(this.p.settings.quality); },
@@ -392,7 +401,7 @@ const app = {
     // Trening i test zaczynają się od pytania o siły. Odpowiedź wraca tu jako cfg.level.
     if ((cfg.mode === 'trening' || cfg.mode === 'test') && cfg.level === undefined && p.settings.check && (P.watch() || !['start', 'luz'].includes(cfg.workout))) return this.show('before', cfg); // w najlżejszych jazdach bez zegarka nie ma czego dopasowywać
     if (cfg.tour !== undefined && !(p.tour && legOpen(p.tour, cfg.tour))) return this.show('tour');
-    this.starting = true;
+    this.starting = true; tempo.hush();
     try { await this.launch(cfg, p, rider, opts, extra); } catch (e) {
       console.error(e);
       if (this.ride) this.endRide();
@@ -459,6 +468,7 @@ const app = {
     if (p.settings.photos && cfg.mode !== 'test') { const lens = this.lens = new Photographer(ride, (how, info) => this.snap(how, info)); photos.list(this.album()).then(list => { for (const q of list) if (q.key) lens.known.add(q.key); }).catch(() => {}); }
     this.tape = opts.course || opts.steps ? null : new Recorder(ride);
     ride.on('droga', s0 => this.stage.reroute(s0));
+    ride.on('faza', phase => { if (phase === 'jazda') Object.assign(extra, stamp(this.demo ? null : P.tempoId())); }); // tylko raz na jazdę, więc po przerwie i po awarii to wciąż ten sam początek
     let saves = 0;
     ride.on('zapis', () => { if (++saves % 2 === 0) this.keep(); this.hintLook(); });
     this.stage.look.reset();
@@ -533,7 +543,7 @@ const app = {
     if (!quick) { this.stage.celebrate(ride.me.s + 6); result.place === 1 || result.mode !== 'wyscig' ? audio.fanfare() : audio.medal(3); await pause(result.fest ?? this.extra.fest ? 11000 : 5200); }
     if (this.ride !== ride) return;
     const { samples } = result, copy = { ...result, ...this.extra, at }, out = this.close(copy); out.shots = this.shots; if (!quick) out.film = this.tape?.film(this.kit(), result.order) ?? null;
-    if (!this.demo) { this.hold(copy); P.saveSamples(out.ride.id, samples).catch(() => {}); }
+    if (!this.demo) { this.hold(copy); P.saveSamples(out.ride.id, samples).catch(() => {}).then(() => tempo.sync(true)); }
     this.endRide();
     this.show('summary', out);
     if (out.level.level > out.levelBefore) audio.medal(3);
@@ -588,7 +598,7 @@ const app = {
     if (ids.includes(P.current())) { if (this.demo) this.real = null; else { this.p = this.last = null; S.forget(); } } // nic nie może ich już zapisać z powrotem
     const jobs = ids.flatMap(id => { cloud.forget(id); return [P.erase(id), photos.clear(id).catch(() => {})]; });
     cloud.sync(); this.from = null; this.show('people');
-    await Promise.all(jobs);
+    await Promise.all(jobs); await tempo.tidy();
   },
   /** Jednorazowe porządki: czy zacząć od czystej listy profili. Tego nie da się cofnąć, więc decyduje dotknięcie na urządzeniu. */
   tidy() {
@@ -624,7 +634,7 @@ const app = {
   wake() {
     audio.hush(false);
     if (LOADED !== dayKey() && !this.ride && !this.demo && !this.inner && !topWindow() && this.link.state === 'off') return location.reload();
-    this.tick(); if (!this.ride) cloud.sync();
+    this.tick(); if (!this.ride) { cloud.sync(); tempo.sync(true); }
   },
   /** Trasa dnia jako ruchome tło menu. */
   backdrop() {
@@ -706,10 +716,10 @@ function begin() {
   // Trenerki nie widać przy wyborze profilu, więc jej model powstaje chwilę po starcie. Kto wejdzie do domu szybciej, dostanie ją od razu.
   requestAnimationFrame(t => { last = t; frame(t); veil(false); setTimeout(halina, 900); });
 
-  app.invite(); if (!topWindow()) app.tidy(); cloud.sync();
+  app.invite(); if (!topWindow()) app.tidy(); cloud.sync(); tempo.tidy();
   addEventListener('popstate', () => app.retreat());
   addEventListener('hashchange', () => app.invite());
-  addEventListener('online', () => cloud.sync());
+  addEventListener('online', () => { cloud.sync(); tempo.sync(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { app.keep(); audio.hush(true); if (cloud.waiting) cloud.sync(false); } else app.wake(); });
   // Na torze z przeszkodami dotyk zmienia pas, więc tam kamera się nie obraca.
   app.stage.look.bind($('scene'), () => Boolean(app.ride && !app.ride.course && !topWindow()), () => app.lookedAround());

@@ -26,6 +26,7 @@ import * as P from './profile.js';
 import { shirt, teaser } from './przygody.js';
 import { LEGS, RANKS } from './etapy.js';
 import { cloudState, savedLine } from './zapis.js';
+import { tempoLine, tempoState } from './dziennik.js';
 import { outsideButton, outsideDrop, outsideFix, outsideKm, outsideLine } from './dopisz.js';
 import { mayNote } from './poza.js';
 import { FIRST, MONTHS, MONTH_PRIZE, challenge, daysLeft, monthOf, monthsDone, newYear } from './sezon.js';
@@ -35,6 +36,7 @@ export { resistance } from './kalibracja.js';
 export { powtorka } from './powtorka.js';
 export { watch } from './zegarek.js';
 export { cloud } from './zapis.js';
+export { tempo } from './dziennik.js';
 export { outside } from './dopisz.js';
 export { before, sily } from './sily.js';
 export { trainer } from './trenerka.js';
@@ -485,6 +487,7 @@ export function settings(app) {
       h('div.pick', h('span', 'Opór roweru'), h('div.opts', h('button.btn', { onclick: () => app.show('resistance') }, p.opor ? 'Sprawdź i popraw' : 'Kalibruj')), h('small', p.opor ? `Skalibrowany ${shortDay(p.opor.day)}.` : 'Dzięki temu gra pokaże opór w tej samej skali co konsola.')),
       P.GARMIN.on ? h('div.pick', h('span', 'Zegarek Garmin'), h('div.opts', h('button.btn', { onclick: () => app.show('watch') }, !app.demo && P.watch() ? 'Sprawdź połączenie' : 'Połącz zegarek')), h('small', !app.demo && P.watch() ? 'Przypisany do tego profilu. Dane pobierają się, gdy go wybierzesz.' : 'Przypiszesz go do tego profilu. Body Battery, HRV i sen dopasują trening.')) : null,
       app.demo ? null : h('div.pick', h('span', 'Zapis na serwerze'), h('div.opts', h('button.btn', { onclick: () => app.show('cloud') }, app.cloud.on ? 'Sprawdź zapis' : 'Połącz z serwerem')), h('small', app.cloud.on ? cloudState(app.cloud) : 'Osiągi przetrwają zmianę tabletu i zobaczysz je na każdym urządzeniu.')),
+      app.demo ? null : h('div.pick', h('span', 'Dziennik Tempo'), h('div.opts', h('button.btn', { onclick: () => app.show('tempo') }, P.tempoId() ? 'Sprawdź połączenie' : 'Połącz z Tempo')), h('small', P.tempoId() && app.tempo.view.state !== 'off' ? tempoState(app.tempo.view) : 'Nowe jazdy tej osoby trafią do Twojego dziennika treningów, gdy tylko je skończysz.')),
       h('div.pick', h('span', 'Kopia postępu'), h('div.opts', h('button.btn', { onclick: () => app.exportBackup() }, 'Zapisz do pliku'), backupButton(app, 'Wczytaj z pliku')), h('small', `Kopia obejmuje wszystkie osoby i szczegóły jazd, ale bez zdjęć.${app.cloud.on ? '' : ' Postęp jest zapisany w tej przeglądarce i zniknie, gdy wyczyścisz jej dane.'}`)),
       app.demo ? h('div.pick', h('span', 'Demo'), h('div.opts', h('button.btn', { onclick: () => app.stopDemo() }, 'Zakończ demo'), h('button.btn.warn', { onclick: () => dialog('Zacząć demo od nowa?', h('p', 'Znikną jazdy i zakupy z demo. U innych osób nic się nie zmieni.'), [['Zostaw'], ['Od nowa', () => app.resetDemo(), 'warn']]) }, 'Zacznij od nowa')), h('small', 'Ten profil zostaje na tym urządzeniu. Nie trafia do kopii postępu ani na serwer.'))
         : h('div.opts', h('button.btn', { onclick: () => app.startDemo() }, 'Włącz demo'), h('button.btn.warn', { onclick: () => dialog(app.others().length ? `Usunąć osobę${p.name ? `: ${p.name}` : ''}?` : 'Usunąć cały postęp?', h('p', `Znikną jazdy, odznaki, poziom i wyniki tej osoby${app.cloud.on ? ', także na serwerze i na pozostałych urządzeniach' : ''}. Tego nie da się cofnąć.`), [['Zostaw'], ['Usuń wszystko', () => app.erase(), 'warn']]) }, app.others().length ? 'Usuń tę osobę' : 'Usuń postęp')))));
@@ -558,6 +561,7 @@ export function summary(app, out, { recovered = false } = {}) {
     h('div.lead', h('div', h('h1', title), h('p', `${ride.name}. ${lead(p, out)}`)), h('div.actions', app.last && !recovered && result.mode !== 'test' && !leg ? h('button.btn', { onclick: again }, top ? (top.total ? 'Jeszcze raz' : 'Jedź dalej') : result.mode === 'wolna' && !result.group && !result.chase && !result.course && !result.forks ? 'Pobij ten czas' : 'Jeszcze raz') : null, out.league ? h('button.btn', { onclick: () => app.show('league') }, 'Tabela ligi') : null, leg ? h('button.btn', { onclick: () => app.show('tour') }, 'Klasyfikacje') : null, shopping ? h('button.btn', { onclick: () => app.show('garage', shopping.id) }, 'Do warsztatu') : null, h('button.btn.main', { onclick: () => app.show('home') }, 'Dalej'))),
     app.demo ? h('p.note', 'Jechał komputer. Ta jazda zapisuje się tylko u użytkownika Demo.') : null,
     app.demo ? null : savedLine(app),
+    app.demo ? null : tempoLine(app, out),
     filmStrip(app, out),
     coachNote(app, out),
     h('dl.stats', [['czas', clock(result.seconds), ''], ['dystans', num(ride.km, 1), 'km'], ['w górę', num(ride.up), 'm'], ['średnia moc', num(ride.avg), 'W'], ride.hr ? ['tętno', num(ride.hr), ''] : null, ['energia', num(P.kcalOf(ride, p.kg)), 'kcal'], result.passed && result.mode === 'wolna' ? ['wyprzedzeni', num(result.passed), ''] : null].filter(Boolean).map(([a, b, c]) => h('div.stat', h('dt', a), h('dd', b, c ? h('small', ` ${c}`) : null)))),
